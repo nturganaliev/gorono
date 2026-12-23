@@ -4,7 +4,7 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.models import AuditEvent, School, User
+from app.models import AuditEvent, School, Survey, User
 from app.schemas.organization import AuditEventOut
 
 
@@ -41,6 +41,12 @@ def describe(session: Session, events: list[AuditEvent]) -> list[AuditEventOut]:
     names = {id_: (name, name) for id_, name in people.items()}
     for school in session.scalars(select(School).where(School.id.in_(ids))):
         names[school.id] = (school.name_ru, school.name_ky)
+    for survey in session.scalars(select(Survey).where(Survey.id.in_(ids))):
+        title = survey.draft["title"]
+        names[survey.id] = (
+            title["ru"] or title["ky"] or survey.code,
+            title["ky"] or title["ru"] or survey.code,
+        )
 
     result = []
     for event in events:

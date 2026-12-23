@@ -73,4 +73,4 @@ npm run build
 Новая миграция: `uv run alembic revision --autogenerate -m "описание"` (нужны `DATABASE_URL`, `REDIS_URL` и `JWT_SECRET`).
 
 ## Состояние
-Готовы Phase 1 и 2: регистрация, подтверждение email, одобрение, школы, роли, журнал действий. Опросов ещё нет: см. `docs/implementation-roadmap.md`.
+Готовы Phase 1–3: регистрация и одобрение, школы, роли, журнал действий, конструктор опросов с версиями. Назначать и проходить опросы ещё нельзя: см. `docs/implementation-roadmap.md`.

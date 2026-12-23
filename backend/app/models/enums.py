@@ -40,6 +40,22 @@ class EmailStatus(StrEnum):
     FAILED = "FAILED"
 
 
+class SurveyKind(StrEnum):
+    PERMANENT = "PERMANENT"
+    PERIODIC = "PERIODIC"
+
+
+class AnonymityMode(StrEnum):
+    IDENTIFIED = "IDENTIFIED"
+    ANONYMOUS = "ANONYMOUS"
+
+
+class SurveyStatus(StrEnum):
+    DRAFT = "DRAFT"
+    PUBLISHED = "PUBLISHED"
+    ARCHIVED = "ARCHIVED"
+
+
 class Locale(StrEnum):
     ru = "ru"
     ky = "ky"

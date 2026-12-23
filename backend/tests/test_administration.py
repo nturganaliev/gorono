@@ -3,10 +3,9 @@ import sys
 from uuid import uuid4
 
 import pytest
-from fastapi.routing import APIRoute
 
 from app import cli
-from app.api.v1.admin import router as admin_router
+from app.main import create_app
 from app.models.enums import Role, UserStatus
 from tests.world import API, PASSWORD, World
 
@@ -16,7 +15,7 @@ SCHOOL = {"code": "n1", "name_ru": "Школа 1", "name_ky": "Мектеп 1"}
 
 
 def test_every_admin_endpoint_is_closed_to_everyone_else(world: World) -> None:
-    """Covers endpoints added later: the list comes from the router itself."""
+    """Covers endpoints added later: the list comes from the API schema."""
     school = world.school()
     victim = world.user("victim@example.org", school=school)
     clients = {"anonymous": (world.client(), 401)}
@@ -28,14 +27,18 @@ def test_every_admin_endpoint_is_closed_to_everyone_else(world: World) -> None:
     world.user("pendingadmin@example.org", Role.GORONO_ADMIN, status=UserStatus.PENDING_APPROVAL)
     clients["pending admin"] = (world.login("pendingadmin@example.org"), 403)
 
-    routes = [route for route in admin_router.routes if isinstance(route, APIRoute)]
-    assert len(routes) >= 11
-    for route in routes:
-        path = API + route.path.format(user_id=victim.id, school_id=school.id)
-        for method in route.methods or ():
-            for name, (client, expected) in clients.items():
-                response = client.request(method, path, json={})
-                assert response.status_code == expected, (name, method, path)
+    endpoints = [
+        (path, method.upper())
+        for path, methods in create_app().openapi()["paths"].items()
+        if path.startswith(f"{API}/admin/")
+        for method in methods
+    ]
+    assert len(endpoints) == 19
+    for template, method in endpoints:
+        path = template.format(user_id=victim.id, school_id=school.id, survey_id=uuid4(), number=1)
+        for name, (client, expected) in clients.items():
+            response = client.request(method, path, json={})
+            assert response.status_code == expected, (name, method, path)
     assert world.status("victim@example.org") == UserStatus.ACTIVE
     assert world.audit() == []
 

@@ -1,0 +1,84 @@
+"""Included in the admin router, which admits only active Gorono administrators."""
+
+from uuid import UUID
+
+from fastapi import APIRouter
+from sqlalchemy import select
+
+from app.api.deps import Admin, DbSession
+from app.core.errors import AppError
+from app.models import Survey, SurveyVersion
+from app.schemas.survey import (
+    Line,
+    RevisionInput,
+    SurveyInput,
+    SurveyListItem,
+    SurveyOut,
+    SurveySummary,
+    SurveyUpdate,
+    VersionOut,
+)
+from app.services import surveys
+
+router = APIRouter(prefix="/surveys", tags=["surveys"])
+
+
+@router.get("")
+def list_surveys(session: DbSession) -> list[SurveyListItem]:
+    query = select(Survey).order_by(Survey.updated_at.desc(), Survey.id)
+    return [
+        SurveyListItem(
+            **SurveySummary.model_validate(survey).__dict__,
+            title=Line.model_validate(survey.draft["title"]),
+        )
+        for survey in session.scalars(query)
+    ]
+
+
+@router.post("", status_code=201)
+def create_survey(data: SurveyInput, session: DbSession, admin: Admin) -> SurveyOut:
+    return SurveyOut.model_validate(surveys.create(session, admin, data))
+
+
+@router.get("/{survey_id}")
+def get_survey(survey_id: UUID, session: DbSession) -> SurveyOut:
+    survey = session.get(Survey, survey_id)
+    if not survey:
+        raise AppError(404, "not_found", "Survey not found")
+    return SurveyOut.model_validate(survey)
+
+
+@router.put("/{survey_id}")
+def update_survey(
+    survey_id: UUID, data: SurveyUpdate, session: DbSession, admin: Admin
+) -> SurveyOut:
+    return SurveyOut.model_validate(surveys.update(session, admin, survey_id, data))
+
+
+@router.post("/{survey_id}/publish")
+def publish_survey(
+    survey_id: UUID, data: RevisionInput, session: DbSession, admin: Admin
+) -> SurveyOut:
+    return SurveyOut.model_validate(surveys.publish(session, admin, survey_id, data.revision))
+
+
+@router.post("/{survey_id}/archive")
+def archive_survey(survey_id: UUID, session: DbSession, admin: Admin) -> SurveyOut:
+    return SurveyOut.model_validate(surveys.archive(session, admin, survey_id))
+
+
+@router.post("/{survey_id}/restore")
+def restore_survey(survey_id: UUID, session: DbSession, admin: Admin) -> SurveyOut:
+    return SurveyOut.model_validate(surveys.restore(session, admin, survey_id))
+
+
+@router.get("/{survey_id}/versions/{number}")
+def get_version(survey_id: UUID, number: int, session: DbSession) -> VersionOut:
+    version = session.scalar(
+        select(SurveyVersion).where(
+            SurveyVersion.survey_id == survey_id, SurveyVersion.version_number == number
+        )
+    )
+    if not version:
+        raise AppError(404, "not_found", "Version not found")
+    return VersionOut.model_validate(version)

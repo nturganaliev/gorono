@@ -1,0 +1,106 @@
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { NextIntlClientProvider } from "next-intl";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import ru from "../../../messages/ru.json";
+import { newQuestion, newSection, type Survey } from "@/lib/survey";
+import { SurveyEditor } from "./survey-editor";
+
+const T = ru.Editor;
+const question = { ...newQuestion(), text: { ru: "Ваш стаж?", ky: "" } };
+const survey: Survey = {
+  id: "s",
+  code: "directors",
+  kind: "PERIODIC",
+  anonymity_mode: "IDENTIFIED",
+  status: "DRAFT",
+  revision: 1,
+  has_unpublished_changes: true,
+  versions: [],
+  content: {
+    languages: ["ru"],
+    title: { ru: "Опрос", ky: "" },
+    description: { ru: "Группа: https://example.org/group", ky: "" },
+    sections: [{ ...newSection(), questions: [question] }],
+  },
+};
+
+// jsdom has no scrolling and no modal dialogs.
+window.scrollTo = () => {};
+HTMLDialogElement.prototype.showModal = function () {
+  this.open = true;
+};
+HTMLDialogElement.prototype.close = function () {
+  this.open = false;
+};
+
+let requests: { path: string; body: Record<string, unknown> }[];
+
+function backend(answer: (path: string) => [number, unknown]) {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string, init: { body?: string }) => {
+      const path = url.replace(/^.*\/admin\/surveys/, "");
+      requests.push({ path, body: JSON.parse(init.body ?? "{}") });
+      const [status, body] = answer(path);
+      return Response.json(body, { status });
+    }),
+  );
+}
+
+beforeEach(() => {
+  requests = [];
+  render(
+    <NextIntlClientProvider locale="ru" messages={ru}>
+      <SurveyEditor initial={survey} reload={() => {}} />
+    </NextIntlClientProvider>,
+  );
+});
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+const click = (name: string | RegExp) => fireEvent.click(screen.getByRole("button", { name }));
+
+test("publishing saves first and sends the new revision", async () => {
+  backend((path) => [200, { ...survey, revision: 2, status: path ? "PUBLISHED" : "DRAFT" }]);
+  click(`${T.edit}: Вопрос 1`);
+  fireEvent.change(screen.getByLabelText(T.questionText), { target: { value: "Новый текст" } });
+  screen.getByText(new RegExp(T.unsaved));
+  click(T.publish);
+  fireEvent.click(screen.getAllByRole("button", { name: T.publish, hidden: true }).at(-1)!);
+  await vi.waitFor(() => expect(requests.map((r) => r.path)).toEqual(["/s", "/s/publish"]));
+  expect(requests[0]?.body).toMatchObject({
+    revision: 1,
+    content: { sections: [{ questions: [{ text: { ru: "Новый текст" } }] }] },
+  });
+  expect(requests[1]?.body).toEqual({ revision: 2 });
+});
+
+test("problems name the question and open it", async () => {
+  const problem = {
+    code: "too_few_options",
+    section_id: survey.content.sections[0]?.id,
+    question_id: question.id,
+  };
+  backend(() => [422, { code: "survey_incomplete", details: [problem] }]);
+  click(T.publish);
+  fireEvent.click(screen.getAllByRole("button", { name: T.publish, hidden: true }).at(-1)!);
+  fireEvent.click(await screen.findByRole("link", { name: "Вопрос 1" }));
+  screen.getByText(new RegExp(ru.Problems.too_few_options));
+  screen.getByLabelText(T.questionText);
+});
+
+test("adding a language adds its fields and the last one cannot be removed", () => {
+  fireEvent.click(screen.getByLabelText("Русский"));
+  expect(screen.getByLabelText<HTMLInputElement>("Русский").checked).toBe(true);
+  fireEvent.click(screen.getByLabelText("Кыргызча"));
+  screen.getByLabelText(`${ru.Surveys.name} · Кыргызча`);
+});
+
+test("preview shows the respondent's form with working links", () => {
+  click(T.preview);
+  screen.getByLabelText(/Ваш стаж/);
+  const link = screen.getByRole("link", { name: "https://example.org/group" });
+  expect(link.getAttribute("rel")).toContain("noopener");
+});

@@ -3,15 +3,18 @@ from typing import Annotated
 from pydantic import AfterValidator, BaseModel, ConfigDict, EmailStr, Field, StringConstraints
 
 
-def _text(maximum: int, minimum: int = 1) -> StringConstraints:
-    return StringConstraints(strip_whitespace=True, min_length=minimum, max_length=maximum)
+def text_type(maximum: int, minimum: int = 1) -> StringConstraints:
+    # PostgreSQL cannot store NUL characters.
+    return StringConstraints(
+        strip_whitespace=True, min_length=minimum, max_length=maximum, pattern=r"^[^\x00]*$"
+    )
 
 
-Name = Annotated[str, _text(100)]
-OptionalName = Annotated[str, _text(100, 0)]
-Title = Annotated[str, _text(255)]
-Code = Annotated[str, _text(32)]
-Address = Annotated[str, _text(500, 0)]
+Name = Annotated[str, text_type(100)]
+OptionalName = Annotated[str, text_type(100, 0)]
+Title = Annotated[str, text_type(255)]
+Code = Annotated[str, text_type(32)]
+Address = Annotated[str, text_type(500, 0)]
 Email = Annotated[EmailStr, Field(max_length=320), AfterValidator(str.lower)]
 NewPassword = Annotated[str, Field(min_length=10, max_length=128)]
 Password = Annotated[str, Field(min_length=1, max_length=128)]

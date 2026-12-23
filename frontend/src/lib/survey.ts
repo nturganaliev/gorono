@@ -1,0 +1,135 @@
+import type messages from "../../messages/ru.json";
+import type { routing } from "@/i18n/routing";
+
+export type Language = (typeof routing.locales)[number];
+export type Text = Record<Language, string>;
+export type QuestionType = keyof typeof messages.QuestionType;
+export type Option = { id: string; text: Text };
+export type Question = {
+  id: string;
+  type: QuestionType;
+  text: Text;
+  hint: Text;
+  required: boolean;
+  options: Option[];
+};
+export type Section = { id: string; title: Text; description: Text; questions: Question[] };
+export type Content = {
+  languages: Language[];
+  title: Text;
+  description: Text;
+  sections: Section[];
+};
+
+export type SurveySettings = {
+  code: string;
+  kind: keyof typeof messages.SurveyKind;
+  anonymity_mode: keyof typeof messages.Anonymity;
+};
+export type SurveySummary = SurveySettings & {
+  id: string;
+  title: Text;
+  status: keyof typeof messages.SurveyStatus;
+  has_unpublished_changes: boolean;
+  versions: { version_number: number; created_at: string }[];
+};
+export type Survey = Omit<SurveySummary, "title"> & { revision: number; content: Content };
+export type Version = {
+  version_number: number;
+  created_at: string;
+  anonymity_mode: SurveySettings["anonymity_mode"];
+  content: Content;
+};
+export type Problem = {
+  code: keyof typeof messages.Problems;
+  section_id: string | null;
+  question_id: string | null;
+};
+
+export const QUESTION_TYPES: QuestionType[] = [
+  "SHORT_TEXT",
+  "LONG_TEXT",
+  "SINGLE_CHOICE",
+  "DROPDOWN",
+  "MULTIPLE_CHOICE",
+];
+export const isChoice = (type: QuestionType) => type !== "SHORT_TEXT" && type !== "LONG_TEXT";
+
+const id = () => crypto.randomUUID();
+export const emptyText = (): Text => ({ ru: "", ky: "" });
+export const newOption = (): Option => ({ id: id(), text: emptyText() });
+export const newQuestion = (): Question => ({
+  id: id(),
+  type: "SHORT_TEXT",
+  text: emptyText(),
+  hint: emptyText(),
+  required: true,
+  options: [],
+});
+export const newSection = (): Section => ({
+  id: id(),
+  title: emptyText(),
+  description: emptyText(),
+  questions: [],
+});
+export const copyQuestion = (question: Question): Question => ({
+  ...question,
+  id: id(),
+  options: question.options.map((option) => ({ ...option, id: id() })),
+});
+
+/** The reader's language if the survey has it, otherwise the survey's own. */
+export function languageFor(content: Content, locale: Language): Language {
+  return content.languages.includes(locale) ? locale : (content.languages[0] ?? locale);
+}
+
+export const anyText = (text: Text, locale: Language) => text[locale] || text.ru || text.ky;
+
+export function moved<T>(items: T[], index: number, step: -1 | 1): T[] {
+  const target = index + step;
+  const [a, b] = [items[index], items[target]];
+  if (a === undefined || b === undefined) return items;
+  return items.map((item, i) => (i === index ? b : i === target ? a : item));
+}
+
+/** Moves a question, crossing into the neighbouring section at either end. */
+export function moveQuestion(sections: Section[], questionId: string, step: -1 | 1): Section[] {
+  const from = sections.findIndex((s) => s.questions.some((q) => q.id === questionId));
+  const section = sections[from];
+  if (!section) return sections;
+  const index = section.questions.findIndex((q) => q.id === questionId);
+  const question = section.questions[index];
+  if (!question) return sections;
+  if (section.questions[index + step]) {
+    return sections.map((s) =>
+      s === section ? { ...s, questions: moved(s.questions, index, step) } : s,
+    );
+  }
+  const neighbour = sections[from + step];
+  if (!neighbour) return sections;
+  return sections.map((s) => {
+    if (s === section) return { ...s, questions: s.questions.filter((q) => q !== question) };
+    if (s !== neighbour) return s;
+    const questions = step === 1 ? [question, ...s.questions] : [...s.questions, question];
+    return { ...s, questions };
+  });
+}
+
+/** Puts pasted lines into consecutive options of one language, adding options as needed. */
+export function pasteOptions(
+  options: Option[],
+  start: number,
+  language: Language,
+  pasted: string,
+): Option[] {
+  const lines = pasted
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+  const result = [...options];
+  lines.forEach((line, offset) => {
+    const option = result[start + offset] ?? newOption();
+    result[start + offset] = { ...option, text: { ...option.text, [language]: line } };
+  });
+  return result;
+}

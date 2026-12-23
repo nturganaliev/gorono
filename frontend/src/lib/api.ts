@@ -7,6 +7,7 @@ export class ApiError extends Error {
     readonly status: number,
     readonly code: string,
     readonly requestId: string | null,
+    readonly details: unknown = null,
   ) {
     super(`API error ${status}: ${code}`);
   }
@@ -45,7 +46,8 @@ async function send<T>(path: string, { method = "GET", body, cache }: Options): 
   if (!response.ok) {
     const code =
       data && typeof data === "object" && "code" in data ? String(data.code) : "http_error";
-    throw new ApiError(response.status, code, response.headers.get("X-Request-ID"));
+    const details = data && typeof data === "object" && "details" in data ? data.details : null;
+    throw new ApiError(response.status, code, response.headers.get("X-Request-ID"), details);
   }
   return data as T;
 }

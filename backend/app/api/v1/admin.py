@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends, Query
 from sqlalchemy import select
 
 from app.api.deps import Admin, DbSession, gorono_admin
+from app.api.v1 import surveys
 from app.core.errors import AppError
 from app.core.pagination import paginate
 from app.models import AuditEvent, School, User
@@ -22,6 +23,7 @@ from app.services import administration, audit
 
 # The router-level check covers every endpoint, including ones added later.
 router = APIRouter(prefix="/admin", tags=["admin"], dependencies=[Depends(gorono_admin)])
+router.include_router(surveys.router)
 
 PageLimit = Annotated[int, Query(ge=1, le=100)]
 

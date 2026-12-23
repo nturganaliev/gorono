@@ -21,11 +21,11 @@ export function SiteHeader() {
       </Link>
       {isAdmin && (
         <nav aria-label={t("Nav.label")}>
-          {(["users", "schools", "audit"] as const).map((section) => (
+          {(["surveys", "users", "schools", "audit"] as const).map((section) => (
             <Link
               key={section}
               href={`/admin/${section}`}
-              aria-current={pathname === `/admin/${section}` ? "page" : undefined}
+              aria-current={pathname.startsWith(`/admin/${section}`) ? "page" : undefined}
             >
               {t(`Nav.${section}`)}
             </Link>
