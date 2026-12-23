@@ -1,0 +1,17 @@
+# API Guidelines
+
+- Prefix `/api/v1`, JSON, UUID, UTC ISO-8601 timestamps.
+- Единый формат ошибок: `code`, `message`, `details`, `request_id`.
+- Пагинация cursor-based (предложение).
+- Backend validation и permission checks для каждого endpoint.
+- Rate limit: register, login, verify, password reset.
+
+## Группы endpoints (предварительно)
+- Auth: register, verify-email, login, refresh, logout, password/forgot, password/reset, me.
+- Admin schools/users: CRUD schools, list users, approve/reject/suspend, update membership.
+- Surveys: CRUD draft, publish, create version, create assignments.
+- Respondent: list assignments, get assignment, save draft, submit, own response history.
+- School dashboard: staff list, assignment status.
+- Analytics: overview, survey aggregates, school aggregates, exports.
+
+Не создавать endpoint для выдачи директору/завучу индивидуальных ответов сотрудников.

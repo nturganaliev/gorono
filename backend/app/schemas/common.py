@@ -1,0 +1,37 @@
+from typing import Annotated
+
+from pydantic import AfterValidator, BaseModel, ConfigDict, EmailStr, Field, StringConstraints
+
+
+def _text(maximum: int, minimum: int = 1) -> StringConstraints:
+    return StringConstraints(strip_whitespace=True, min_length=minimum, max_length=maximum)
+
+
+Name = Annotated[str, _text(100)]
+OptionalName = Annotated[str, _text(100, 0)]
+Title = Annotated[str, _text(255)]
+Code = Annotated[str, _text(32)]
+Address = Annotated[str, _text(500, 0)]
+Email = Annotated[EmailStr, Field(max_length=320), AfterValidator(str.lower)]
+NewPassword = Annotated[str, Field(min_length=10, max_length=128)]
+Password = Annotated[str, Field(min_length=1, max_length=128)]
+Token = Annotated[str, Field(min_length=1, max_length=128)]
+
+
+class Input(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class Output(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+
+class Page[T](BaseModel):
+    items: list[T]
+    next_cursor: str | None
+
+
+class Accepted(BaseModel):
+    """The same answer whether or not the email is known."""
+
+    status: str = "accepted"

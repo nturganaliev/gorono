@@ -1,0 +1,88 @@
+import type { Session } from "./types";
+
+const BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8000/api/v1";
+
+export class ApiError extends Error {
+  constructor(
+    readonly status: number,
+    readonly code: string,
+    readonly requestId: string | null,
+  ) {
+    super(`API error ${status}: ${code}`);
+  }
+}
+
+// Memory only: script-readable storage would let an injected script take the login away.
+// The refresh token is an HttpOnly cookie this code cannot read.
+let accessToken: string | null = null;
+let refreshing: Promise<Session | null> | null = null;
+let signedOut: () => void = () => {};
+
+/** Called when the backend no longer accepts the login: expired, revoked or suspended. */
+export function onSignedOut(listener: () => void) {
+  signedOut = listener;
+}
+
+export function setAccessToken(token: string | null) {
+  accessToken = token;
+}
+
+type Options = { method?: string; body?: unknown; cache?: RequestCache };
+
+async function send<T>(path: string, { method = "GET", body, cache }: Options): Promise<T> {
+  const headers: Record<string, string> = {};
+  if (body !== undefined) headers["Content-Type"] = "application/json";
+  if (accessToken) headers.Authorization = `Bearer ${accessToken}`;
+  const response = await fetch(`${BASE_URL}${path}`, {
+    method,
+    headers,
+    body: body === undefined ? undefined : JSON.stringify(body),
+    cache,
+    credentials: "include",
+    signal: AbortSignal.timeout(15_000),
+  });
+  const data: unknown = await response.json().catch(() => null);
+  if (!response.ok) {
+    const code =
+      data && typeof data === "object" && "code" in data ? String(data.code) : "http_error";
+    throw new ApiError(response.status, code, response.headers.get("X-Request-ID"));
+  }
+  return data as T;
+}
+
+/** Restores the login from the cookie. Concurrent callers share one request. */
+export function refreshSession(): Promise<Session | null> {
+  refreshing ??= send<Session>("/auth/refresh", { method: "POST" })
+    .then(
+      (session) => {
+        accessToken = session.access_token;
+        return session;
+      },
+      (error: unknown) => {
+        if (error instanceof ApiError && error.status === 401) {
+          accessToken = null;
+          signedOut();
+          return null;
+        }
+        throw error;
+      },
+    )
+    .finally(() => {
+      refreshing = null;
+    });
+  return refreshing;
+}
+
+export async function apiFetch<T>(path: string, options: Options = {}): Promise<T> {
+  try {
+    return await send<T>(path, options);
+  } catch (error) {
+    const expired = error instanceof ApiError && error.code === "unauthorized" && accessToken;
+    if (!expired || !(await refreshSession())) throw error;
+    return send<T>(path, options);
+  }
+}
+
+export function checkReadiness() {
+  return apiFetch<{ status: "ok" }>("/health/ready", { cache: "no-store" });
+}

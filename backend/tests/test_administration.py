@@ -1,0 +1,204 @@
+import io
+import sys
+from uuid import uuid4
+
+import pytest
+from fastapi.routing import APIRoute
+
+from app import cli
+from app.api.v1.admin import router as admin_router
+from app.models.enums import Role, UserStatus
+from tests.world import API, PASSWORD, World
+
+pytestmark = pytest.mark.integration
+
+SCHOOL = {"code": "n1", "name_ru": "Школа 1", "name_ky": "Мектеп 1"}
+
+
+def test_every_admin_endpoint_is_closed_to_everyone_else(world: World) -> None:
+    """Covers endpoints added later: the list comes from the router itself."""
+    school = world.school()
+    victim = world.user("victim@example.org", school=school)
+    clients = {"anonymous": (world.client(), 401)}
+    for role in (Role.TEACHER, Role.SCHOOL_DEPUTY, Role.SCHOOL_DIRECTOR):
+        world.user(f"{role.lower()}@example.org", role, school)
+        clients[role] = (world.login(f"{role.lower()}@example.org"), 403)
+    world.user("pending@example.org", school=school, status=UserStatus.PENDING_APPROVAL)
+    clients["pending"] = (world.login("pending@example.org"), 403)
+    world.user("pendingadmin@example.org", Role.GORONO_ADMIN, status=UserStatus.PENDING_APPROVAL)
+    clients["pending admin"] = (world.login("pendingadmin@example.org"), 403)
+
+    routes = [route for route in admin_router.routes if isinstance(route, APIRoute)]
+    assert len(routes) >= 11
+    for route in routes:
+        path = API + route.path.format(user_id=victim.id, school_id=school.id)
+        for method in route.methods or ():
+            for name, (client, expected) in clients.items():
+                response = client.request(method, path, json={})
+                assert response.status_code == expected, (name, method, path)
+    assert world.status("victim@example.org") == UserStatus.ACTIVE
+    assert world.audit() == []
+
+
+def test_user_cannot_change_own_role_or_school(world: World) -> None:
+    school = world.school()
+    user = world.user("a@example.org", school=school)
+    client = world.login("a@example.org")
+    data = {"role": "GORONO_ADMIN", "school_id": None}
+    path = f"{API}/admin/users/{user.id}/membership"
+    assert client.put(path, json=data).status_code == 403
+    for method in ("PUT", "PATCH", "POST"):
+        assert client.request(method, f"{API}/auth/me", json=data).status_code == 405
+    assert client.get(f"{API}/auth/me").json()["membership"]["role"] == "TEACHER"
+
+
+def test_suspension_acts_on_the_next_request(world: World) -> None:
+    user = world.user("a@example.org", school=world.school())
+    client, admin = world.login("a@example.org"), world.admin()
+    assert admin.post(f"{API}/admin/users/{user.id}/suspend").status_code == 200
+    assert client.get(f"{API}/auth/me").status_code == 401
+    assert client.post(f"{API}/auth/refresh").status_code == 401
+    data = {"email": "a@example.org", "password": PASSWORD}
+    denied = world.client().post(f"{API}/auth/login", json=data)
+    assert (denied.status_code, denied.json()["code"]) == (403, "account_suspended")
+    # A wrong password must not reveal the account status.
+    wrong = world.client().post(f"{API}/auth/login", json=data | {"password": "wrong"})
+    assert wrong.json()["code"] == "invalid_credentials"
+
+    assert admin.post(f"{API}/admin/users/{user.id}/unsuspend").json()["status"] == "ACTIVE"
+    world.login("a@example.org")
+
+
+def test_demoted_admin_loses_access_at_once(world: World) -> None:
+    school = world.school()
+    other = world.user("second@example.org", Role.GORONO_ADMIN)
+    second, admin = world.login("second@example.org"), world.admin()
+    assert second.get(f"{API}/admin/users").status_code == 200
+    data = {"role": "TEACHER", "school_id": str(school.id)}
+    assert admin.put(f"{API}/admin/users/{other.id}/membership", json=data).status_code == 200
+    assert second.get(f"{API}/admin/users").status_code == 403
+
+
+def test_reject_then_correct_the_mistake(world: World) -> None:
+    user = world.user("a@example.org", school=world.school(), status=UserStatus.PENDING_APPROVAL)
+    client, admin = world.login("a@example.org"), world.admin()
+    path = f"{API}/admin/users/{user.id}"
+    assert admin.post(f"{path}/reject").json()["status"] == "REJECTED"
+    assert client.get(f"{API}/auth/me").status_code == 401
+    assert admin.post(f"{path}/reject").json()["code"] == "wrong_status"
+    assert admin.post(f"{path}/approve").json()["status"] == "ACTIVE"
+
+
+@pytest.mark.parametrize("status", [UserStatus.EMAIL_UNVERIFIED, UserStatus.SUSPENDED])
+def test_approval_needs_a_verified_waiting_user(world: World, status: UserStatus) -> None:
+    user = world.user("a@example.org", school=world.school(), status=status)
+    response = world.admin().post(f"{API}/admin/users/{user.id}/approve")
+    assert (response.status_code, response.json()["code"]) == (409, "wrong_status")
+
+
+def test_membership_change_keeps_history_and_status(world: World) -> None:
+    first, second = world.school("s1"), world.school("s2")
+    active = world.user("a@example.org", school=first)
+    pending = world.user("p@example.org", school=first, status=UserStatus.PENDING_APPROVAL)
+    admin = world.admin()
+    data = {"role": "SCHOOL_DEPUTY", "school_id": str(second.id)}
+    for user, status in ((active, "ACTIVE"), (pending, "PENDING")):
+        response = admin.put(f"{API}/admin/users/{user.id}/membership", json=data)
+        membership = response.json()["membership"]
+        assert membership["role"] == "SCHOOL_DEPUTY"
+        assert membership["school"]["id"] == str(second.id)
+        assert membership["status"] == status
+    event = world.audit()[0]
+    assert event.action == "user.membership_changed"
+    assert event.details == {
+        "from_role": "TEACHER",
+        "to_role": "SCHOOL_DEPUTY",
+        "from_school": str(first.id),
+    }
+
+
+def test_membership_needs_a_matching_school(world: World) -> None:
+    archived = world.school(is_active=False)
+    user = world.user("a@example.org", school=world.school("s2"))
+    admin, path = world.admin(), f"{API}/admin/users/{user.id}/membership"
+    assert admin.put(path, json={"role": "TEACHER"}).status_code == 422
+    both = {"role": "GORONO_ADMIN", "school_id": str(archived.id)}
+    assert admin.put(path, json=both).status_code == 422
+    data = {"role": "TEACHER", "school_id": str(archived.id)}
+    assert admin.put(path, json=data).json()["code"] == "school_unavailable"
+
+
+def test_admin_cannot_act_on_own_account(world: World) -> None:
+    admin = world.admin()
+    own = admin.get(f"{API}/auth/me").json()["id"]
+    response = admin.post(f"{API}/admin/users/{own}/suspend")
+    assert response.json()["code"] == "own_account"
+    assert admin.post(f"{API}/admin/users/{uuid4()}/suspend").status_code == 404
+
+
+def test_school_lifecycle(world: World) -> None:
+    admin = world.admin()
+    created = admin.post(f"{API}/admin/schools", json=SCHOOL)
+    assert created.status_code == 201
+    path = f"{API}/admin/schools/{created.json()['id']}"
+    duplicate = admin.post(f"{API}/admin/schools", json=SCHOOL)
+    assert (duplicate.status_code, duplicate.json()["code"]) == (409, "school_code_taken")
+
+    assert admin.put(path, json=SCHOOL | {"address": "ул. Манаса, 1"}).status_code == 200
+    assert len(world.client().get(f"{API}/schools").json()) == 1
+    assert admin.put(path, json=SCHOOL | {"is_active": False}).json()["is_active"] is False
+    assert world.client().get(f"{API}/schools").json() == []
+    assert len(admin.get(f"{API}/admin/schools").json()) == 1
+    assert admin.delete(path).status_code == 405
+    events = admin.get(f"{API}/admin/audit-events").json()["items"]
+    assert [e["action"] for e in events] == ["school.archived", "school.updated", "school.created"]
+    assert events[0]["actor_name"] == "Иванова Айгуль"
+    assert events[0]["subject_name_ky"] == "Мектеп 1"
+
+
+def test_user_search_filters_and_pages(world: World) -> None:
+    first, second = world.school("s1"), world.school("s2")
+    for number in range(5):
+        world.user(f"t{number}@example.org", school=first)
+    world.user("d_1@example.org", Role.SCHOOL_DIRECTOR, second)
+    admin = world.admin()
+
+    def emails(**params: str | int) -> list[str]:
+        items = admin.get(f"{API}/admin/users", params=params).json()["items"]
+        return [item["email"] for item in items]
+
+    assert len(emails()) == 7
+    assert emails(role="SCHOOL_DIRECTOR") == ["d_1@example.org"]
+    assert emails(school_id=str(second.id)) == ["d_1@example.org"]
+    assert emails(q="ИВАНОВА t3") == ["t3@example.org"]
+    assert emails(q="_") == ["d_1@example.org"]
+    assert emails(status="SUSPENDED") == []
+
+    seen, cursor = [], None
+    for _ in range(4):
+        params = {"limit": 2} | ({"cursor": cursor} if cursor else {})
+        page = admin.get(f"{API}/admin/users", params=params).json()
+        seen += [item["email"] for item in page["items"]]
+        cursor = page["next_cursor"]
+    assert cursor is None
+    assert len(set(seen)) == len(seen) == 7
+    assert admin.get(f"{API}/admin/users", params={"cursor": "bad"}).status_code == 422
+
+
+def test_cli_creates_only_the_first_admin(
+    world: World, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def run(email: str, password: str) -> None:
+        names = ["--last-name", "Админ", "--first-name", "Первый"]
+        monkeypatch.setattr(sys, "argv", ["cli", "create-admin", "--email", email, *names])
+        monkeypatch.setattr(sys, "stdin", io.StringIO(password + "\n"))
+        cli.main()
+
+    with pytest.raises(SystemExit) as error:
+        run("first@example.org", "short-pw")
+    assert "short-pw" not in str(error.value)
+    run("first@example.org", PASSWORD)
+    assert PASSWORD not in capsys.readouterr().out
+    assert world.login("first@example.org").get(f"{API}/admin/users").status_code == 200
+    with pytest.raises(SystemExit):
+        run("second@example.org", PASSWORD)

@@ -1,0 +1,75 @@
+from datetime import datetime
+from uuid import UUID
+
+from sqlalchemy import CheckConstraint, ForeignKey, Index, String, func, text
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from app.models.base import Entity, enum_type
+from app.models.enums import Locale, MembershipStatus, Role, UserStatus
+
+
+class School(Entity):
+    __tablename__ = "schools"
+
+    code: Mapped[str] = mapped_column(String(32), unique=True)
+    name_ru: Mapped[str] = mapped_column(String(255))
+    name_ky: Mapped[str] = mapped_column(String(255))
+    address: Mapped[str] = mapped_column(String(500), default="")
+    is_active: Mapped[bool] = mapped_column(default=True)
+    updated_at: Mapped[datetime] = mapped_column(server_default=func.now(), onupdate=func.now())
+
+
+class SchoolMembership(Entity):
+    """A user's role. History is kept: a change ends one row and adds another."""
+
+    __tablename__ = "school_memberships"
+    __table_args__ = (
+        CheckConstraint(
+            "(role = 'GORONO_ADMIN') = (school_id IS NULL)", name="school_matches_role"
+        ),
+        Index(
+            "uq_school_memberships_current_user",
+            "user_id",
+            unique=True,
+            postgresql_where=text("status <> 'ENDED'"),
+        ),
+        Index("ix_school_memberships_scope", "school_id", "role", "status"),
+    )
+
+    user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"), index=True)
+    school_id: Mapped[UUID | None] = mapped_column(ForeignKey("schools.id"))
+    role: Mapped[Role] = mapped_column(enum_type(Role, "role"))
+    status: Mapped[MembershipStatus] = mapped_column(enum_type(MembershipStatus, "status"))
+    approved_by: Mapped[UUID | None] = mapped_column(ForeignKey("users.id"))
+    approved_at: Mapped[datetime | None]
+    ended_at: Mapped[datetime | None]
+
+    school: Mapped[School | None] = relationship(lazy="joined")
+
+
+class User(Entity):
+    __tablename__ = "users"
+    __table_args__ = (
+        CheckConstraint("email = lower(email)", name="email_lowercase"),
+        Index("ix_users_status_created_at", "status", "created_at"),
+    )
+
+    email: Mapped[str] = mapped_column(String(320), unique=True)
+    password_hash: Mapped[str] = mapped_column(String(255))
+    last_name: Mapped[str] = mapped_column(String(100))
+    first_name: Mapped[str] = mapped_column(String(100))
+    middle_name: Mapped[str] = mapped_column(String(100), default="")
+    preferred_locale: Mapped[Locale] = mapped_column(enum_type(Locale, "preferred_locale"))
+    status: Mapped[UserStatus] = mapped_column(enum_type(UserStatus, "status"))
+    email_verified_at: Mapped[datetime | None]
+    updated_at: Mapped[datetime] = mapped_column(server_default=func.now(), onupdate=func.now())
+
+    # The one row that is not ENDED; the partial unique index guarantees at most one.
+    membership: Mapped[SchoolMembership | None] = relationship(
+        primaryjoin=(
+            "and_(User.id == foreign(SchoolMembership.user_id), SchoolMembership.status != 'ENDED')"
+        ),
+        viewonly=True,
+        uselist=False,
+        lazy="selectin",
+    )

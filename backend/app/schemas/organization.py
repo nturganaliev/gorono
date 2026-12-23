@@ -1,0 +1,75 @@
+from datetime import datetime
+from typing import Any, Literal
+from uuid import UUID
+
+from pydantic import model_validator
+
+from app.models.enums import Locale, MembershipStatus, Role, UserStatus
+from app.schemas.common import Address, Code, Input, Output, Title
+
+
+class PublicSchool(Output):
+    id: UUID
+    name_ru: str
+    name_ky: str
+
+
+class SchoolOut(PublicSchool):
+    code: str
+    address: str
+    is_active: bool
+    created_at: datetime
+
+
+class SchoolInput(Input):
+    code: Code
+    name_ru: Title
+    name_ky: Title
+    address: Address = ""
+    is_active: bool = True
+
+
+class MembershipOut(Output):
+    role: Role
+    status: MembershipStatus
+    school: PublicSchool | None
+
+
+class UserOut(Output):
+    id: UUID
+    email: str
+    last_name: str
+    first_name: str
+    middle_name: str
+    preferred_locale: Locale
+    status: UserStatus
+    created_at: datetime
+    membership: MembershipOut | None
+
+
+class MembershipInput(Input):
+    role: Role
+    school_id: UUID | None = None
+
+    @model_validator(mode="after")
+    def school_matches_role(self) -> "MembershipInput":
+        if (self.role == Role.GORONO_ADMIN) != (self.school_id is None):
+            raise ValueError("school_id is required for school roles only")
+        return self
+
+
+class AuditEventOut(Output):
+    id: UUID
+    created_at: datetime
+    actor_user_id: UUID | None
+    actor_name: str | None = None
+    subject_name_ru: str | None = None
+    subject_name_ky: str | None = None
+    action: str
+    entity_type: str
+    entity_id: UUID
+    school_id: UUID | None
+    details: dict[str, Any]
+
+
+SchoolRole = Literal[Role.SCHOOL_DIRECTOR, Role.SCHOOL_DEPUTY, Role.TEACHER]

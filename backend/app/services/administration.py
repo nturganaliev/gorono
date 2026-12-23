@@ -1,0 +1,193 @@
+"""What only Gorono may do. Routers admit active Gorono admins; every change is audited."""
+
+from uuid import UUID
+
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from app.core.errors import AppError
+from app.core.security import hash_password, now
+from app.models import School, SchoolMembership, User
+from app.models.enums import Locale, MembershipStatus, Role, UserStatus
+from app.repositories import users
+from app.schemas.organization import MembershipInput, SchoolInput
+from app.services import audit, sessions
+
+
+def _save_school(session: Session) -> None:
+    try:
+        session.flush()
+    except IntegrityError as exc:
+        raise AppError(409, "school_code_taken", "This school code is in use") from exc
+
+
+def create_school(session: Session, actor: User, data: SchoolInput) -> School:
+    school = School(**data.model_dump())
+    session.add(school)
+    _save_school(session)
+    audit.record(
+        session, "school.created", "school", school.id, actor=actor.id, school_id=school.id
+    )
+    session.commit()
+    return school
+
+
+def update_school(session: Session, actor: User, school_id: UUID, data: SchoolInput) -> School:
+    school = session.get(School, school_id, with_for_update=True)
+    if not school:
+        raise AppError(404, "not_found", "School not found")
+    changed = [name for name, value in data.model_dump().items() if getattr(school, name) != value]
+    if changed:
+        action = "school.updated"
+        if "is_active" in changed:
+            action = "school.restored" if data.is_active else "school.archived"
+        for name in changed:
+            setattr(school, name, getattr(data, name))
+        _save_school(session)
+        audit.record(
+            session,
+            action,
+            "school",
+            school.id,
+            actor=actor.id,
+            school_id=school.id,
+            fields=changed,
+        )
+        session.commit()
+    return school
+
+
+def _target(session: Session, actor: User, user_id: UUID) -> tuple[User, SchoolMembership]:
+    if user_id == actor.id:
+        # Also means the last admin cannot lock everyone out.
+        raise AppError(409, "own_account", "Another administrator must change your account")
+    user = users.by_id_locked(session, user_id)
+    if not user or not user.membership:
+        raise AppError(404, "not_found", "User not found")
+    return user, user.membership
+
+
+def _require(user: User, *allowed: UserStatus) -> None:
+    if user.status not in allowed:
+        raise AppError(409, "wrong_status", "The account status has changed")
+
+
+def _require_active_school(session: Session, school_id: UUID | None) -> None:
+    if school_id:
+        school = session.get(School, school_id)
+        if not school or not school.is_active:
+            raise AppError(409, "school_unavailable", "The school is archived or missing")
+
+
+def approve(session: Session, actor: User, user_id: UUID) -> User:
+    user, membership = _target(session, actor, user_id)
+    # REJECTED too: otherwise a mistaken rejection could never be undone.
+    _require(user, UserStatus.PENDING_APPROVAL, UserStatus.REJECTED)
+    _require_active_school(session, membership.school_id)
+    user.status = UserStatus.ACTIVE
+    membership.status = MembershipStatus.ACTIVE
+    membership.approved_by = actor.id
+    membership.approved_at = now()
+    return _finish(session, actor, user, membership, "user.approved", role=membership.role)
+
+
+def reject(session: Session, actor: User, user_id: UUID) -> User:
+    user, membership = _target(session, actor, user_id)
+    _require(user, UserStatus.PENDING_APPROVAL)
+    user.status = UserStatus.REJECTED
+    membership.status = MembershipStatus.REJECTED
+    sessions.revoke_all(session, user.id)
+    return _finish(session, actor, user, membership, "user.rejected")
+
+
+def suspend(session: Session, actor: User, user_id: UUID) -> User:
+    user, membership = _target(session, actor, user_id)
+    _require(user, UserStatus.ACTIVE)
+    user.status = UserStatus.SUSPENDED
+    sessions.revoke_all(session, user.id)
+    return _finish(session, actor, user, membership, "user.suspended")
+
+
+def unsuspend(session: Session, actor: User, user_id: UUID) -> User:
+    user, membership = _target(session, actor, user_id)
+    _require(user, UserStatus.SUSPENDED)
+    user.status = UserStatus.ACTIVE
+    return _finish(session, actor, user, membership, "user.unsuspended")
+
+
+def change_membership(session: Session, actor: User, user_id: UUID, data: MembershipInput) -> User:
+    user, old = _target(session, actor, user_id)
+    _require(user, UserStatus.PENDING_APPROVAL, UserStatus.ACTIVE, UserStatus.SUSPENDED)
+    if (old.role, old.school_id) == (data.role, data.school_id):
+        return user
+    _require_active_school(session, data.school_id)
+    status = old.status
+    old.status = MembershipStatus.ENDED
+    old.ended_at = now()
+    session.flush()  # free the one-current-membership index first
+    approved = status == MembershipStatus.ACTIVE
+    new = SchoolMembership(
+        user_id=user.id,
+        school_id=data.school_id,
+        role=data.role,
+        status=status,
+        approved_by=actor.id if approved else None,
+        approved_at=now() if approved else None,
+    )
+    session.add(new)
+    return _finish(
+        session,
+        actor,
+        user,
+        new,
+        "user.membership_changed",
+        from_role=old.role,
+        to_role=new.role,
+        from_school=str(old.school_id) if old.school_id else None,
+    )
+
+
+def _finish(
+    session: Session,
+    actor: User,
+    user: User,
+    membership: SchoolMembership,
+    action: str,
+    **details: str | None,
+) -> User:
+    audit.record(
+        session, action, "user", user.id, actor=actor.id, school_id=membership.school_id, **details
+    )
+    session.commit()
+    return user
+
+
+def bootstrap_admin(
+    session: Session, *, email: str, password: str, last_name: str, first_name: str
+) -> User:
+    if users.admin_exists(session):
+        raise AppError(409, "admin_exists", "An administrator exists: grant the role in the UI")
+    if users.by_email(session, email):
+        raise AppError(409, "email_taken", "This email is already registered")
+    user = User(
+        email=email,
+        password_hash=hash_password(password),
+        last_name=last_name,
+        first_name=first_name,
+        preferred_locale=Locale.ru,
+        status=UserStatus.ACTIVE,
+        email_verified_at=now(),
+    )
+    session.add(user)
+    session.flush()
+    session.add(
+        SchoolMembership(
+            user_id=user.id,
+            role=Role.GORONO_ADMIN,
+            status=MembershipStatus.ACTIVE,
+            approved_at=now(),
+        )
+    )
+    audit.record(session, "user.admin_bootstrapped", "user", user.id, actor=None)
+    session.commit()
+    return user
