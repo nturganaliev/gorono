@@ -1,0 +1,107 @@
+"""The second sign-in step: a code from a phone app. Administrators cannot work without it."""
+
+import base64
+import secrets
+from uuid import UUID
+
+import segno
+from sqlalchemy import delete, update
+from sqlalchemy.orm import Session
+
+from app.core import totp
+from app.core.errors import AppError
+from app.core.rate_limit import Limit, enforce
+from app.core.security import hash_token, now
+from app.models import RecoveryCode, User
+from app.repositories import users
+from app.schemas.auth import SecondStepSetup
+from app.services import audit, sessions
+from app.services.sessions import IssuedSession
+
+RECOVERY_CODES = 8
+
+
+def _limit(user_id: UUID) -> None:
+    # Checked only after the password, so a stranger cannot use it to lock anyone out.
+    # The daily limit is what makes slow guessing with a stolen password hopeless.
+    enforce(
+        Limit("second-step", str(user_id), 10),
+        Limit("second-step-day", str(user_id), 30, 86400),
+    )
+
+
+def _clean(code: str) -> str:
+    return code.replace(" ", "").replace("-", "").upper()
+
+
+def check(session: Session, user: User, code: str | None) -> None:
+    """Every code works once. The caller commits."""
+    if not user.mfa_secret:
+        return
+    if not code:
+        raise AppError(401, "second_step_required", "Enter the code from the app")
+    _limit(user.id)
+    code = _clean(code)
+    step = totp.matching_step(user.mfa_secret, code, now().timestamp())
+    # In one statement each, so two requests cannot both spend the same code.
+    if step is not None:
+        spent = session.scalar(
+            update(User)
+            .where(User.id == user.id, User.mfa_last_step < step)
+            .values(mfa_last_step=step)
+            .returning(User.id)
+        )
+    else:
+        spent = session.scalar(
+            update(RecoveryCode)
+            .where(
+                RecoveryCode.user_id == user.id,
+                # The codes have no 0 or 1, but handwriting does.
+                RecoveryCode.code_hash == hash_token(code.replace("0", "O").replace("1", "I")),
+                RecoveryCode.used_at.is_(None),
+            )
+            .values(used_at=now())
+            .returning(RecoveryCode.id)
+        )
+        if spent:
+            audit.record(session, "auth.recovery_code_used", "user", user.id, actor=user.id)
+    if not spent:
+        raise AppError(401, "second_step_invalid", "Wrong or used code")
+
+
+def set_up(session: Session, user: User, code: str | None) -> SecondStepSetup:
+    """A new secret, not in force until `confirm`. Replacing a phone needs a current code."""
+    check(session, user, code)
+    secret = totp.new_secret()
+    user.mfa_pending_secret = secret
+    session.commit()
+    image = segno.make(totp.app_link(secret, user.email), error="m")
+    return SecondStepSetup(secret=secret, image=image.svg_data_uri(scale=5, border=4, light="#fff"))
+
+
+def confirm(session: Session, user: User, code: str) -> tuple[IssuedSession, list[str]]:
+    secret = user.mfa_pending_secret
+    step = totp.matching_step(secret, _clean(code), now().timestamp()) if secret else None
+    if step is None:
+        raise AppError(422, "second_step_invalid", "Wrong or used code")
+    user.mfa_secret, user.mfa_pending_secret, user.mfa_last_step = secret, None, step
+    codes = [base64.b32encode(secrets.token_bytes(10)).decode()[:12] for _ in range(RECOVERY_CODES)]
+    session.execute(delete(RecoveryCode).where(RecoveryCode.user_id == user.id))
+    session.add_all(RecoveryCode(user_id=user.id, code_hash=hash_token(code)) for code in codes)
+    audit.record(session, "user.second_step_enabled", "user", user.id, actor=user.id)
+    # Logins made with the password alone end here.
+    sessions.revoke_all(session, user.id)
+    issued = sessions.start(session, user)
+    return issued, ["-".join((code[:4], code[4:8], code[8:])) for code in codes]
+
+
+def reset(session: Session, email: str) -> None:
+    """From the server's command line, for whoever lost both the phone and the codes."""
+    user = users.by_email(session, email, lock=True)
+    if not user or not user.mfa_secret:
+        raise AppError(404, "not_found", "No user with this email has a second step")
+    user.mfa_secret = user.mfa_pending_secret = None
+    session.execute(delete(RecoveryCode).where(RecoveryCode.user_id == user.id))
+    sessions.revoke_all(session, user.id)
+    audit.record(session, "user.second_step_reset", "user", user.id, actor=None)
+    session.commit()

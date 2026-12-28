@@ -2,7 +2,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Cookie, Depends, Request, Response
 
-from app.api.deps import DbSession, SignedInUser
+from app.api.deps import AdminAccount, DbSession, SignedInUser
 from app.core.config import get_settings
 from app.core.errors import AppError
 from app.core.rate_limit import Limit, enforce
@@ -11,12 +11,16 @@ from app.schemas.auth import (
     LoginInput,
     RegisterInput,
     ResetPasswordInput,
+    SecondStepConfirmInput,
+    SecondStepDone,
+    SecondStepSetup,
+    SecondStepSetupInput,
     SessionOut,
     VerifyEmailInput,
 )
 from app.schemas.common import Accepted
 from app.schemas.organization import UserOut
-from app.services import accounts, sessions
+from app.services import accounts, second_step, sessions
 from app.services.sessions import IssuedSession
 
 router = APIRouter(prefix="/auth", tags=["auth"])
@@ -93,7 +97,7 @@ def login(data: LoginInput, session: DbSession, ip: ClientIp, response: Response
         Limit("login-email-ip", f"{data.email}|{ip}", 10),
         Limit("login-email", data.email, 50),
     )
-    return respond(response, accounts.login(session, data.email, data.password))
+    return respond(response, accounts.login(session, data.email, data.password, data.code))
 
 
 @router.post("/refresh", dependencies=[Depends(same_origin)])
@@ -120,7 +124,22 @@ def reset_password(data: ResetPasswordInput, session: DbSession, ip: ClientIp) -
     accounts.reset_password(session, data.token, data.password)
 
 
+@router.post("/second-step/setup")
+def set_up_second_step(
+    data: SecondStepSetupInput, user: AdminAccount, session: DbSession, response: Response
+) -> SecondStepSetup:
+    response.headers["Cache-Control"] = "no-store"
+    return second_step.set_up(session, user, data.code)
+
+
+@router.post("/second-step/confirm")
+def confirm_second_step(
+    data: SecondStepConfirmInput, user: AdminAccount, session: DbSession, response: Response
+) -> SecondStepDone:
+    issued, codes = second_step.confirm(session, user, data.code)
+    return SecondStepDone(**dict(respond(response, issued)), recovery_codes=codes)
+
+
 @router.get("/me")
 def me(user: SignedInUser) -> UserOut:
-
     return UserOut.model_validate(user)

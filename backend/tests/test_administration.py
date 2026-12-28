@@ -27,6 +27,9 @@ def test_every_admin_endpoint_is_closed_to_everyone_else(world: World) -> None:
     world.user("pendingadmin@example.org", Role.GORONO_ADMIN, status=UserStatus.PENDING_APPROVAL)
     clients["pending admin"] = (world.login("pendingadmin@example.org"), 403)
 
+    world.user("newadmin@example.org", Role.GORONO_ADMIN, second_step=False)
+    clients["admin without a second step"] = (world.login("newadmin@example.org"), 403)
+
     endpoints = [
         (path, method.upper())
         for path, methods in create_app().openapi()["paths"].items()
@@ -209,6 +212,7 @@ def test_cli_creates_only_the_first_admin(
     assert "short-pw" not in str(error.value)
     run("first@example.org", PASSWORD)
     assert PASSWORD not in capsys.readouterr().out
-    assert world.login("first@example.org").get(f"{API}/admin/users").status_code == 200
+    answer = world.login("first@example.org").get(f"{API}/admin/users")
+    assert answer.json()["code"] == "second_step_setup_required"
     with pytest.raises(SystemExit):
         run("second@example.org", PASSWORD)

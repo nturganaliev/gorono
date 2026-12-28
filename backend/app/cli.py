@@ -2,6 +2,7 @@
 
 python -m app.cli create-admin: make the first Gorono administrator.
 python -m app.cli grant-answers: let an administrator see individual answers.
+python -m app.cli reset-second-step: for an administrator who lost the phone and the codes.
 python -m app.cli status: say what needs attention; fails if anything does.
 """
 
@@ -15,6 +16,7 @@ from sqlalchemy.orm import Session
 from app.core.database import get_engine
 from app.core.errors import AppError
 from app.schemas.common import Email, Name, NewPassword
+from app.services import second_step
 from app.services.administration import bootstrap_admin, restore_answers_access
 from app.services.monitor import problems
 
@@ -44,6 +46,7 @@ def main() -> None:
     create.add_argument("--last-name", required=True)
     create.add_argument("--first-name", required=True)
     commands.add_parser("grant-answers").add_argument("--email", required=True)
+    commands.add_parser("reset-second-step").add_argument("--email", required=True)
     commands.add_parser("status")
     args = parser.parse_args()
     if args.command == "status":
@@ -58,6 +61,11 @@ def main() -> None:
             with Session(get_engine()) as session:
                 restore_answers_access(session, args.email.lower())
             print("Access granted")
+            return
+        if args.command == "reset-second-step":
+            with Session(get_engine()) as session:
+                second_step.reset(session, args.email.lower())
+            print("Done: they will set it up again at the next sign-in")
             return
         data = AdminInput(
             email=args.email,

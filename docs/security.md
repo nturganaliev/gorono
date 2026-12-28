@@ -5,7 +5,7 @@
 - Короткоживущий access token; refresh rotation/revocation.
 - Email verification/password reset: случайные одноразовые токены, хранить hash, ограничить срок.
 - Rate limiting и защита от email enumeration.
-- MFA для Gorono admins рекомендуется.
+- Второй шаг входа обязателен для администраторов Гороно (ADR 0009).
 
 ## Authorization
 - RBAC + school-level scope на backend.
@@ -41,7 +41,7 @@
 | Небезопасные настройки не мешали запуску | Production с ними не запускается |
 | Известные уязвимости библиотек | Не найдены; проверка каждую неделю (`audit.yml`) |
 
-Осталось: MFA для администраторов; независимая проверка (pentest) не проводилась.
+Независимая проверка (pentest) не проводилась.
 
 ## Mandatory security tests
 Pending/suspended access denied; teacher cannot read another's data; director/deputy cannot read staff answers; cross-school isolation; no self-role escalation; anonymous response has no respondent ID; attempt limit cannot be bypassed.

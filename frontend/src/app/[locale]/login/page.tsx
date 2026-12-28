@@ -5,6 +5,7 @@ import { useState } from "react";
 import { useAuth } from "@/components/auth-provider";
 import { CheckMail } from "@/components/check-mail";
 import { Field, Form } from "@/components/form";
+import { CodeField } from "@/components/second-step";
 import { Link, useRouter } from "@/i18n/navigation";
 import { ApiError, apiFetch } from "@/lib/api";
 import type { Session } from "@/lib/types";
@@ -13,6 +14,7 @@ export default function LoginPage() {
   const t = useTranslations();
   const { accept } = useAuth();
   const router = useRouter();
+  const [needsCode, setNeedsCode] = useState(false);
   const [unverified, setUnverified] = useState<string | null>(null);
   if (unverified) return <CheckMail email={unverified} path="/auth/resend-verification" />;
 
@@ -25,8 +27,10 @@ export default function LoginPage() {
           try {
             accept(await apiFetch<Session>("/auth/login", { method: "POST", body: values }));
           } catch (error) {
-            if (!(error instanceof ApiError) || error.code !== "email_unverified") throw error;
-            setUnverified(values.email ?? "");
+            const code = error instanceof ApiError && error.code;
+            if (code === "email_unverified") setUnverified(values.email ?? "");
+            else if (code === "second_step_required" && !needsCode) setNeedsCode(true);
+            else throw error;
             return;
           }
           router.push("/");
@@ -46,6 +50,9 @@ export default function LoginPage() {
           label={t("Fields.password")}
           required
         />
+        {needsCode && (
+          <CodeField label={t("SecondStep.code")} hint={t("SecondStep.codeHint")} />
+        )}
       </Form>
       <p>
         <Link href="/forgot-password">{t("Login.forgot")}</Link>

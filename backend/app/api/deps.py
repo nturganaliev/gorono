@@ -42,9 +42,19 @@ def active_user(user: SignedInUser) -> User:
 ActiveUser = Annotated[User, Depends(active_user)]
 
 
-def gorono_admin(user: ActiveUser) -> User:
+def admin_account(user: ActiveUser) -> User:
     if not user.membership or user.membership.role != Role.GORONO_ADMIN:
         raise AppError(403, "forbidden", "Not allowed")
+    return user
+
+
+# Only for setting up the second sign-in step.
+AdminAccount = Annotated[User, Depends(admin_account)]
+
+
+def gorono_admin(user: AdminAccount) -> User:
+    if not user.mfa_enabled:
+        raise AppError(403, "second_step_setup_required", "Set up the second sign-in step")
     return user
 
 

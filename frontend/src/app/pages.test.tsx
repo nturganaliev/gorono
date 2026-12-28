@@ -26,6 +26,7 @@ function person(id: string, status: UserStatus): User {
     first_name: "Имя",
     middle_name: "",
     status,
+    mfa_enabled: false,
     membership: { role: "TEACHER", school: SCHOOL, can_view_answers: false },
   };
 }

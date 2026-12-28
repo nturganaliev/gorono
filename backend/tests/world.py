@@ -8,7 +8,8 @@ from httpx2 import Response
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.core.security import hash_password
+from app.core import totp
+from app.core.security import hash_password, now
 from app.main import create_app
 from app.models import AuditEvent, School, SchoolMembership, User
 from app.models.enums import Locale, MembershipStatus, Role, UserStatus
@@ -16,6 +17,7 @@ from app.services import mail
 
 PASSWORD = "correct horse battery"  # noqa: S105
 API = "/api/v1"
+SECRET = totp.new_secret()
 
 
 class World:
@@ -45,6 +47,8 @@ class World:
         role: Role = Role.TEACHER,
         school: School | None = None,
         status: UserStatus = UserStatus.ACTIVE,
+        *,
+        second_step: bool = True,
     ) -> User:
         user = User(
             email=email,
@@ -53,6 +57,7 @@ class World:
             first_name="Айгуль",
             preferred_locale=Locale.ru,
             status=status,
+            mfa_secret=SECRET if role == Role.GORONO_ADMIN and second_step else None,
         )
         self.session.add(user)
         self.session.flush()
@@ -72,9 +77,20 @@ class World:
         self.session.commit()
         return user
 
+    def code(self, email: str) -> str | None:
+        """A code that works now, however many were used in this half-minute."""
+        self.session.rollback()
+        user = self.session.scalars(select(User).where(User.email == email)).one_or_none()
+        if not user or not user.mfa_secret:
+            return None
+        user.mfa_last_step = 0
+        self.session.commit()
+        return totp.code_at(user.mfa_secret, int(now().timestamp()) // totp.PERIOD)
+
     def login(self, email: str, password: str = PASSWORD) -> TestClient:
         client = self.client()
-        response = client.post(f"{API}/auth/login", json={"email": email, "password": password})
+        data = {"email": email, "password": password, "code": self.code(email)}
+        response = client.post(f"{API}/auth/login", json=data)
         assert response.status_code == 200, response.text
         client.headers["Authorization"] = f"Bearer {response.json()['access_token']}"
         return client

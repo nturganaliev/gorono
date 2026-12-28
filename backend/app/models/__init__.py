@@ -7,7 +7,7 @@ from app.models.assignment import (
     SurveyAssignment,
     SurveyResponse,
 )
-from app.models.auth import AuthSession, RefreshToken, UserToken
+from app.models.auth import AuthSession, RecoveryCode, RefreshToken, UserToken
 from app.models.base import Base
 from app.models.governance import AuditEvent, EmailDelivery
 from app.models.notification import Notification
@@ -23,6 +23,7 @@ __all__ = [
     "Base",
     "EmailDelivery",
     "Notification",
+    "RecoveryCode",
     "RefreshToken",
     "School",
     "SchoolMembership",

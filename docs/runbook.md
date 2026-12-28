@@ -33,12 +33,13 @@
    ```
    docker compose exec backend python -m app.cli create-admin --email EMAIL --last-name ФАМИЛИЯ --first-name ИМЯ
    ```
-6. Проверить: войти на сайт, запросить восстановление пароля и получить письмо, затем выполнить:
+6. Войти на сайт и сразу настроить второй шаг входа: понадобится телефон с приложением для кодов. Коды восстановления записать и хранить отдельно от телефона.
+7. Проверить: запросить восстановление пароля и получить письмо, затем выполнить:
    ```
    docker compose exec backend python -m app.cli status
    ```
    Ответ `Everything is fine` значит, что копия создана и письма уходят.
-7. Настроить копирование на другую машину и провести первую проверку восстановления (ниже).
+8. Настроить копирование на другую машину и провести первую проверку восстановления (ниже).
 
 **Свой сертификат** вместо Let's Encrypt (например, для сервера без доступа из интернета): удалить из `.env` строку `COMPOSE_PROFILES`, затем
 ```
@@ -109,6 +110,8 @@ docker compose exec db psql -U gorono_owner -d postgres -c 'DROP DATABASE gorono
 | `The last good backup is from…` | `docker compose logs backup` |
 | `The disk is … full` | `docker system df`; `docker image prune` удаляет старые образы. Данные в volumes не трогать: **не выполнять `docker compose down -v`** |
 | Предупреждение о сертификате | `docker compose logs certbot`: домен должен указывать на сервер, порт 80 должен быть открыт |
+| Код для входа не подходит | Проверить время на телефоне и на сервере (`timedatectl`): оно должно быть точным |
+| Администратор потерял телефон и коды восстановления | Убедиться, что просит именно он (лично или по знакомому номеру). `docker compose exec backend python -m app.cli reset-second-step --email EMAIL`. Затем он входит с паролем и настраивает всё заново |
 | Никто не видит ответы с именами | `docker compose exec backend python -m app.cli grant-answers --email EMAIL` |
 
 ## Если есть подозрение на взлом

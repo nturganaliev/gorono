@@ -2,6 +2,7 @@
 
 import { useTranslations } from "next-intl";
 import { useSignedInUser } from "@/components/auth-provider";
+import { SecondStep } from "@/components/second-step";
 
 /** Convenience only. The backend checks the role on every admin request. */
 export default function AdminLayout({ children }: LayoutProps<"/[locale]/admin">) {
@@ -11,5 +12,6 @@ export default function AdminLayout({ children }: LayoutProps<"/[locale]/admin">
   if (user.status !== "ACTIVE" || user.membership?.role !== "GORONO_ADMIN") {
     return <p role="alert">{t("Errors.forbidden")}</p>;
   }
+  if (!user.mfa_enabled) return <SecondStep user={user} />;
   return children;
 }
