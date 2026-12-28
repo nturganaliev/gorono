@@ -28,6 +28,20 @@ class AssignmentProgress(Counts):
     can_remind: bool
 
 
+class OpenSurvey(AssignmentProgress):
+    survey_id: UUID
+
+
+class Overview(BaseModel):
+    """What needs an administrator's attention today."""
+
+    waiting: int  # for approval
+    invited: int  # and not signed in yet
+    surveys: list[OpenSurvey]
+    # Over the open surveys together; only schools where somebody has not answered.
+    schools: list[SchoolProgress]
+
+
 class PersonOut(BaseModel):
     user_id: UUID
     last_name: str

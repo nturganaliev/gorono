@@ -32,6 +32,7 @@ export type User = {
   last_name: string;
   first_name: string;
   middle_name: string;
+  preferred_locale: "ru" | "ky";
   status: UserStatus;
   mfa_enabled: boolean;
   is_invited: boolean;
@@ -57,3 +58,15 @@ export const fullName = (user: Pick<User, "last_name" | "first_name" | "middle_n
 
 export const schoolName = (school: PublicSchool, locale: string) =>
   locale === "ky" ? school.name_ky : school.name_ru;
+
+export type ImportProblem = keyof typeof messages.Import.problem;
+
+export type ImportRow = {
+  number: number;
+  name: string;
+  role: string;
+  school: string;
+  email: string;
+  problems: ImportProblem[];
+  person: object | null;
+};

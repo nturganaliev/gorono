@@ -189,3 +189,23 @@ def test_archive_and_restore(world: World) -> None:
     ]
     events = admin.get(f"{API}/admin/audit-events").json()["items"]
     assert events[0]["subject_name_ky"] == "Опрос ky"
+
+
+@pytest.mark.integration
+def test_a_copy_is_an_independent_draft(world: World) -> None:
+    admin = world.admin()
+    source = admin.post(SURVEYS, json=survey(content(question()), code="spring")).json()
+    path = f"{SURVEYS}/{source['id']}"
+    admin.post(f"{path}/publish", json={"revision": source["revision"]})
+
+    assert admin.post(f"{path}/copy", json={"code": "spring"}).json()["code"] == "survey_code_taken"
+    answer = admin.post(f"{path}/copy", json={"code": "autumn"})
+    assert answer.status_code == 201
+    copied = answer.json()
+    assert (copied["status"], copied["versions"]) == ("DRAFT", [])
+    assert (copied["content"], copied["kind"]) == (source["content"], source["kind"])
+
+    data = survey(content(question()), code="autumn", revision=copied["revision"])
+    assert admin.put(f"{SURVEYS}/{copied['id']}", json=data).status_code == 200
+    assert admin.get(path).json()["content"] == source["content"]
+    assert admin.post(f"{SURVEYS}/{uuid4()}/copy", json={"code": "x"}).status_code == 404

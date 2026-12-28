@@ -5,7 +5,7 @@ This module must never read `responses.answers` or `anonymous_responses`.
 
 from uuid import UUID
 
-from sqlalchemy import ColumnElement, and_, exists, func, select
+from sqlalchemy import ColumnElement, and_, exists, func, or_, select
 from sqlalchemy.orm import Session, joinedload
 
 from app.core.errors import AppError
@@ -18,11 +18,13 @@ from app.models import (
     SurveyResponse,
     User,
 )
-from app.models.enums import MembershipStatus, Progress, Role, UserStatus
+from app.models.enums import AssignmentStatus, MembershipStatus, Progress, Role, UserStatus
 from app.schemas.organization import PublicSchool
 from app.schemas.progress import (
     AssignmentPeople,
     AssignmentProgress,
+    OpenSurvey,
+    Overview,
     PersonProgress,
     SchoolProgress,
     StaffMember,
@@ -164,14 +166,58 @@ def staff(session: Session, leader: User) -> list[StaffMember]:
     ]
 
 
+def overview(session: Session) -> Overview:
+    moment = now()
+    accepting = and_(
+        SurveyAssignment.status == AssignmentStatus.ACTIVE,
+        SurveyAssignment.opens_at <= moment,
+        or_(SurveyAssignment.due_at.is_(None), SurveyAssignment.due_at > moment),
+    )
+    waiting, invited = session.execute(
+        select(
+            func.count().filter(User.status == UserStatus.PENDING_APPROVAL),
+            func.count().filter(User.status == UserStatus.ACTIVE, User.email_verified_at.is_(None)),
+        )
+    ).one()
+    counts = (
+        select(AssignmentRecipient.assignment_id, func.count().label("total"), SUBMITTED.label("d"))
+        .group_by(AssignmentRecipient.assignment_id)
+        .subquery()
+    )
+    surveys = session.execute(
+        select(SurveyAssignment, func.coalesce(counts.c.total, 0), func.coalesce(counts.c.d, 0))
+        .outerjoin(counts, counts.c.assignment_id == SurveyAssignment.id)
+        .options(joinedload(SurveyAssignment.version))
+        .where(accepting)
+        .order_by(SurveyAssignment.due_at.nulls_last(), SurveyAssignment.id)
+    )
+    schools = _by_school(
+        session, AssignmentRecipient.assignment_id.in_(select(SurveyAssignment.id).where(accepting))
+    )
+    behind = [school for school in schools if school.submitted < school.recipients]
+    return Overview(
+        waiting=waiting,
+        invited=invited,
+        surveys=[
+            OpenSurvey(**dict(_describe(a, total, done)), survey_id=a.version.survey_id)
+            for a, total, done in surveys
+        ],
+        schools=sorted(behind, key=lambda school: school.submitted / school.recipients),
+    )
+
+
 def by_school(session: Session, assignment_id: UUID) -> list[SchoolProgress]:
     if not session.get(SurveyAssignment, assignment_id):
         raise AppError(404, "not_found", "Assignment not found")
+    return _by_school(session, AssignmentRecipient.assignment_id == assignment_id)
+
+
+def _by_school(session: Session, scope: Scope) -> list[SchoolProgress]:
     query = (
         select(School, func.count(), SUBMITTED)
         .select_from(AssignmentRecipient)
         .outerjoin(School, School.id == AssignmentRecipient.school_id)
-        .where(AssignmentRecipient.assignment_id == assignment_id)
+        .where(scope)
         .group_by(School.id)
         .order_by(School.name_ru.nulls_last())
     )

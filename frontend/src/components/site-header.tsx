@@ -23,6 +23,9 @@ export function SiteHeader() {
       </Link>
       {isAdmin && (
         <nav aria-label={t("Nav.label")}>
+          <Link href="/" aria-current={pathname === "/" ? "page" : undefined}>
+            {t("Nav.overview")}
+          </Link>
           {(["surveys", "results", "users", "schools", "audit"] as const).map((section) => (
             <Link
               key={section}
@@ -45,6 +48,11 @@ export function SiteHeader() {
         </nav>
       )}
       <LanguageSwitcher />
+      {user && (
+        <Link href="/account" aria-current={pathname === "/account" ? "page" : undefined}>
+          {t("Nav.account")}
+        </Link>
+      )}
       {user && (
         <button
           type="button"

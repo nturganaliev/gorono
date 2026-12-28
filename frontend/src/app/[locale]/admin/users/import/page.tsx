@@ -1,0 +1,135 @@
+"use client";
+
+import { useLocale, useTranslations } from "next-intl";
+import { useState } from "react";
+import { ErrorMessage, Field, useAction } from "@/components/form";
+import { Link } from "@/i18n/navigation";
+import { apiFetch, download } from "@/lib/api";
+import type { ImportRow } from "@/lib/types";
+
+export default function ImportPage() {
+  const t = useTranslations();
+  const locale = useLocale();
+  const { busy, error, run } = useAction();
+  const [rows, setRows] = useState<ImportRow[] | null>(null);
+  const [invited, setInvited] = useState<number | null>(null);
+
+  const people = rows?.flatMap((row) => row.person ?? []) ?? [];
+  const skipped = (rows?.length ?? 0) - people.length;
+
+  const check = (file: File | undefined) =>
+    run(async () => {
+      setRows(null);
+      setInvited(null);
+      if (!file) return;
+      const path = `/admin/users/import/check?locale=${locale}`;
+      setRows(await apiFetch<ImportRow[]>(path, { method: "POST", body: file, slow: true }));
+    });
+
+  const invite = () =>
+    run(async () => {
+      const answer = await apiFetch<{ invited: number }>("/admin/users/import", {
+        method: "POST",
+        body: { people },
+        slow: true,
+      });
+      setRows(null);
+      setInvited(answer.invited);
+    });
+
+  return (
+    <>
+      <p>
+        <Link href="/admin/users">{t("Import.back")}</Link>
+      </p>
+      <h1>{t("Users.import")}</h1>
+      <ol>
+        <li>
+          <p>{t("Import.template")}</p>
+          <button
+            type="button"
+            className="secondary"
+            disabled={busy}
+            onClick={() =>
+              run(() =>
+                download(`/admin/users/import/template?locale=${locale}`, t("Import.templateName")),
+              )
+            }
+          >
+            {t("Import.download")}
+          </button>
+        </li>
+        <li>
+          <p>{t("Import.fill")}</p>
+        </li>
+        <li>
+          <Field
+            type="file"
+            accept=".xlsx"
+            label={t("Import.choose")}
+            disabled={busy}
+            // Choosing the same file again, once corrected, must count as a change.
+            onClick={(event) => (event.currentTarget.value = "")}
+            onChange={(event) => void check(event.currentTarget.files?.[0])}
+          />
+        </li>
+      </ol>
+      {busy && <p role="status">{t("App.loading")}</p>}
+      <ErrorMessage error={error} />
+      {invited !== null && <p role="status">{t("Import.done", { count: invited })}</p>}
+      {rows && (
+        <section className="status">
+          <h2>{t("Import.checkTitle")}</h2>
+          <p role="status">
+            {t("Import.ready", { count: people.length })}{" "}
+            {skipped > 0 && t("Import.skipped", { count: skipped })}
+          </p>
+          {people.length > 0 && (
+            <button type="button" disabled={busy} onClick={() => void invite()}>
+              {t("Import.send", { count: people.length })}
+            </button>
+          )}
+          <table>
+            <thead>
+              <tr>
+                <th scope="col">{t("Import.row")}</th>
+                <th scope="col">{t("Users.name")}</th>
+                <th scope="col">{t("Fields.role")}</th>
+                <th scope="col">{t("Users.status")}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {/* Whatever needs correcting comes first. */}
+              {rows
+                .toSorted((a, b) => Number(!a.problems.length) - Number(!b.problems.length))
+                .map((row) => (
+                  <tr key={row.number}>
+                    <td>{row.number}</td>
+                    <td>
+                      <strong>{row.name}</strong>
+                      <br />
+                      {row.email}
+                    </td>
+                    <td>
+                      {row.role}
+                      <br />
+                      {row.school}
+                    </td>
+                    <td>
+                      {row.problems.length === 0
+                        ? t("Import.ok")
+                        : row.problems.map((problem) => (
+                            <div key={problem} className="error">
+                              {t(`Import.problem.${problem}`)}
+                            </div>
+                          ))}
+                    </td>
+                  </tr>
+                ))}
+            </tbody>
+          </table>
+        </section>
+      )}
+    </>
+  );
+}

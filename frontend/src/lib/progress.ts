@@ -31,6 +31,13 @@ export type AssignmentPeople = AssignmentProgress & {
 export type StaffMember = Person & Counts;
 export type SchoolProgress = Counts & { school: PublicSchool | null };
 
+export type Overview = {
+  waiting: number;
+  invited: number;
+  surveys: (AssignmentProgress & { survey_id: string })[];
+  schools: SchoolProgress[];
+};
+
 export type Notification = {
   id: string;
   type: "SURVEY_ASSIGNED" | "SURVEY_REMINDER";

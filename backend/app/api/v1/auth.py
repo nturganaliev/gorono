@@ -7,7 +7,9 @@ from app.core.config import get_settings
 from app.core.errors import AppError
 from app.core.rate_limit import Limit, enforce
 from app.schemas.auth import (
+    ChangePasswordInput,
     EmailInput,
+    LanguageInput,
     LoginInput,
     RegisterInput,
     ResetPasswordInput,
@@ -124,6 +126,15 @@ def reset_password(data: ResetPasswordInput, session: DbSession, ip: ClientIp) -
     accounts.reset_password(session, data.token, data.password)
 
 
+@router.post("/password/change")
+def change_password(
+    data: ChangePasswordInput, user: SignedInUser, session: DbSession, response: Response
+) -> SessionOut:
+    enforce(Limit("change-password", str(user.id), 10))
+    issued = accounts.change_password(session, user.id, data.current_password, data.password)
+    return respond(response, issued)
+
+
 @router.post("/second-step/setup")
 def set_up_second_step(
     data: SecondStepSetupInput, user: AdminAccount, session: DbSession, response: Response
@@ -143,3 +154,8 @@ def confirm_second_step(
 @router.get("/me")
 def me(user: SignedInUser) -> UserOut:
     return UserOut.model_validate(user)
+
+
+@router.put("/me/language")
+def set_language(data: LanguageInput, user: SignedInUser, session: DbSession) -> UserOut:
+    return UserOut.model_validate(accounts.set_language(session, user, data.locale))

@@ -1,27 +1,33 @@
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Body, Depends, Query, Response
 from sqlalchemy import select
 
 from app.api.deps import Admin, DbSession, gorono_admin
 from app.api.v1 import admin_assignments, admin_results, surveys
+from app.api.v1.admin_results import MEDIA_TYPES
 from app.core.errors import AppError
 from app.core.pagination import paginate
 from app.models import AuditEvent, School, User
-from app.models.enums import Role, UserStatus
+from app.models.enums import Locale, Role, UserStatus
 from app.repositories import users
 from app.schemas.common import Page
 from app.schemas.organization import (
     AuditEventOut,
+    DetailsInput,
+    Imported,
+    ImportInput,
+    ImportRow,
     InvitationInput,
     MembershipInput,
     SchoolInput,
     SchoolOut,
     UserOut,
 )
-from app.schemas.results import AnswersAccessInput
-from app.services import administration, audit
+from app.schemas.progress import Overview
+from app.schemas.results import AnswersAccessInput, ExportFormat
+from app.services import administration, audit, progress, staff_import
 
 # The router-level check covers every endpoint, including ones added later.
 router = APIRouter(prefix="/admin", tags=["admin"], dependencies=[Depends(gorono_admin)])
@@ -30,6 +36,11 @@ router.include_router(admin_assignments.router)
 router.include_router(admin_results.router)
 
 PageLimit = Annotated[int, Query(ge=1, le=100)]
+
+
+@router.get("/overview")
+def overview(session: DbSession) -> Overview:
+    return progress.overview(session)
 
 
 @router.get("/schools")
@@ -70,9 +81,35 @@ def invite(data: InvitationInput, session: DbSession, admin: Admin) -> UserOut:
     return UserOut.model_validate(administration.invite(session, admin, data))
 
 
+@router.get("/users/import/template", response_class=Response)
+def import_template(session: DbSession, locale: Locale = Locale.ru) -> Response:
+    return Response(
+        staff_import.template(session, locale), media_type=MEDIA_TYPES[ExportFormat.XLSX]
+    )
+
+
+@router.post("/users/import/check")
+def check_import(
+    session: DbSession,
+    file: Annotated[bytes, Body(media_type="application/octet-stream")],
+    locale: Locale = Locale.ru,
+) -> list[ImportRow]:
+    return staff_import.check(session, file, locale)
+
+
+@router.post("/users/import", status_code=201)
+def import_people(data: ImportInput, session: DbSession, admin: Admin) -> Imported:
+    return Imported(invited=administration.invite_many(session, admin, data.people))
+
+
 @router.post("/users/{user_id}/invite")
 def resend_invitation(user_id: UUID, session: DbSession, admin: Admin) -> UserOut:
     return UserOut.model_validate(administration.resend_invitation(session, admin, user_id))
+
+
+@router.post("/users/{user_id}/password-reset")
+def send_password_reset(user_id: UUID, session: DbSession, admin: Admin) -> UserOut:
+    return UserOut.model_validate(administration.send_password_reset(session, admin, user_id))
 
 
 @router.get("/users/{user_id}")
@@ -101,6 +138,11 @@ def suspend(user_id: UUID, session: DbSession, admin: Admin) -> UserOut:
 @router.post("/users/{user_id}/unsuspend")
 def unsuspend(user_id: UUID, session: DbSession, admin: Admin) -> UserOut:
     return UserOut.model_validate(administration.unsuspend(session, admin, user_id))
+
+
+@router.put("/users/{user_id}/details")
+def correct_details(user_id: UUID, data: DetailsInput, session: DbSession, admin: Admin) -> UserOut:
+    return UserOut.model_validate(administration.correct_details(session, admin, user_id, data))
 
 
 @router.put("/users/{user_id}/membership")

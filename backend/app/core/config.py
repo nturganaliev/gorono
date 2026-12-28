@@ -26,6 +26,8 @@ class Settings(BaseSettings):
     email_verification_ttl_hours: int = 24
     password_reset_ttl_minutes: int = 30
     invitation_ttl_days: int = 7
+    # Longer than a reset people ask for themselves: they may not be at their mail.
+    admin_reset_ttl_hours: int = 24
 
     smtp_host: str = "localhost"
     smtp_port: int = 587

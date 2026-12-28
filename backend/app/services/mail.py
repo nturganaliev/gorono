@@ -81,6 +81,34 @@ TEXTS: dict[EmailTemplate, dict[Locale, tuple[str, str]]] = {
             "Эгер мектепте иштебесеңиз, эч нерсе кылуунун кереги жок.",
         ),
     },
+    EmailTemplate.RESET_BY_ADMIN: {
+        Locale.ru: (
+            "Новый пароль — Платформа Гороно",
+            "Здравствуйте!\n\nАдминистратор Гороно отправил вам ссылку, чтобы вы задали новый "
+            "пароль:\n{link}\n\nСсылка действует {reset_hours} ч. Пока вы не зададите новый "
+            "пароль, работает прежний.",
+        ),
+        Locale.ky: (
+            "Жаңы сырсөз — Гороно платформасы",
+            "Саламатсызбы!\n\nГоронунун администратору жаңы сырсөз коюшуңуз үчүн шилтеме "
+            "жөнөттү:\n{link}\n\nШилтеме {reset_hours} саат жарактуу. Жаңы сырсөз "
+            "койгонго чейин мурункусу иштей берет.",
+        ),
+    },
+    EmailTemplate.EMAIL_CHANGED: {
+        Locale.ru: (
+            "Новый email для входа — Платформа Гороно",
+            "Здравствуйте!\n\nАдминистратор Гороно исправил email вашего аккаунта на "
+            "платформе опросов. Теперь входите с этим адресом, пароль прежний:\n{link}\n\n"
+            "Если вы не работаете в школе, ничего делать не нужно.",
+        ),
+        Locale.ky: (
+            "Кирүү үчүн жаңы email — Гороно платформасы",
+            "Саламатсызбы!\n\nГоронунун администратору сурамжылоо платформасындагы "
+            "аккаунтуңуздун email дарегин оңдоду. Эми ушул дарек менен кириңиз, сырсөз "
+            "мурункудай:\n{link}\n\nЭгер мектепте иштебесеңиз, эч нерсе кылуунун кереги жок.",
+        ),
+    },
     EmailTemplate.SURVEY_ASSIGNED: {
         Locale.ru: (
             "Новый опрос — Платформа Гороно",
@@ -191,6 +219,11 @@ def _compose(session: Session, user: User, template: EmailTemplate) -> EmailMess
     elif template == EmailTemplate.RESET_PASSWORD:
         ttl = timedelta(minutes=settings.password_reset_ttl_minutes)
         link = f"{base}/reset-password#{_token(session, user, TokenPurpose.RESET_PASSWORD, ttl)}"
+    elif template == EmailTemplate.RESET_BY_ADMIN:
+        if user.status != UserStatus.ACTIVE:
+            return None  # suspended while the message was waiting
+        ttl = timedelta(hours=settings.admin_reset_ttl_hours)
+        link = f"{base}/reset-password#{_token(session, user, TokenPurpose.RESET_PASSWORD, ttl)}"
     elif template == EmailTemplate.INVITATION:
         if not user.is_invited:
             return None  # accepted or suspended while the message was waiting
@@ -206,6 +239,7 @@ def _compose(session: Session, user: User, template: EmailTemplate) -> EmailMess
         hours=settings.email_verification_ttl_hours,
         minutes=settings.password_reset_ttl_minutes,
         days=settings.invitation_ttl_days,
+        reset_hours=settings.admin_reset_ttl_hours,
     )
 
 

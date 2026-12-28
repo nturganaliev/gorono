@@ -1,11 +1,13 @@
 from datetime import datetime
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 from uuid import UUID
 
-from pydantic import model_validator
+from pydantic import BaseModel, Field, model_validator
 
 from app.models.enums import SCHOOLLESS_ROLES, Locale, MembershipStatus, Role, UserStatus
 from app.schemas.common import Address, Code, Email, Input, Name, OptionalName, Output, Title
+
+MAX_IMPORT = 500
 
 # Everyone but administrators: who may register and be asked to answer surveys.
 RespondentRole = Literal[
@@ -89,6 +91,33 @@ class InvitationInput(Input):
     def school_matches_role(self) -> "InvitationInput":
         check_school(self.role, self.school_id)
         return self
+
+
+class DetailsInput(Input):
+    last_name: Name
+    first_name: Name
+    middle_name: OptionalName = ""
+    email: Email
+
+
+class ImportRow(BaseModel):
+    """One line of an Excel file as it was written. `person` only if nothing is wrong with it."""
+
+    number: int
+    name: str
+    role: str
+    school: str
+    email: str
+    problems: list[str]
+    person: InvitationInput | None
+
+
+class ImportInput(Input):
+    people: Annotated[list[InvitationInput], Field(min_length=1, max_length=MAX_IMPORT)]
+
+
+class Imported(BaseModel):
+    invited: int
 
 
 class AuditEventOut(Output):

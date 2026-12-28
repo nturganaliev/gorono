@@ -28,19 +28,32 @@ export function setAccessToken(token: string | null) {
   accessToken = token;
 }
 
-type Options = { method?: string; body?: unknown; cache?: RequestCache; file?: boolean };
+type Options = {
+  method?: string;
+  body?: unknown;
+  cache?: RequestCache;
+  /** The answer is a file. */
+  file?: boolean;
+  /** Work that may take the server longer than usual. */
+  slow?: boolean;
+};
 
-async function send<T>(path: string, { method = "GET", body, cache, file }: Options): Promise<T> {
+async function send<T>(
+  path: string,
+  { method = "GET", body, cache, file, slow = file }: Options,
+): Promise<T> {
+  const upload = body instanceof Blob;
   const headers: Record<string, string> = {};
-  if (body !== undefined) headers["Content-Type"] = "application/json";
+  if (upload) headers["Content-Type"] = "application/octet-stream";
+  else if (body !== undefined) headers["Content-Type"] = "application/json";
   if (accessToken) headers.Authorization = `Bearer ${accessToken}`;
   const response = await fetch(`${BASE_URL}${path}`, {
     method,
     headers,
-    body: body === undefined ? undefined : JSON.stringify(body),
+    body: upload || body === undefined ? body : JSON.stringify(body),
     cache,
     credentials: "include",
-    signal: AbortSignal.timeout(file ? 60_000 : 15_000),
+    signal: AbortSignal.timeout(slow ? 60_000 : 15_000),
   });
   if (file && response.ok) return (await response.blob()) as T;
   const data: unknown = await response.json().catch(() => null);
