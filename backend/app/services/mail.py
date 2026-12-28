@@ -65,6 +65,22 @@ TEXTS: dict[EmailTemplate, dict[Locale, tuple[str, str]]] = {
             "эч нерсе кылуунун кереги жок.",
         ),
     },
+    EmailTemplate.INVITATION: {
+        Locale.ru: (
+            "Приглашение — Платформа Гороно",
+            "Здравствуйте!\n\nГороно создал для вас аккаунт на платформе опросов. Чтобы начать, "
+            "откройте ссылку и придумайте пароль:\n{link}\n\nСсылка действует {days} дн. "
+            "Если она устарела, нажмите «Забыли пароль?» на странице входа. "
+            "Если вы не работаете в школе, ничего делать не нужно.",
+        ),
+        Locale.ky: (
+            "Чакыруу — Гороно платформасы",
+            "Саламатсызбы!\n\nГороно сизге сурамжылоо платформасында аккаунт ачты. Баштоо үчүн "
+            "шилтемени ачып, сырсөз ойлоп табыңыз:\n{link}\n\nШилтеме {days} күн жарактуу. "
+            "Эгер эскирсе, кирүү барагында «Сырсөздү унуттуңузбу?» дегенди басыңыз. "
+            "Эгер мектепте иштебесеңиз, эч нерсе кылуунун кереги жок.",
+        ),
+    },
     EmailTemplate.SURVEY_ASSIGNED: {
         Locale.ru: (
             "Новый опрос — Платформа Гороно",
@@ -175,6 +191,11 @@ def _compose(session: Session, user: User, template: EmailTemplate) -> EmailMess
     elif template == EmailTemplate.RESET_PASSWORD:
         ttl = timedelta(minutes=settings.password_reset_ttl_minutes)
         link = f"{base}/reset-password#{_token(session, user, TokenPurpose.RESET_PASSWORD, ttl)}"
+    elif template == EmailTemplate.INVITATION:
+        if not user.is_invited:
+            return None  # accepted or suspended while the message was waiting
+        ttl = timedelta(days=settings.invitation_ttl_days)
+        link = f"{base}/reset-password#{_token(session, user, TokenPurpose.INVITATION, ttl)}"
     else:
         link = f"{base}/login"
 
@@ -184,6 +205,7 @@ def _compose(session: Session, user: User, template: EmailTemplate) -> EmailMess
         link=link,
         hours=settings.email_verification_ttl_hours,
         minutes=settings.password_reset_ttl_minutes,
+        days=settings.invitation_ttl_days,
     )
 
 

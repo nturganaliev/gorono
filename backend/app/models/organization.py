@@ -85,5 +85,10 @@ class User(Entity):
     )
 
     @property
+    def is_invited(self) -> bool:
+        """Added by an administrator and has not chosen a password yet."""
+        return self.status == UserStatus.ACTIVE and self.email_verified_at is None
+
+    @property
     def mfa_enabled(self) -> bool:
         return self.mfa_secret is not None

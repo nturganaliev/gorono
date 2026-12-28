@@ -26,6 +26,7 @@ class World:
         self.queued: list[UUID] = []
         self.inbox: list[EmailMessage] = []
         monkeypatch.setattr("app.services.accounts.enqueue_email", self.queued.append)
+        monkeypatch.setattr("app.services.administration.enqueue_email", self.queued.append)
         monkeypatch.setattr(
             "app.services.notifications.enqueue_email", lambda id_, bulk: self.queued.append(id_)
         )
@@ -57,6 +58,7 @@ class World:
             first_name="Айгуль",
             preferred_locale=Locale.ru,
             status=status,
+            email_verified_at=None if status == UserStatus.EMAIL_UNVERIFIED else now(),
             mfa_secret=SECRET if role == Role.GORONO_ADMIN and second_step else None,
         )
         self.session.add(user)

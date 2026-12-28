@@ -115,9 +115,12 @@ def forgot_password(session: Session, email: str) -> None:
 
 
 def reset_password(session: Session, raw_token: str, password: str) -> None:
-    user = _user_for_token(session, raw_token, TokenPurpose.RESET_PASSWORD)
+    """Also accepts an invitation: either link proves the person reads this mailbox."""
+    purposes = (TokenPurpose.RESET_PASSWORD, TokenPurpose.INVITATION)
+    user = _user_for_token(session, raw_token, *purposes)
     user.password_hash = hash_password(password)
-    _spend_tokens(session, user, TokenPurpose.RESET_PASSWORD)
+    user.email_verified_at = user.email_verified_at or now()
+    _spend_tokens(session, user, *purposes)
     sessions.revoke_all(session, user.id)
     audit.record(session, "user.password_reset", "user", user.id, actor=user.id)
     session.commit()
@@ -129,12 +132,12 @@ def _send(session: Session, user: User, template: EmailTemplate) -> None:
     enqueue_email(delivery)
 
 
-def _user_for_token(session: Session, raw_token: str, purpose: TokenPurpose) -> User:
+def _user_for_token(session: Session, raw_token: str, *purposes: TokenPurpose) -> User:
     user_id = session.scalar(
         select(UserToken.user_id)
         .where(
             UserToken.token_hash == hash_token(raw_token),
-            UserToken.purpose == purpose,
+            UserToken.purpose.in_(purposes),
             UserToken.used_at.is_(None),
             UserToken.expires_at > now(),
         )
@@ -146,12 +149,12 @@ def _user_for_token(session: Session, raw_token: str, purpose: TokenPurpose) -> 
     return user
 
 
-def _spend_tokens(session: Session, user: User, purpose: TokenPurpose) -> None:
+def _spend_tokens(session: Session, user: User, *purposes: TokenPurpose) -> None:
     session.execute(
         update(UserToken)
         .where(
             UserToken.user_id == user.id,
-            UserToken.purpose == purpose,
+            UserToken.purpose.in_(purposes),
             UserToken.used_at.is_(None),
         )
         .values(used_at=now())

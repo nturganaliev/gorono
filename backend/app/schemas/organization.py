@@ -5,7 +5,16 @@ from uuid import UUID
 from pydantic import model_validator
 
 from app.models.enums import SCHOOLLESS_ROLES, Locale, MembershipStatus, Role, UserStatus
-from app.schemas.common import Address, Code, Input, Output, Title
+from app.schemas.common import Address, Code, Email, Input, Name, OptionalName, Output, Title
+
+# Everyone but administrators: who may register and be asked to answer surveys.
+RespondentRole = Literal[
+    Role.SCHOOL_DIRECTOR,
+    Role.SCHOOL_DEPUTY,
+    Role.TEACHER,
+    Role.SCHOOL_ORGANIZER,
+    Role.DEVELOPMENT_SPECIALIST,
+]
 
 
 class PublicSchool(Output):
@@ -46,6 +55,7 @@ class UserOut(Output):
     status: UserStatus
     created_at: datetime
     mfa_enabled: bool
+    is_invited: bool
     membership: MembershipOut | None
 
 
@@ -64,6 +74,23 @@ class MembershipInput(Input):
         return self
 
 
+class InvitationInput(Input):
+    """No administrators: a mistyped address would hand a stranger everything."""
+
+    email: Email
+    last_name: Name
+    first_name: Name
+    middle_name: OptionalName = ""
+    role: RespondentRole
+    school_id: UUID | None = None
+    locale: Locale
+
+    @model_validator(mode="after")
+    def school_matches_role(self) -> "InvitationInput":
+        check_school(self.role, self.school_id)
+        return self
+
+
 class AuditEventOut(Output):
     id: UUID
     created_at: datetime
@@ -76,13 +103,3 @@ class AuditEventOut(Output):
     entity_id: UUID
     school_id: UUID | None
     details: dict[str, Any]
-
-
-# Everyone but administrators: who may register and be asked to answer surveys.
-RespondentRole = Literal[
-    Role.SCHOOL_DIRECTOR,
-    Role.SCHOOL_DEPUTY,
-    Role.TEACHER,
-    Role.SCHOOL_ORGANIZER,
-    Role.DEVELOPMENT_SPECIALIST,
-]

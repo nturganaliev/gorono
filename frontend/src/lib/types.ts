@@ -34,6 +34,7 @@ export type User = {
   middle_name: string;
   status: UserStatus;
   mfa_enabled: boolean;
+  is_invited: boolean;
   membership: { role: Role; school: PublicSchool | null; can_view_answers: boolean } | null;
 };
 
