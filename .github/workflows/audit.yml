@@ -1,0 +1,25 @@
+name: Known vulnerabilities
+
+# Apart from CI: a new advisory must not stop unrelated work.
+on:
+  schedule:
+    - cron: "0 3 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - run: pip install uv==0.14.0
+      - run: |
+          uv export --locked --no-dev --no-emit-project -o requirements.txt
+          uvx pip-audit --require-hashes --disable-pip -r requirements.txt
+        working-directory: backend
+      - run: npm audit --omit=dev
+        if: always()
+        working-directory: frontend

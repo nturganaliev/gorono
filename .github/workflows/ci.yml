@@ -76,3 +76,11 @@ jobs:
     steps:
       - uses: actions/checkout@v7.0.1
       - run: docker build ${{ matrix.app }}
+
+  production:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - run: shellcheck -S warning deploy/*.sh deploy/*/*.sh
+      - run: bash deploy/test.sh

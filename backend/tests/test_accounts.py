@@ -249,7 +249,7 @@ def test_email_failure_is_recorded_and_retried(world: World) -> None:
     def broken(message: EmailMessage) -> None:
         raise smtplib.SMTPServerDisconnected
 
-    with pytest.raises(smtplib.SMTPServerDisconnected):
+    with pytest.raises(mail.MailError):
         mail.deliver(world.session, delivery_id, broken)
     delivery = world.session.get_one(EmailDelivery, delivery_id)
     assert (delivery.status, delivery.attempts) == (EmailStatus.FAILED, 1)

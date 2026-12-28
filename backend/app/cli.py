@@ -2,6 +2,7 @@
 
 python -m app.cli create-admin: make the first Gorono administrator.
 python -m app.cli grant-answers: let an administrator see individual answers.
+python -m app.cli status: say what needs attention; fails if anything does.
 """
 
 import argparse
@@ -15,6 +16,7 @@ from app.core.database import get_engine
 from app.core.errors import AppError
 from app.schemas.common import Email, Name, NewPassword
 from app.services.administration import bootstrap_admin, restore_answers_access
+from app.services.monitor import problems
 
 
 class AdminInput(BaseModel):
@@ -42,7 +44,15 @@ def main() -> None:
     create.add_argument("--last-name", required=True)
     create.add_argument("--first-name", required=True)
     commands.add_parser("grant-answers").add_argument("--email", required=True)
+    commands.add_parser("status")
     args = parser.parse_args()
+    if args.command == "status":
+        with Session(get_engine()) as session:
+            found = problems(session)
+        if found:
+            sys.exit("\n".join(found))
+        print("Everything is fine")
+        return
     try:
         if args.command == "grant-answers":
             with Session(get_engine()) as session:

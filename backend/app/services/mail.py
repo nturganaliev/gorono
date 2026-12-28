@@ -3,6 +3,7 @@ import ssl
 from collections.abc import Callable
 from datetime import timedelta
 from email.message import EmailMessage
+from email.utils import format_datetime, make_msgid
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
@@ -91,6 +92,13 @@ TEXTS: dict[EmailTemplate, dict[Locale, tuple[str, str]]] = {
 
 DUE = {Locale.ru: " Ответить можно до {due}.", Locale.ky: " Жооп берүү мөөнөтү: {due}."}
 
+DONE = (EmailStatus.SENT, EmailStatus.REFUSED)
+
+
+class MailError(Exception):
+    """Holds only the kind of failure: servers repeat the address in their replies."""
+
+
 Sender = Callable[[EmailMessage], None]
 
 
@@ -105,9 +113,19 @@ def queue(
 
 def send_smtp(message: EmailMessage) -> None:
     settings = get_settings()
-    with smtplib.SMTP(settings.smtp_host, settings.smtp_port, timeout=15) as smtp:
-        if settings.smtp_use_tls:
-            smtp.starttls(context=ssl.create_default_context())
+    message["From"] = settings.smtp_from
+    # Mail without these two looks like spam.
+    message["Date"] = format_datetime(now())
+    message["Message-ID"] = make_msgid(domain=settings.smtp_from.rpartition("@")[2])
+    tls = ssl.create_default_context()
+    smtp: smtplib.SMTP
+    if settings.smtp_port == 465:
+        smtp = smtplib.SMTP_SSL(settings.smtp_host, settings.smtp_port, timeout=15, context=tls)
+    else:
+        smtp = smtplib.SMTP(settings.smtp_host, settings.smtp_port, timeout=15)
+    with smtp:
+        if settings.smtp_use_tls and settings.smtp_port != 465:
+            smtp.starttls(context=tls)
         if settings.smtp_username:
             smtp.login(settings.smtp_username, settings.smtp_password.get_secret_value())
         smtp.send_message(message)
@@ -118,7 +136,7 @@ def deliver(session: Session, delivery_id: UUID, send: Sender = send_smtp) -> No
     delivery = session.scalar(
         select(EmailDelivery).where(EmailDelivery.id == delivery_id).with_for_update()
     )
-    if not delivery or delivery.status == EmailStatus.SENT:
+    if not delivery or delivery.status in DONE:
         return
     user = session.get_one(User, delivery.user_id)
     delivery.attempts += 1
@@ -129,13 +147,18 @@ def deliver(session: Session, delivery_id: UUID, send: Sender = send_smtp) -> No
     if message:
         try:
             send(message)
-        except (smtplib.SMTPException, OSError):
+        except OSError as error:  # includes SMTPException
             session.rollback()  # drops the unsent token
             failed = session.get_one(EmailDelivery, delivery_id)
             failed.attempts += 1
-            failed.status = EmailStatus.FAILED
+            refused = isinstance(error, smtplib.SMTPRecipientsRefused) and all(
+                code >= 500 for code, _ in error.recipients.values()
+            )
+            failed.status = EmailStatus.REFUSED if refused else EmailStatus.FAILED
             session.commit()
-            raise
+            if refused:
+                return
+            raise MailError(type(error).__name__) from None
     delivery.status = EmailStatus.SENT
     delivery.sent_at = now()
     session.commit()
@@ -196,7 +219,6 @@ def _message(user: User, template: EmailTemplate, **values: object) -> EmailMess
     subject, body = TEXTS[template][user.preferred_locale]
     message = EmailMessage()
     message["Subject"] = subject
-    message["From"] = get_settings().smtp_from
     message["To"] = user.email
     message.set_content(body.format(**values))
     return message

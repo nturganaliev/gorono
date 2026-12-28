@@ -1,14 +1,17 @@
 from functools import lru_cache
 from typing import Annotated, Literal
 
-from pydantic import Field, SecretStr
+from pydantic import Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
     """Runtime configuration, read only from environment variables."""
 
-    model_config = SettingsConfigDict(extra="ignore")
+    model_config = SettingsConfigDict(
+        extra="ignore",
+        hide_input_in_errors=True,  # the input holds passwords, and errors go to the log
+    )
 
     app_env: Literal["development", "test", "production"] = "development"
     app_base_url: str = "http://localhost:3000"
@@ -28,7 +31,29 @@ class Settings(BaseSettings):
     smtp_username: str = ""
     smtp_password: SecretStr = SecretStr("")
     smtp_from: str = "noreply@example.org"
-    smtp_use_tls: bool = True
+    smtp_use_tls: bool = True  # STARTTLS; port 465 is encrypted from the start either way
+
+    # Where the backup service writes, to notice when it stops.
+    backup_dir: str = ""
+    # Told about problems. A person at Gorono or whoever runs the server.
+    alert_email: str = ""
+    # Requested while everything is well, so an outside service can notice when it is not.
+    heartbeat_url: str = ""
+
+    @model_validator(mode="after")
+    def production_is_safe(self) -> "Settings":
+        """Refuse to start rather than run a public server with development settings."""
+        if self.app_env != "production":
+            return self
+        if not self.app_base_url.startswith("https://") or self.app_base_url.endswith("/"):
+            raise ValueError("APP_BASE_URL must start with https:// and have no final slash")
+        if not (self.smtp_use_tls or self.smtp_port == 465):
+            raise ValueError("SMTP must be encrypted: set SMTP_USE_TLS=true or SMTP_PORT=465")
+        if self.smtp_from.endswith("@example.org"):
+            raise ValueError("SMTP_FROM must be a real address")
+        if self.heartbeat_url and not self.heartbeat_url.startswith("https://"):
+            raise ValueError("HEARTBEAT_URL must start with https://")
+        return self
 
     @property
     def secure_cookies(self) -> bool:

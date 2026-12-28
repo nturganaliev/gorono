@@ -24,5 +24,8 @@ celery_app.conf.update(
             "schedule": crontab(minute="*", hour="8-20"),
             "options": {"expires": 50},
         },
+        "retry_email": {"task": "retry_email", "schedule": crontab(minute="40")},
+        "watch": {"task": "watch", "schedule": crontab(minute="*/15")},
+        "purge": {"task": "purge", "schedule": crontab(minute="20", hour="3")},
     },
 )

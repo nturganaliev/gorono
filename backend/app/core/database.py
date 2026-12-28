@@ -12,6 +12,7 @@ def get_engine() -> Engine:
     return create_engine(
         get_settings().database_url.get_secret_value(),
         pool_pre_ping=True,
+        hide_parameters=True,  # errors must not carry answers or names into the log
         connect_args={"connect_timeout": 3, "options": "-c timezone=UTC"},
     )
 
