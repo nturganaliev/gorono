@@ -1,12 +1,13 @@
 "use client";
 
-import { useLocale, useTranslations } from "next-intl";
+import { useTranslations } from "next-intl";
 import { ApiStatus } from "@/components/api-status";
 import { MyAssignments } from "@/components/assignment/my-assignments";
 import { useAuth } from "@/components/auth-provider";
+import { Overview } from "@/components/progress/overview";
 import { SecondStep } from "@/components/second-step";
 import { Link } from "@/i18n/navigation";
-import { fullName, schoolName, type User } from "@/lib/types";
+import type { User } from "@/lib/types";
 
 export default function HomePage() {
   const t = useTranslations();
@@ -35,40 +36,13 @@ export default function HomePage() {
 
 function Profile({ user }: { user: User }) {
   const t = useTranslations();
-  const locale = useLocale();
+  if (user.status === "ACTIVE" && user.membership?.role === "GORONO_ADMIN") return <Overview />;
   const pending = user.status === "PENDING_APPROVAL";
-  const isAdmin = user.membership?.role === "GORONO_ADMIN";
   return (
     <>
       <h1>{pending ? t("Home.pendingTitle") : t("Home.greeting", { name: user.first_name })}</h1>
       {pending && <p className="lead">{t("Home.pendingText")}</p>}
-      {user.status === "ACTIVE" && !isAdmin && <MyAssignments />}
-      <section className="status">
-        <h2>{t("Home.profile")}</h2>
-        <dl>
-          <dt>{t("Users.name")}</dt>
-          <dd>{fullName(user)}</dd>
-          <dt>{t("Fields.email")}</dt>
-          <dd>{user.email}</dd>
-          {user.membership && (
-            <>
-              <dt>{t("Fields.role")}</dt>
-              <dd>{t(`Roles.${user.membership.role}`)}</dd>
-            </>
-          )}
-          {user.membership?.school && (
-            <>
-              <dt>{t("Fields.school")}</dt>
-              <dd>{schoolName(user.membership.school, locale)}</dd>
-            </>
-          )}
-        </dl>
-        {isAdmin ? (
-          <Link href="/second-step">{t("SecondStep.replace")}</Link>
-        ) : (
-          <p>{t("Home.changeNote")}</p>
-        )}
-      </section>
+      {user.status === "ACTIVE" && <MyAssignments />}
     </>
   );
 }

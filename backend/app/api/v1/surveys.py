@@ -9,6 +9,7 @@ from app.api.deps import Admin, DbSession
 from app.core.errors import AppError
 from app.models import Survey, SurveyVersion
 from app.schemas.survey import (
+    CopyInput,
     Line,
     RevisionInput,
     SurveyInput,
@@ -53,6 +54,11 @@ def update_survey(
     survey_id: UUID, data: SurveyUpdate, session: DbSession, admin: Admin
 ) -> SurveyOut:
     return SurveyOut.model_validate(surveys.update(session, admin, survey_id, data))
+
+
+@router.post("/{survey_id}/copy", status_code=201)
+def copy_survey(survey_id: UUID, data: CopyInput, session: DbSession, admin: Admin) -> SurveyOut:
+    return SurveyOut.model_validate(surveys.copy(session, admin, survey_id, data.code))
 
 
 @router.post("/{survey_id}/publish")

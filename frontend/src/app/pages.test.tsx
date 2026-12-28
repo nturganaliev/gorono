@@ -5,7 +5,11 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import ru from "../../messages/ru.json";
 import LoginPage from "./[locale]/login/page";
 import RegisterPage from "./[locale]/register/page";
+import AccountPage from "./[locale]/account/page";
+import SurveysPage from "./[locale]/admin/surveys/page";
+import ImportPage from "./[locale]/admin/users/import/page";
 import UsersPage from "./[locale]/admin/users/page";
+import HomePage from "./[locale]/page";
 import { AuthProvider } from "@/components/auth-provider";
 import type { User, UserStatus } from "@/lib/types";
 
@@ -25,6 +29,7 @@ function person(id: string, status: UserStatus): User {
     last_name: id,
     first_name: "Имя",
     middle_name: "",
+    preferred_locale: "ru",
     status,
     mfa_enabled: false,
     is_invited: false,
@@ -38,9 +43,9 @@ let requests: { method: string; path: string; body: unknown }[];
 function backend(routes: Record<string, Answer>) {
   vi.stubGlobal(
     "fetch",
-    vi.fn(async (url: string, init: { method: string; body?: string }) => {
+    vi.fn(async (url: string, init: { method: string; body?: string | Blob }) => {
       const path = url.replace(/^.*\/api\/v1/, "");
-      requests.push({ method: init.method, path, body: init.body && JSON.parse(init.body) });
+      requests.push({ method: init.method, path, body: typeof init.body === "string" ? JSON.parse(init.body) : init.body });
       const [status, body] = routes[`${init.method} ${path.split("?")[0]}`] ?? [
         401,
         { code: "unauthorized" },
@@ -157,12 +162,14 @@ test("an administrator adds a person, who gets an invitation", async () => {
   HTMLDialogElement.prototype.close ??= () => {};
   show(<UsersPage />);
   fireEvent.click(screen.getByRole("button", { name: ru.Users.add }));
-  const role = await screen.findByLabelText(ru.Fields.role);
+  // The filters behind the dialog have a role and a school too.
+  const dialog = within(document.querySelector("dialog")!);
+  const role = await dialog.findByLabelText(ru.Fields.role);
   expect(within(role).queryByText(ru.Roles.GORONO_ADMIN)).toBeNull();
   type(ru.Fields.lastName, "Асанов");
   type(ru.Fields.firstName, "Бакыт");
   type(ru.Fields.email, "new@example.org");
-  type(ru.Fields.school, "s1");
+  fireEvent.change(dialog.getByLabelText(ru.Fields.school), { target: { value: "s1" } });
   fireEvent.click(screen.getByText(ru.Users.sendInvitation));
   await screen.findByText(/new@example.org.*отправлено|отправлено.*new@example.org/);
   expect(requests.find((r) => r.method === "POST" && r.path === "/admin/users")?.body).toEqual({
@@ -179,4 +186,141 @@ test("an administrator adds a person, who gets an invitation", async () => {
   await vi.waitFor(() =>
     expect(requests.some((r) => r.path === "/admin/users/new/invite")).toBe(true),
   );
+});
+
+test("an administrator sends a link for a new password", async () => {
+  const user = person("active", "ACTIVE");
+  backend({
+    "GET /admin/users": [200, { items: [user], next_cursor: null }],
+    "POST /admin/users/active/password-reset": [200, user],
+  });
+  HTMLDialogElement.prototype.showModal ??= () => {};
+  HTMLDialogElement.prototype.close ??= () => {};
+  show(<UsersPage />);
+  fireEvent.click(await screen.findByRole("button", { name: /^Сбросить пароль: active/ }));
+  await screen.findByText(ru.Users.resetPasswordQuestion);
+  expect(requests.some((r) => r.method === "POST" && r.path.includes("password"))).toBe(false);
+  fireEvent.click(screen.getByText(ru.Users.resetPassword, { selector: "[type=submit]" }));
+  await screen.findByText(/active@example.org/, { selector: "[role=status]" });
+  expect(requests.some((r) => r.path === "/admin/users/active/password-reset")).toBe(true);
+});
+
+const sent = (path: string) => requests.find((r) => r.path === path)?.body;
+const session = (user: User): Answer => [200, { access_token: "t", user }];
+
+test("an administrator corrects an email", async () => {
+  const user = person("active", "ACTIVE");
+  backend({
+    "GET /admin/users": [200, { items: [user], next_cursor: null }],
+    "GET /admin/schools": [200, []],
+    "PUT /admin/users/active/details": [200, { ...user, email: "right@example.org" }],
+  });
+  HTMLDialogElement.prototype.showModal ??= () => {};
+  HTMLDialogElement.prototype.close ??= () => {};
+  show(<UsersPage />);
+  fireEvent.click(await screen.findByRole("button", { name: /^ФИО и email: active/ }));
+  type(ru.Fields.email, "right@example.org");
+  fireEvent.click(screen.getByText(ru.Common.save));
+  await screen.findByText(/right@example.org/, { selector: "[role=status]" });
+  expect(sent("/admin/users/active/details")).toEqual({
+    last_name: "active",
+    first_name: "Имя",
+    middle_name: "",
+    email: "right@example.org",
+  });
+});
+
+test("a list from Excel is shown before anyone is invited", async () => {
+  const good = { email: "a@example.org" };
+  const row = { number: 2, name: "Асанова Айгүл", role: "Завуч", school: "1", email: "a@example.org" };
+  backend({
+    "POST /admin/users/import/check": [
+      200,
+      [
+        { ...row, problems: [], person: good },
+        { ...row, number: 3, problems: ["school"], person: null },
+      ],
+    ],
+    "POST /admin/users/import": [201, { invited: 1 }],
+  });
+  show(<ImportPage />);
+  const file = new File(["x"], "staff.xlsx");
+  fireEvent.change(screen.getByLabelText(ru.Import.choose), { target: { files: [file] } });
+  await screen.findByText(ru.Import.problem.school);
+  expect(sent("/admin/users/import")).toBeUndefined();
+  fireEvent.click(screen.getByRole("button", { name: "Пригласить 1 человека" }));
+  await screen.findByText("Приглашение отправлено 1 человеку.");
+  expect(sent("/admin/users/import")).toEqual({ people: [good] });
+});
+
+test("a person changes their own password", async () => {
+  const user = person("a", "ACTIVE");
+  backend({ "POST /auth/refresh": session(user), "POST /auth/password/change": session(user) });
+  show(<AccountPage />);
+  await screen.findByText("a@example.org");
+  type(ru.Account.current, "old password");
+  type(ru.Fields.newPassword, "a brand new password");
+  fireEvent.click(screen.getByRole("button", { name: ru.Account.changePassword }));
+  await screen.findByText(ru.Account.passwordChanged);
+  expect(sent("/auth/password/change")).toEqual({
+    current_password: "old password",
+    password: "a brand new password",
+  });
+  expect(screen.getByLabelText<HTMLInputElement>(ru.Account.current).value).toBe("");
+});
+
+test("an administrator starts with the overview", async () => {
+  const admin = person("boss", "ACTIVE");
+  admin.membership = { role: "GORONO_ADMIN", school: null, can_view_answers: false };
+  admin.mfa_enabled = true;
+  backend({
+    "POST /auth/refresh": session(admin),
+    "GET /admin/overview": [
+      200,
+      {
+        waiting: 2,
+        invited: 0,
+        surveys: [
+          {
+            id: "as1",
+            survey_id: "su1",
+            title: { ru: "Весна", ky: "" },
+            due_at: null,
+            recipients: 4,
+            submitted: 1,
+          },
+        ],
+        schools: [{ school: SCHOOL, recipients: 4, submitted: 1 }],
+      },
+    ],
+  });
+  show(<HomePage />);
+  await screen.findByText(/2 человека ждут одобрения/);
+  const link = screen.getByRole("link", { name: "Весна" });
+  expect(link.getAttribute("href")).toBe("/admin/surveys/su1/assignments/as1");
+  expect(within(screen.getByText("Школа 1").closest("tr")!).getByText("3")).toBeDefined();
+});
+
+test("a survey is copied under a new code", async () => {
+  const survey = {
+    id: "su1",
+    code: "spring",
+    kind: "PERIODIC",
+    anonymity_mode: "IDENTIFIED",
+    status: "DRAFT",
+    title: { ru: "Весна", ky: "" },
+    versions: [],
+  };
+  backend({
+    "GET /admin/surveys": [200, [survey]],
+    "POST /admin/surveys/su1/copy": [201, { ...survey, id: "su2" }],
+  });
+  HTMLDialogElement.prototype.showModal ??= () => {};
+  HTMLDialogElement.prototype.close ??= () => {};
+  show(<SurveysPage />);
+  fireEvent.click(await screen.findByRole("button", { name: "Скопировать: spring" }));
+  type(ru.Surveys.newCode, "autumn");
+  fireEvent.click(screen.getByText(ru.Surveys.copy, { selector: "[type=submit]" }));
+  await vi.waitFor(() => expect(push).toHaveBeenCalledWith("/admin/surveys/su2"));
+  expect(sent("/admin/surveys/su1/copy")).toEqual({ code: "autumn" });
 });

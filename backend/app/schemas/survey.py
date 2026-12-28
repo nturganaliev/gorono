@@ -153,6 +153,10 @@ class SurveyInput(Input):
     content: SurveyContent
 
 
+class CopyInput(Input):
+    code: Code
+
+
 class SurveyUpdate(SurveyInput):
     revision: int
 

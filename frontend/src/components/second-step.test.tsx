@@ -22,6 +22,7 @@ const admin = (mfa_enabled: boolean): User => ({
   first_name: "Б",
   middle_name: "",
   status: "ACTIVE",
+  preferred_locale: "ru",
   mfa_enabled,
   is_invited: false,
   membership: { role: "GORONO_ADMIN", school: null, can_view_answers: true },

@@ -7,7 +7,7 @@ import pytest
 from app import cli
 from app.main import create_app
 from app.models.enums import Role, UserStatus
-from tests.world import API, PASSWORD, World
+from tests.world import API, PASSWORD, World, link_token
 
 pytestmark = pytest.mark.integration
 
@@ -36,7 +36,7 @@ def test_every_admin_endpoint_is_closed_to_everyone_else(world: World) -> None:
         if path.startswith(f"{API}/admin/")
         for method in methods
     ]
-    assert len(endpoints) == 34
+    assert len(endpoints) == 41
     for template, method in endpoints:
         path = template.format(
             user_id=victim.id,
@@ -216,3 +216,88 @@ def test_cli_creates_only_the_first_admin(
     assert answer.json()["code"] == "second_step_setup_required"
     with pytest.raises(SystemExit):
         run("second@example.org", PASSWORD)
+
+
+def test_an_administrator_sends_a_password_reset(world: World) -> None:
+    user = world.user("a@example.org", school=world.school())
+    client, admin = world.login("a@example.org"), world.admin()
+    path = f"{API}/admin/users/{user.id}/password-reset"
+    answer = admin.post(path)
+    assert answer.status_code == 200
+    assert "token" not in answer.text
+    message = world.deliver()
+    assert message["To"] == "a@example.org"
+    world.login("a@example.org")  # the old password works until a new one is chosen
+
+    data = {"token": link_token(message), "password": "a brand new password"}
+    assert world.client().post(f"{API}/auth/password/reset", json=data).status_code == 204
+    assert client.get(f"{API}/auth/me").status_code == 401
+    world.login("a@example.org", "a brand new password")
+    actions = [event.action for event in world.audit()]
+    assert actions == ["user.password_reset_sent", "user.password_reset"]
+
+    admin.post(f"{API}/admin/users/{user.id}/suspend")
+    assert admin.post(path).json()["code"] == "wrong_status"
+    own = admin.get(f"{API}/auth/me").json()["id"]
+    answer = admin.post(f"{API}/admin/users/{own}/password-reset")
+    assert answer.json()["code"] == "own_account"
+    assert world.queued == []
+
+
+def test_correcting_an_email_moves_the_account_to_it(world: World) -> None:
+    user = world.user("typo@example.org", school=world.school())
+    admin = world.admin()
+    path = f"{API}/admin/users/{user.id}"
+    admin.post(f"{path}/password-reset")
+    old_link = link_token(world.deliver())
+
+    names = {"last_name": "Асанова", "first_name": "Айгүл"}
+    data = names | {"email": "Right@Example.org"}
+    assert admin.put(f"{path}/details", json=data).json()["email"] == "right@example.org"
+    message = world.deliver()
+    assert message["To"] == "right@example.org"
+    assert "/ru/login" in message.get_content()
+    reset = {"token": old_link, "password": "a brand new password"}
+    assert world.client().post(f"{API}/auth/password/reset", json=reset).status_code == 400
+    world.login("right@example.org")
+
+    event = world.audit()[-1]
+    assert event.action == "user.details_changed"
+    assert event.details == {"fields": ["last_name", "first_name", "email"]}
+    assert admin.put(f"{path}/details", json=data).status_code == 200  # nothing to change
+    assert len(world.audit()) == 2
+    assert world.queued == []
+
+
+def test_an_invitation_follows_the_corrected_address(world: World) -> None:
+    school, admin = world.school(), world.admin()
+    names = {"last_name": "Асанов", "first_name": "Бакыт"}
+    data = names | {"email": "typo@example.org", "role": "TEACHER", "school_id": str(school.id)}
+    user_id = admin.post(f"{API}/admin/users", json=data | {"locale": "ru"}).json()["id"]
+    first = link_token(world.deliver())
+    path = f"{API}/admin/users/{user_id}/details"
+    assert admin.put(path, json=names | {"email": "right@example.org"}).status_code == 200
+    message = world.deliver()
+    assert message["To"] == "right@example.org"
+    for token, status in ((first, 400), (link_token(message), 204)):
+        body = {"token": token, "password": "a brand new password"}
+        answer = world.client().post(f"{API}/auth/password/reset", json=body)
+        assert answer.status_code == status
+
+
+def test_which_details_cannot_be_corrected(world: World) -> None:
+    user = world.user("a@example.org", school=world.school())
+    other = world.user("other@example.org", Role.GORONO_ADMIN)
+    admin = world.admin()
+
+    def correct(user_id: object, email: str) -> tuple[int, str | None]:
+        data = {"last_name": "Новая", "first_name": "Айгуль", "email": email}
+        answer = admin.put(f"{API}/admin/users/{user_id}/details", json=data)
+        return answer.status_code, answer.json().get("code")
+
+    assert correct(user.id, "other@example.org") == (409, "email_taken")
+    # Otherwise one administrator could take over the account of another.
+    assert correct(other.id, "mine@example.org") == (409, "administrator_email")
+    assert correct(other.id, "other@example.org") == (200, None)
+    own = admin.get(f"{API}/auth/me").json()["id"]
+    assert correct(own, "mine@example.org") == (409, "own_account")

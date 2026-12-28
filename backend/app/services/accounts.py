@@ -1,3 +1,5 @@
+from uuid import UUID
+
 from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -5,7 +7,7 @@ from sqlalchemy.orm import Session
 from app.core.errors import AppError
 from app.core.security import hash_password, hash_token, now, verify_password
 from app.models import School, SchoolMembership, User, UserToken
-from app.models.enums import EmailTemplate, MembershipStatus, TokenPurpose, UserStatus
+from app.models.enums import EmailTemplate, Locale, MembershipStatus, TokenPurpose, UserStatus
 from app.repositories import users
 from app.schemas.auth import RegisterInput
 from app.services import audit, mail, second_step, sessions
@@ -96,7 +98,7 @@ def verify_email(session: Session, raw_token: str, password: str) -> IssuedSessi
         raise AppError(400, "invalid_credentials", "Wrong password")
     user.status = UserStatus.PENDING_APPROVAL
     user.email_verified_at = now()
-    _spend_tokens(session, user, TokenPurpose.VERIFY_EMAIL)
+    spend_tokens(session, user, TokenPurpose.VERIFY_EMAIL)
     audit.record(session, "user.email_verified", "user", user.id, actor=user.id)
     return sessions.start(session, user)
 
@@ -120,7 +122,7 @@ def reset_password(session: Session, raw_token: str, password: str) -> None:
     user = _user_for_token(session, raw_token, *purposes)
     user.password_hash = hash_password(password)
     user.email_verified_at = user.email_verified_at or now()
-    _spend_tokens(session, user, *purposes)
+    spend_tokens(session, user, *purposes)
     sessions.revoke_all(session, user.id)
     audit.record(session, "user.password_reset", "user", user.id, actor=user.id)
     session.commit()
@@ -130,6 +132,24 @@ def _send(session: Session, user: User, template: EmailTemplate) -> None:
     delivery = mail.queue(session, user.id, template)
     session.commit()
     enqueue_email(delivery)
+
+
+def change_password(session: Session, user_id: UUID, current: str, password: str) -> IssuedSession:
+    """Signs the person out everywhere else: a new password often means the old one leaked."""
+    user = users.by_id_locked(session, user_id)
+    if not user or not verify_password(user.password_hash, current):
+        raise AppError(400, "current_password_wrong", "Wrong current password")
+    user.password_hash = hash_password(password)
+    spend_tokens(session, user, TokenPurpose.RESET_PASSWORD)
+    sessions.revoke_all(session, user.id)
+    audit.record(session, "user.password_changed", "user", user.id, actor=user.id)
+    return sessions.start(session, user)
+
+
+def set_language(session: Session, user: User, locale: Locale) -> User:
+    user.preferred_locale = locale
+    session.commit()
+    return user
 
 
 def _user_for_token(session: Session, raw_token: str, *purposes: TokenPurpose) -> User:
@@ -149,7 +169,8 @@ def _user_for_token(session: Session, raw_token: str, *purposes: TokenPurpose) -
     return user
 
 
-def _spend_tokens(session: Session, user: User, *purposes: TokenPurpose) -> None:
+def spend_tokens(session: Session, user: User, *purposes: TokenPurpose) -> None:
+    """Links already sent stop working."""
     session.execute(
         update(UserToken)
         .where(

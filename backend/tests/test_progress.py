@@ -325,3 +325,35 @@ def test_the_schedule_runs_by_day() -> None:
     assert entry["schedule"].hour == set(range(8, 21))
     celery_app.loader.import_default_modules()
     assert entry["task"] in celery_app.tasks
+
+
+def test_overview_shows_what_needs_attention(world: World) -> None:
+    admin, (one, _) = world.admin(), two_schools(world)
+    person(world, "waiting", Role.TEACHER, one, UserStatus.PENDING_APPROVAL)
+    item = question()
+    teachers = assign(admin, publish(admin, content(item)), roles=["TEACHER"])
+    other = question()
+    directors = assign(
+        admin, publish(admin, content(other), code="other"), roles=["SCHOOL_DIRECTOR"]
+    )
+    answer(world, "teacher2", teachers, item)
+    answer(world, "director2", directors, other)
+    answer(world, "director1", directors, other)
+
+    found = admin.get(f"{API}/admin/overview")
+    body = found.json()
+    assert (body["waiting"], body["invited"]) == (1, 0)
+    assert {s["id"]: (s["submitted"], s["recipients"]) for s in body["surveys"]} == {
+        teachers["id"]: (1, 2),
+        directors["id"]: (2, 2),
+    }
+    # School 2 has answered everything.
+    assert [(s["school"]["name_ky"], s["submitted"], s["recipients"]) for s in body["schools"]] == [
+        ("s1", 1, 2)
+    ]
+    assert SECRET not in found.text
+
+    world.session.execute(text("UPDATE survey_assignments SET status = 'CLOSED'"))
+    world.session.commit()
+    body = admin.get(f"{API}/admin/overview").json()
+    assert (body["surveys"], body["schools"]) == ([], [])

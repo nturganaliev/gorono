@@ -46,6 +46,15 @@ class ResetPasswordInput(Input):
     password: NewPassword
 
 
+class ChangePasswordInput(Input):
+    current_password: Password
+    password: NewPassword
+
+
+class LanguageInput(Input):
+    locale: Locale
+
+
 class SessionOut(BaseModel):
     access_token: str
     expires_in: int

@@ -12,7 +12,9 @@ from app.schemas.survey import SurveyContent, SurveyInput, SurveyUpdate, problem
 from app.services import audit
 
 
-def _record(session: Session, actor: User, survey: Survey, action: str, **details: int) -> None:
+def _record(
+    session: Session, actor: User, survey: Survey, action: str, **details: int | str
+) -> None:
     audit.record(session, action, "survey", survey.id, actor=actor.id, school_id=None, **details)
 
 
@@ -50,6 +52,25 @@ def create(session: Session, actor: User, data: SurveyInput) -> Survey:
     session.add(survey)
     _flush(session)
     _record(session, actor, survey, "survey.created")
+    session.commit()
+    return survey
+
+
+def copy(session: Session, actor: User, survey_id: UUID, code: str) -> Survey:
+    """A new draft with the same questions and settings; no versions, assignments or answers."""
+    source = session.get(Survey, survey_id)
+    if not source:
+        raise AppError(404, "not_found", "Survey not found")
+    survey = Survey(
+        code=code,
+        kind=source.kind,
+        anonymity_mode=source.anonymity_mode,
+        draft=source.draft,
+        created_by=actor.id,
+    )
+    session.add(survey)
+    _flush(session)
+    _record(session, actor, survey, "survey.copied", source=str(source.id))
     session.commit()
     return survey
 

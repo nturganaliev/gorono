@@ -9,10 +9,17 @@ from sqlalchemy.orm import Session
 from app.core.errors import AppError
 from app.core.security import hash_password, now
 from app.models import School, SchoolMembership, User
-from app.models.enums import EmailTemplate, Locale, MembershipStatus, Role, UserStatus
+from app.models.enums import (
+    EmailTemplate,
+    Locale,
+    MembershipStatus,
+    Role,
+    TokenPurpose,
+    UserStatus,
+)
 from app.repositories import users
-from app.schemas.organization import InvitationInput, MembershipInput, SchoolInput
-from app.services import assignments, audit, mail, sessions
+from app.schemas.organization import DetailsInput, InvitationInput, MembershipInput, SchoolInput
+from app.services import accounts, assignments, audit, mail, sessions
 from app.workers.queue import enqueue_email
 
 
@@ -94,9 +101,33 @@ def approve(session: Session, actor: User, user_id: UUID) -> User:
     return _finish(session, actor, user, membership, "user.approved", role=membership.role)
 
 
+def _unusable_password() -> str:
+    return hash_password(secrets.token_urlsafe())  # of a password known to nobody
+
+
 def invite(session: Session, actor: User, data: InvitationInput) -> User:
     """Approved from the start; the person chooses the password through the emailed link."""
     assignments.lock_audience(session)
+    user, delivery = _invite(session, actor, data, _unusable_password())
+    session.commit()
+    enqueue_email(delivery)
+    return user
+
+
+def invite_many(session: Session, actor: User, people: list[InvitationInput]) -> int:
+    """All or nobody, so a failure never leaves the question of who was invited."""
+    assignments.lock_audience(session)
+    password_hash = _unusable_password()  # hashing is slow on purpose: once is enough
+    deliveries = [_invite(session, actor, data, password_hash)[1] for data in people]
+    session.commit()
+    for delivery in deliveries:
+        enqueue_email(delivery, bulk=True)
+    return len(deliveries)
+
+
+def _invite(
+    session: Session, actor: User, data: InvitationInput, password_hash: str
+) -> tuple[User, UUID]:
     _require_active_school(session, data.school_id)
     taken = AppError(409, "email_taken", "This email is already registered")
     user = users.by_email(session, data.email, lock=True)
@@ -110,7 +141,7 @@ def invite(session: Session, actor: User, data: InvitationInput) -> User:
         user.membership.status = MembershipStatus.ENDED
         user.membership.ended_at = now()
     user.status = UserStatus.ACTIVE
-    user.password_hash = hash_password(secrets.token_urlsafe())  # known to nobody
+    user.password_hash = password_hash
     user.last_name = data.last_name
     user.first_name = data.first_name
     user.middle_name = data.middle_name
@@ -128,21 +159,56 @@ def invite(session: Session, actor: User, data: InvitationInput) -> User:
         approved_at=now(),
     )
     session.add(membership)
-    return _send_invitation(session, actor, user, membership)
+    session.flush()
+    delivery = mail.queue(session, user.id, EmailTemplate.INVITATION)
+    _record(session, actor, user, membership, "user.invited", role=membership.role)
+    return user, delivery
 
 
 def resend_invitation(session: Session, actor: User, user_id: UUID) -> User:
     user, membership = _target(session, actor, user_id)
     if not user.is_invited:
         raise AppError(409, "wrong_status", "The account status has changed")
-    return _send_invitation(session, actor, user, membership)
-
-
-def _send_invitation(
-    session: Session, actor: User, user: User, membership: SchoolMembership
-) -> User:
     delivery = mail.queue(session, user.id, EmailTemplate.INVITATION)
     _finish(session, actor, user, membership, "user.invited", role=membership.role)
+    enqueue_email(delivery)
+    return user
+
+
+def correct_details(session: Session, actor: User, user_id: UUID, data: DetailsInput) -> User:
+    """The name and email. Whoever reads the new mailbox can take the account over."""
+    user, membership = _target(session, actor, user_id)
+    _require(user, UserStatus.PENDING_APPROVAL, UserStatus.ACTIVE, UserStatus.SUSPENDED)
+    changed = [name for name, value in data.model_dump().items() if getattr(user, name) != value]
+    if not changed:
+        return user
+    delivery = None
+    if "email" in changed:
+        if membership.role == Role.GORONO_ADMIN:
+            raise AppError(409, "administrator_email", "An administrator's email stays")
+        accounts.spend_tokens(session, user, *TokenPurpose)  # they went to the old address
+        letter = EmailTemplate.INVITATION if user.is_invited else EmailTemplate.EMAIL_CHANGED
+        if user.status != UserStatus.SUSPENDED:
+            delivery = mail.queue(session, user.id, letter)
+    for name in changed:
+        setattr(user, name, getattr(data, name))
+    try:
+        session.flush()
+    except IntegrityError as exc:
+        raise AppError(409, "email_taken", "This email is already registered") from exc
+    _finish(session, actor, user, membership, "user.details_changed", fields=changed)
+    if delivery:
+        enqueue_email(delivery)
+    return user
+
+
+def send_password_reset(session: Session, actor: User, user_id: UUID) -> User:
+    """The person chooses the password, so nobody else ever knows it."""
+    user, membership = _target(session, actor, user_id)
+    if user.status != UserStatus.ACTIVE or user.is_invited:
+        raise AppError(409, "wrong_status", "The account status has changed")
+    delivery = mail.queue(session, user.id, EmailTemplate.RESET_BY_ADMIN)
+    _finish(session, actor, user, membership, "user.password_reset_sent")
     enqueue_email(delivery)
     return user
 
@@ -246,15 +312,26 @@ def _finish(
     user: User,
     membership: SchoolMembership,
     action: str,
-    **details: str | None,
+    **details: str | list[str] | None,
 ) -> User:
+    _record(session, actor, user, membership, action, **details)
+    session.commit()
+    return user
+
+
+def _record(
+    session: Session,
+    actor: User,
+    user: User,
+    membership: SchoolMembership,
+    action: str,
+    **details: str | list[str] | None,
+) -> None:
     if user.status == UserStatus.ACTIVE:
         assignments.enrol_user(session, user.id)
     audit.record(
         session, action, "user", user.id, actor=actor.id, school_id=membership.school_id, **details
     )
-    session.commit()
-    return user
 
 
 def bootstrap_admin(

@@ -26,7 +26,10 @@ class World:
         self.queued: list[UUID] = []
         self.inbox: list[EmailMessage] = []
         monkeypatch.setattr("app.services.accounts.enqueue_email", self.queued.append)
-        monkeypatch.setattr("app.services.administration.enqueue_email", self.queued.append)
+        monkeypatch.setattr(
+            "app.services.administration.enqueue_email",
+            lambda id_, bulk=False: self.queued.append(id_),
+        )
         monkeypatch.setattr(
             "app.services.notifications.enqueue_email", lambda id_, bulk: self.queued.append(id_)
         )

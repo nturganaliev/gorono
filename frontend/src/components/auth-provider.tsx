@@ -9,6 +9,8 @@ type Auth = {
   /** undefined while the login is being restored, null when signed out */
   user: User | null | undefined;
   accept: (session: Session) => void;
+  /** New details of the same signed-in person. */
+  update: (user: User) => void;
   logout: () => Promise<void>;
 };
 
@@ -36,6 +38,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setAccessToken(session.access_token);
         setUser(session.user);
       },
+      update: setUser,
       async logout() {
         await apiFetch("/auth/logout", { method: "POST" });
         setAccessToken(null);

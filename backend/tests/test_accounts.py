@@ -279,3 +279,39 @@ def test_database_allows_one_current_membership(world: World) -> None:
         world.session.commit()
     world.session.rollback()
     assert world.status("a@example.org") == UserStatus.ACTIVE
+
+
+def test_changing_a_password_ends_other_logins(world: World) -> None:
+    world.user("a@example.org", school=world.school())
+    client, elsewhere = world.login("a@example.org"), world.login("a@example.org")
+    path = f"{API}/auth/password/change"
+    wrong = {"current_password": "not the password", "password": "a brand new password"}
+    answer = client.post(path, json=wrong)
+    assert (answer.status_code, answer.json()["code"]) == (400, "current_password_wrong")
+    assert elsewhere.get(f"{API}/auth/me").status_code == 200
+
+    answer = client.post(path, json=wrong | {"current_password": PASSWORD})
+    assert answer.status_code == 200
+    assert elsewhere.get(f"{API}/auth/me").status_code == 401
+    client.headers["Authorization"] = f"Bearer {answer.json()['access_token']}"
+    assert client.get(f"{API}/auth/me").status_code == 200
+    assert client.post(f"{API}/auth/refresh").status_code == 200
+    world.login("a@example.org", "a brand new password")
+    assert [event.action for event in world.audit()] == ["user.password_changed"]
+
+
+def test_guessing_the_current_password_is_limited(world: World) -> None:
+    world.user("a@example.org", school=world.school())
+    client = world.login("a@example.org")
+    data = {"current_password": "guess", "password": "a brand new password"}
+    path = f"{API}/auth/password/change"
+    codes = [client.post(path, json=data).status_code for _ in range(11)]
+    assert codes == [400] * 10 + [429]
+
+
+def test_a_person_chooses_their_language(world: World) -> None:
+    world.user("a@example.org", school=world.school())
+    client = world.login("a@example.org")
+    answer = client.put(f"{API}/auth/me/language", json={"locale": "ky"})
+    assert answer.json()["preferred_locale"] == "ky"
+    assert client.get(f"{API}/auth/me").json()["preferred_locale"] == "ky"

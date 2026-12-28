@@ -23,6 +23,7 @@ export default function SurveysPage() {
   const locale = useLocale();
   const surveys = useApi<SurveySummary[]>("/admin/surveys");
   const [creating, setCreating] = useState(false);
+  const [copying, setCopying] = useState<SurveySummary | null>(null);
 
   return (
     <>
@@ -42,6 +43,7 @@ export default function SurveysPage() {
               <th scope="col">{t("Editor.kind")}</th>
               <th scope="col">{t("Editor.anonymity")}</th>
               <th scope="col">{t("Users.status")}</th>
+              <th scope="col">{t("Users.actions")}</th>
             </tr>
           </thead>
           <tbody>
@@ -76,6 +78,16 @@ export default function SurveysPage() {
                       </>
                     )}
                   </td>
+                  <td>
+                    <button
+                      type="button"
+                      className="secondary small"
+                      aria-label={`${t("Surveys.copy")}: ${survey.code}`}
+                      onClick={() => setCopying(survey)}
+                    >
+                      {t("Surveys.copy")}
+                    </button>
+                  </td>
                 </tr>
               );
             })}
@@ -83,7 +95,39 @@ export default function SurveysPage() {
         </table>
       )}
       {creating && <CreateDialog onClose={() => setCreating(false)} />}
+      {copying && <CopyDialog survey={copying} onClose={() => setCopying(null)} />}
     </>
+  );
+}
+
+type CopyProps = { survey: SurveySummary; onClose: () => void };
+
+function CopyDialog({ survey, onClose }: CopyProps) {
+  const t = useTranslations();
+  const locale = useLocale();
+  const router = useRouter();
+  return (
+    <Dialog title={t("Surveys.copyTitle")} onClose={onClose}>
+      <p>
+        <strong>{anyText(survey.title, locale) || survey.code}</strong>
+      </p>
+      <p>{t("Surveys.copyText")}</p>
+      <Form
+        submit={t("Surveys.copy")}
+        onSubmit={async (body) => {
+          const path = `/admin/surveys/${survey.id}/copy`;
+          const copy = await apiFetch<Survey>(path, { method: "POST", body });
+          router.push(`/admin/surveys/${copy.id}`);
+        }}
+        actions={
+          <button type="button" className="secondary" onClick={onClose}>
+            {t("Common.cancel")}
+          </button>
+        }
+      >
+        <Field name="code" label={t("Surveys.newCode")} maxLength={32} required />
+      </Form>
+    </Dialog>
   );
 }
 
