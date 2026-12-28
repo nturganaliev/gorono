@@ -1,0 +1,66 @@
+"use client";
+
+import { useLocale, useTranslations } from "next-intl";
+import { percent, type QuestionResults } from "@/lib/results";
+import { anyText } from "@/lib/survey";
+
+export function QuestionResult({ question }: { question: QuestionResults }) {
+  const t = useTranslations("Results");
+  const locale = useLocale();
+  const { answered, options, texts } = question;
+  return (
+    <section className="result">
+      <h3>{anyText(question.text, locale)}</h3>
+      <small>
+        {t("answered", { count: answered })}
+        {question.type === "MULTIPLE_CHOICE" && ` · ${t("multiple")}`}
+      </small>
+      {options.length > 0 && (
+        // Every number is written out, so the bars only make them easier to compare.
+        <table className="bars">
+          <colgroup>
+            <col />
+            <col />
+            <col />
+          </colgroup>
+          <thead className="hidden">
+            <tr>
+              <th scope="col">{t("option")}</th>
+              <th scope="col" colSpan={2}>
+                {t("count")}
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {options.map(({ text, count }, index) => (
+              <tr key={index}>
+                <th scope="row">{anyText(text, locale)}</th>
+                <td aria-hidden="true">
+                  {count > 0 && (
+                    <span className="bar" style={{ width: `${(100 * count) / answered}%` }} />
+                  )}
+                </td>
+                <td className="value">
+                  {count} · {percent(count, answered)}%
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      {options.length === 0 && !texts && <p>{t("textsHidden")}</p>}
+      {!!texts?.length && (
+        <>
+          <ul className="texts" tabIndex={0} aria-label={anyText(question.text, locale)}>
+            {texts.map((text, index) => (
+              <li key={index}>{text}</li>
+            ))}
+          </ul>
+          {texts.length < answered && (
+            <small>{t("shownOf", { shown: texts.length, total: answered })}</small>
+          )}
+        </>
+      )}
+    </section>
+  );
+}

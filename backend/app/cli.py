@@ -1,4 +1,8 @@
-"""python -m app.cli create-admin: make the first Gorono administrator."""
+"""Commands for whoever runs the server.
+
+python -m app.cli create-admin: make the first Gorono administrator.
+python -m app.cli grant-answers: let an administrator see individual answers.
+"""
 
 import argparse
 import sys
@@ -10,7 +14,7 @@ from sqlalchemy.orm import Session
 from app.core.database import get_engine
 from app.core.errors import AppError
 from app.schemas.common import Email, Name, NewPassword
-from app.services.administration import bootstrap_admin
+from app.services.administration import bootstrap_admin, restore_answers_access
 
 
 class AdminInput(BaseModel):
@@ -32,12 +36,19 @@ def read_password() -> str:
 
 def main() -> None:
     parser = argparse.ArgumentParser(prog="python -m app.cli")
-    create = parser.add_subparsers(required=True).add_parser("create-admin")
+    commands = parser.add_subparsers(required=True, dest="command")
+    create = commands.add_parser("create-admin")
     create.add_argument("--email", required=True)
     create.add_argument("--last-name", required=True)
     create.add_argument("--first-name", required=True)
+    commands.add_parser("grant-answers").add_argument("--email", required=True)
     args = parser.parse_args()
     try:
+        if args.command == "grant-answers":
+            with Session(get_engine()) as session:
+                restore_answers_access(session, args.email.lower())
+            print("Access granted")
+            return
         data = AdminInput(
             email=args.email,
             last_name=args.last_name,

@@ -1,0 +1,79 @@
+"use client";
+
+import { useLocale, useTranslations } from "next-intl";
+import { useState } from "react";
+import { formatDateTime } from "@/lib/format";
+import { query, type AnswerRow } from "@/lib/results";
+import { fullName, schoolName, type Page } from "@/lib/types";
+import { useApi } from "@/lib/use-api";
+import { LoadState } from "../load-state";
+import { Pager } from "../pager";
+
+type Props = {
+  path: string;
+  filter: Record<string, string>;
+  busy: boolean;
+  onOpen: (row: AnswerRow) => void;
+};
+
+export function PeopleAnswers({ path, filter, busy, onOpen }: Props) {
+  const t = useTranslations();
+  const locale = useLocale();
+  const [cursor, setCursor] = useState<string | null>(null);
+  const { data, error, reload } = useApi<Page<AnswerRow>>(
+    `${path}/answers${query({ ...filter, cursor })}`,
+  );
+  if (!data) return <LoadState error={error} reload={reload} />;
+  if (data.items.length === 0) return <p role="status">{t("Results.noPeople")}</p>;
+  return (
+    <>
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">{t("Users.name")}</th>
+            <th scope="col">{t("Fields.role")}</th>
+            <th scope="col">{t("Results.sentAt")}</th>
+            <th scope="col">{t("Users.actions")}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {data.items.map((row) => (
+            <tr key={row.id}>
+              <td>{fullName(row)}</td>
+              <td>
+                {t(`Roles.${row.role}`)}
+                {row.school && (
+                  <>
+                    <br />
+                    {schoolName(row.school, locale)}
+                  </>
+                )}
+              </td>
+              <td>
+                {formatDateTime(row.submitted_at)}
+                {row.attempt_number > 1 && (
+                  <>
+                    <br />
+                    {t("My.attempt", { number: row.attempt_number })}
+                  </>
+                )}
+              </td>
+              <td>
+                <button
+                  type="button"
+                  className="secondary small"
+                  disabled={busy}
+                  aria-label={`${t("Results.open")}: ${fullName(row)}`}
+                  onClick={() => onOpen(row)}
+                >
+                  {t("Results.open")}
+                </button>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <Pager cursor={cursor} next={data.next_cursor} go={setCursor} />
+    </>
+  );
+}

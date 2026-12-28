@@ -23,7 +23,7 @@ export function SiteHeader() {
       </Link>
       {isAdmin && (
         <nav aria-label={t("Nav.label")}>
-          {(["surveys", "users", "schools", "audit"] as const).map((section) => (
+          {(["surveys", "results", "users", "schools", "audit"] as const).map((section) => (
             <Link
               key={section}
               href={`/admin/${section}`}

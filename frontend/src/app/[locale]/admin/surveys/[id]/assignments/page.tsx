@@ -102,6 +102,12 @@ export default function AssignmentsPage() {
                   ) : (
                     t("Assign.doneOf", counts(item))
                   )}
+                  {item.recipients > 0 && (
+                    <>
+                      <br />
+                      <Link href={`/admin/results/${item.id}`}>{t("Results.link")}</Link>
+                    </>
+                  )}
                 </td>
                 <td>
                   {t(`AssignmentStatus.${item.status}`)}

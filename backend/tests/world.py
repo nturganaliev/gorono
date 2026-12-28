@@ -79,9 +79,13 @@ class World:
         client.headers["Authorization"] = f"Bearer {response.json()['access_token']}"
         return client
 
-    def admin(self) -> TestClient:
-        self.user("admin@example.org", Role.GORONO_ADMIN)
-        return self.login("admin@example.org")
+    def admin(self, email: str = "admin@example.org", *, answers: bool = False) -> TestClient:
+        user = self.user(email, Role.GORONO_ADMIN)
+        if answers:
+            assert user.membership
+            user.membership.can_view_answers = True
+            self.session.commit()
+        return self.login(email)
 
     def register(
         self, school: School | None, email: str = "new@example.org", **extra: str

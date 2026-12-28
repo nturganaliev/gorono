@@ -382,6 +382,92 @@ fieldset .checkbox {
   font-weight: 600;
 }
 
+.totals {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem 2.5rem;
+  margin: 1.5rem 0;
+}
+
+.totals dt {
+  font-size: 0.875rem;
+}
+
+.totals dd {
+  font-size: 1.5rem;
+  font-weight: 600;
+}
+
+.result {
+  padding: 1.25rem 0;
+  border-top: 1px solid var(--line);
+}
+
+.result h3 {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.bars {
+  margin: 0.75rem 0 0;
+  table-layout: fixed;
+}
+
+.bars th,
+.bars td {
+  padding: 0.25rem 0.75rem 0.25rem 0;
+  border: 0;
+  color: var(--ink);
+  font-weight: 400;
+  vertical-align: middle;
+}
+
+.bars col:first-child {
+  width: 40%;
+}
+
+.bars col:last-child {
+  width: 7.5rem;
+}
+
+.bars th {
+  overflow-wrap: anywhere;
+}
+
+.bars .value {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.bar {
+  display: block;
+  min-width: 1px;
+  height: 0.75rem;
+  border-radius: 0 0.25rem 0.25rem 0;
+  background: var(--accent);
+  forced-color-adjust: none;
+}
+
+.texts {
+  max-height: 24rem;
+  margin: 0.75rem 0 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.texts li {
+  padding: 0.5rem 0;
+  border-top: 1px solid var(--line);
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+
+.hidden {
+  position: absolute;
+  clip-path: inset(50%);
+}
+
 .note {
   padding: 0.75rem 1rem;
   border-left: 3px solid var(--line);
@@ -425,5 +511,14 @@ fieldset .checkbox {
   td {
     padding: 0.125rem 0;
     border: 0;
+  }
+
+  .bars tr {
+    border: 0;
+  }
+
+  .bars th,
+  .bars td {
+    display: block;
   }
 }

@@ -33,6 +33,7 @@ class MembershipOut(Output):
     role: Role
     status: MembershipStatus
     school: PublicSchool | None
+    can_view_answers: bool
 
 
 class UserOut(Output):

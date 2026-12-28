@@ -1,7 +1,7 @@
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import CheckConstraint, ForeignKey, Index, String, func, text
+from sqlalchemy import CheckConstraint, ForeignKey, Index, String, false, func, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.models.base import Entity, enum_type
@@ -28,6 +28,9 @@ class SchoolMembership(Entity):
             "(role IN ('GORONO_ADMIN', 'DEVELOPMENT_SPECIALIST')) = (school_id IS NULL)",
             name="school_matches_role",
         ),
+        CheckConstraint(
+            "NOT can_view_answers OR role = 'GORONO_ADMIN'", name="answers_for_gorono_only"
+        ),
         Index(
             "uq_school_memberships_current_user",
             "user_id",
@@ -41,6 +44,8 @@ class SchoolMembership(Entity):
     school_id: Mapped[UUID | None] = mapped_column(ForeignKey("schools.id"))
     role: Mapped[Role] = mapped_column(enum_type(Role, "role"))
     status: Mapped[MembershipStatus] = mapped_column(enum_type(MembershipStatus, "status"))
+    # Individual answers of surveys that are not anonymous. Ends with the role, as the row does.
+    can_view_answers: Mapped[bool] = mapped_column(default=False, server_default=false())
     approved_by: Mapped[UUID | None] = mapped_column(ForeignKey("users.id"))
     approved_at: Mapped[datetime | None]
     ended_at: Mapped[datetime | None]

@@ -28,9 +28,9 @@ export function setAccessToken(token: string | null) {
   accessToken = token;
 }
 
-type Options = { method?: string; body?: unknown; cache?: RequestCache };
+type Options = { method?: string; body?: unknown; cache?: RequestCache; file?: boolean };
 
-async function send<T>(path: string, { method = "GET", body, cache }: Options): Promise<T> {
+async function send<T>(path: string, { method = "GET", body, cache, file }: Options): Promise<T> {
   const headers: Record<string, string> = {};
   if (body !== undefined) headers["Content-Type"] = "application/json";
   if (accessToken) headers.Authorization = `Bearer ${accessToken}`;
@@ -40,8 +40,9 @@ async function send<T>(path: string, { method = "GET", body, cache }: Options): 
     body: body === undefined ? undefined : JSON.stringify(body),
     cache,
     credentials: "include",
-    signal: AbortSignal.timeout(15_000),
+    signal: AbortSignal.timeout(file ? 60_000 : 15_000),
   });
+  if (file && response.ok) return (await response.blob()) as T;
   const data: unknown = await response.json().catch(() => null);
   if (!response.ok) {
     const code =
@@ -83,6 +84,16 @@ export async function apiFetch<T>(path: string, options: Options = {}): Promise<
     if (!expired || !(await refreshSession())) throw error;
     return send<T>(path, options);
   }
+}
+
+/** Saves a file the API makes. A plain link could not carry the access token. */
+export async function download(path: string, name: string) {
+  const url = URL.createObjectURL(await apiFetch<Blob>(path, { file: true }));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = name;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 
 export function checkReadiness() {

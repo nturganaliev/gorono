@@ -148,6 +148,41 @@ def change_membership(session: Session, actor: User, user_id: UUID, data: Member
     )
 
 
+def set_answers_access(session: Session, actor: User, user_id: UUID, *, allowed: bool) -> User:
+    if not actor.membership or not actor.membership.can_view_answers:
+        raise AppError(403, "answers_restricted", "Only someone with this access can give it")
+    user, membership = _target(session, actor, user_id)
+    _require(user, UserStatus.ACTIVE, UserStatus.SUSPENDED)
+    return _set_answers_access(session, actor.id, user, membership, allowed=allowed)
+
+
+def restore_answers_access(session: Session, email: str) -> User:
+    """From the server's command line, for when nobody with this access is left."""
+    found = users.by_email(session, email)
+    user = users.by_id_locked(session, found.id) if found else None
+    if not user or not user.membership or user.status != UserStatus.ACTIVE:
+        raise AppError(404, "not_found", "No active user with this email")
+    return _set_answers_access(session, None, user, user.membership, allowed=True)
+
+
+def _set_answers_access(
+    session: Session,
+    actor_id: UUID | None,
+    user: User,
+    membership: SchoolMembership,
+    *,
+    allowed: bool,
+) -> User:
+    if membership.role != Role.GORONO_ADMIN:
+        raise AppError(409, "administrators_only", "Only administrators can see answers")
+    if membership.can_view_answers != allowed:
+        membership.can_view_answers = allowed
+        action = "user.answers_granted" if allowed else "user.answers_revoked"
+        audit.record(session, action, "user", user.id, actor=actor_id)
+        session.commit()
+    return user
+
+
 def _finish(
     session: Session,
     actor: User,
@@ -188,6 +223,7 @@ def bootstrap_admin(
             user_id=user.id,
             role=Role.GORONO_ADMIN,
             status=MembershipStatus.ACTIVE,
+            can_view_answers=True,  # somebody has to be able to give it to others
             approved_at=now(),
         )
     )

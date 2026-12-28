@@ -5,7 +5,7 @@
 ## Таблицы
 - `schools`: id, code, name_ru, name_ky, address, is_active, timestamps.
 - `users`: id, email unique, password_hash, names, preferred_locale, status, email_verified_at, timestamps.
-- `school_memberships`: id, user_id, school_id (NULL только у GORONO_ADMIN и DEVELOPMENT_SPECIALIST), role, status (PENDING/ACTIVE/REJECTED/ENDED), approved_by, approved_at, ended_at. Смена роли или школы завершает строку и создаёт новую.
+- `school_memberships`: id, user_id, school_id (NULL только у GORONO_ADMIN и DEVELOPMENT_SPECIALIST), role, status (PENDING/ACTIVE/REJECTED/ENDED), can_view_answers (только GORONO_ADMIN, ADR 0007), approved_by, approved_at, ended_at. Смена роли или школы завершает строку и создаёт новую.
 - `auth_sessions`, `refresh_tokens`, `user_tokens`: входы и одноразовые токены, только hash (ADR 0003).
 - `surveys`: id, code, kind, anonymity_mode, status (DRAFT/PUBLISHED/ARCHIVED), draft (JSON: языки, тексты, разделы, вопросы), revision, published_revision, created_by.
 - `survey_versions`: id, survey_id, version_number, anonymity_mode, content (неизменяемый снимок, защищён триггером), published_by, created_at; unique(survey_id, version_number).

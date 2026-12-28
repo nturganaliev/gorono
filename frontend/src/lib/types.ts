@@ -33,7 +33,7 @@ export type User = {
   first_name: string;
   middle_name: string;
   status: UserStatus;
-  membership: { role: Role; school: PublicSchool | null } | null;
+  membership: { role: Role; school: PublicSchool | null; can_view_answers: boolean } | null;
 };
 
 export type Session = { access_token: string; user: User };
