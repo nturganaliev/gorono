@@ -4,6 +4,7 @@ import { useLocale, useTranslations } from "next-intl";
 import { ApiStatus } from "@/components/api-status";
 import { MyAssignments } from "@/components/assignment/my-assignments";
 import { useAuth } from "@/components/auth-provider";
+import { SecondStep } from "@/components/second-step";
 import { Link } from "@/i18n/navigation";
 import { fullName, schoolName, type User } from "@/lib/types";
 
@@ -11,6 +12,9 @@ export default function HomePage() {
   const t = useTranslations();
   const { user } = useAuth();
   if (user === undefined) return <p role="status">{t("App.loading")}</p>;
+  if (user?.status === "ACTIVE" && user.membership?.role === "GORONO_ADMIN" && !user.mfa_enabled) {
+    return <SecondStep user={user} />;
+  }
   if (user) return <Profile user={user} />;
   return (
     <>
@@ -59,7 +63,11 @@ function Profile({ user }: { user: User }) {
             </>
           )}
         </dl>
-        {!isAdmin && <p>{t("Home.changeNote")}</p>}
+        {isAdmin ? (
+          <Link href="/second-step">{t("SecondStep.replace")}</Link>
+        ) : (
+          <p>{t("Home.changeNote")}</p>
+        )}
       </section>
     </>
   );

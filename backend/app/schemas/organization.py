@@ -45,6 +45,7 @@ class UserOut(Output):
     preferred_locale: Locale
     status: UserStatus
     created_at: datetime
+    mfa_enabled: bool
     membership: MembershipOut | None
 
 

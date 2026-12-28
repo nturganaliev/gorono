@@ -1,10 +1,13 @@
+from typing import Annotated
 from uuid import UUID
 
-from pydantic import BaseModel, model_validator
+from pydantic import BaseModel, Field, model_validator
 
 from app.models.enums import Locale
 from app.schemas.common import Email, Input, Name, NewPassword, OptionalName, Password, Token
 from app.schemas.organization import RespondentRole, UserOut, check_school
+
+SecondStepCode = Annotated[str, Field(min_length=1, max_length=32)]
 
 
 class RegisterInput(Input):
@@ -26,6 +29,7 @@ class RegisterInput(Input):
 class LoginInput(Input):
     email: Email
     password: Password
+    code: SecondStepCode | None = None
 
 
 class VerifyEmailInput(Input):
@@ -46,3 +50,20 @@ class SessionOut(BaseModel):
     access_token: str
     expires_in: int
     user: UserOut
+
+
+class SecondStepSetupInput(Input):
+    code: SecondStepCode | None = None
+
+
+class SecondStepConfirmInput(Input):
+    code: SecondStepCode
+
+
+class SecondStepSetup(BaseModel):
+    secret: str
+    image: str  # a QR code as a data: address
+
+
+class SecondStepDone(SessionOut):
+    recovery_codes: list[str]

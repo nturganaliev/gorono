@@ -12,6 +12,7 @@ dependencies = [
   "pydantic[email]",
   "pydantic-settings>=2.16,<2.17",
   "pyjwt>=2.10,<3",
+  "segno>=1.6,<2",
   "sqlalchemy>=2.1,<2.2",
   "uvicorn>=0.58,<0.59",
   "xlsxwriter>=3.2,<4",
@@ -47,7 +48,7 @@ plugins = ["pydantic.mypy"]
 files = ["app", "migrations", "tests"]
 
 [[tool.mypy.overrides]]
-module = ["celery.*", "xlsxwriter.*"]
+module = ["celery.*", "xlsxwriter.*", "segno.*"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]

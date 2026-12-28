@@ -1,7 +1,7 @@
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import CheckConstraint, ForeignKey, Index, String, false, func, text
+from sqlalchemy import BigInteger, CheckConstraint, ForeignKey, Index, String, false, func, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.models.base import Entity, enum_type
@@ -68,6 +68,10 @@ class User(Entity):
     preferred_locale: Mapped[Locale] = mapped_column(enum_type(Locale, "preferred_locale"))
     status: Mapped[UserStatus] = mapped_column(enum_type(UserStatus, "status"))
     email_verified_at: Mapped[datetime | None]
+    # The second sign-in step. A new phone's secret waits in `pending` until it proves it works.
+    mfa_secret: Mapped[str | None] = mapped_column(String(32))
+    mfa_pending_secret: Mapped[str | None] = mapped_column(String(32))
+    mfa_last_step: Mapped[int] = mapped_column(BigInteger, server_default="0", default=0)
     updated_at: Mapped[datetime] = mapped_column(server_default=func.now(), onupdate=func.now())
 
     # The one row that is not ENDED; the partial unique index guarantees at most one.
@@ -79,3 +83,7 @@ class User(Entity):
         uselist=False,
         lazy="selectin",
     )
+
+    @property
+    def mfa_enabled(self) -> bool:
+        return self.mfa_secret is not None

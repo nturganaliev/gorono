@@ -522,3 +522,17 @@ fieldset .checkbox {
     display: block;
   }
 }
+
+.recovery-codes {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));
+  gap: 0.5rem;
+  padding: 1rem;
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+  list-style: none;
+}
+
+.secret {
+  overflow-wrap: anywhere;
+}

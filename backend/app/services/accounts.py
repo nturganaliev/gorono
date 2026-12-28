@@ -8,7 +8,7 @@ from app.models import School, SchoolMembership, User, UserToken
 from app.models.enums import EmailTemplate, MembershipStatus, TokenPurpose, UserStatus
 from app.repositories import users
 from app.schemas.auth import RegisterInput
-from app.services import audit, mail, sessions
+from app.services import audit, mail, second_step, sessions
 from app.services.sessions import IssuedSession
 from app.workers.queue import enqueue_email
 
@@ -73,12 +73,13 @@ def register(session: Session, data: RegisterInput) -> None:
     enqueue_email(delivery)
 
 
-def login(session: Session, email: str, password: str) -> IssuedSession:
+def login(session: Session, email: str, password: str, code: str | None = None) -> IssuedSession:
     user = users.by_email(session, email)
     if not verify_password(user.password_hash if user else None, password) or not user:
         raise AppError(401, "invalid_credentials", "Wrong email or password")
     if user.status in BLOCKED:
         raise AppError(403, *BLOCKED[user.status])
+    second_step.check(session, user, code)
     return sessions.start(session, user)
 
 

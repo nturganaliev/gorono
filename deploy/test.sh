@@ -109,14 +109,25 @@ step "Accounts"
 password=$(od -An -N12 -tx1 /dev/urandom | tr -d ' \n')
 echo "$password" | compose exec -T backend python -m app.cli create-admin \
     --email rehearsal@example.org --last-name Test --first-name Admin
-login() {
-    site -D "$TMP/headers" -H 'Content-Type: application/json' \
-        -d "{\"email\":\"rehearsal@example.org\",\"password\":\"$password\"}" \
-        "https://$DOMAIN/api/v1/auth/login" | sed -n 's/.*"access_token":"\([^"]*\)".*/\1/p'
+post() { # post path json [header]
+    site -D "$TMP/headers" -H 'Content-Type: application/json' -H "${3:-X-None: 1}" -d "$2" "https://$DOMAIN/api/v1/$1"
 }
-token=$(login)
+field() { sed -n "s/.*\"$1\":\"\([^\"]*\)\".*/\1/p"; }
+app_code() { # what the phone app would show, $1 half-minutes from now
+    echo "$secret" | compose exec -T backend python -c "import sys, time
+from app.core import totp
+print(totp.code_at(sys.stdin.readline().strip(), int(time.time()) // totp.PERIOD + $1))"
+}
+login() { # login [code]
+    post auth/login "{\"email\":\"rehearsal@example.org\",\"password\":\"$password\"${1:+,\"code\":\"$1\"}}"
+}
+token=$(login | field access_token)
 [ -n "$token" ] || { echo "No login" >&2; exit 1; }
 contains "the login cookie is protected" "$(grep -i '^set-cookie' "$TMP/headers")" "HttpOnly; Max-Age=1209600; Path=/api/v1/auth; SameSite=strict; Secure"
+expect "an administrator needs a second step" 403 "$(code -H "Authorization: Bearer $token" "https://$DOMAIN/api/v1/admin/users")"
+secret=$(post auth/second-step/setup '{}' "Authorization: Bearer $token" | field secret)
+token=$(post auth/second-step/confirm "{\"code\":\"$(app_code 0)\"}" "Authorization: Bearer $token" | field access_token)
+contains "the password alone no longer signs in" "$(login)" second_step_required
 school() {
     code -H "Authorization: Bearer $token" -H 'Content-Type: application/json' \
         -d "{\"code\":\"$1\",\"name_ru\":\"$1\",\"name_ky\":\"$1\"}" "https://$DOMAIN/api/v1/admin/schools"
@@ -161,6 +172,6 @@ compose stop web backend worker 2>/dev/null
 contains "the database is restored" "$(backup restore "$file" < "$TMP/private.key")" "Restored."
 compose up -d --wait --wait-timeout 240 2>/dev/null
 expect "the data is as it was" before "$(owner_sql 'SELECT string_agg(code, $$,$$) FROM schools')"
-token=$(login)
+token=$(login "$(app_code 1)" | field access_token)
 expect "the app can still write" 201 "$(school again)"
 contains "and still cannot drop tables" "$(app_sql 'DROP TABLE audit_events')" "must be owner"
