@@ -3,10 +3,11 @@
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query, Response
+from fastapi import APIRouter, Depends, Response
 from pydantic import AwareDatetime
 
 from app.api.deps import Admin, DbSession
+from app.core.pagination import PageParams
 from app.models.enums import Locale, Role
 from app.schemas.common import Page
 from app.schemas.results import (
@@ -56,10 +57,9 @@ def list_answers(
     session: DbSession,
     admin: Admin,
     audience: Filter,
-    cursor: Annotated[str | None, Query(max_length=200)] = None,
-    limit: Annotated[int, Query(ge=1, le=100)] = 50,
+    pages: Annotated[PageParams, Depends()],
 ) -> Page[AnswerRow]:
-    return results.list_answers(session, admin, assignment_id, audience, cursor, limit)
+    return results.list_answers(session, admin, assignment_id, audience, pages)
 
 
 @router.get("/{assignment_id}/answers/{response_id}")

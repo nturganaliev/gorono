@@ -3,14 +3,12 @@
 import { useLocale, useTranslations } from "next-intl";
 import { useState } from "react";
 import { useAuth } from "@/components/auth-provider";
+import { ConfirmDialog } from "@/components/confirm-dialog";
 import { ErrorMessage, Field, Select, useAction } from "@/components/form";
 import { LoadState } from "@/components/load-state";
 import { Pager } from "@/components/pager";
-import {
-  ConfirmDialog,
-  EditDialog,
-  InviteDialog,
-} from "@/components/users/dialogs";
+import { EditDialog, InviteDialog } from "@/components/users/dialogs";
+import { Pill } from "@/components/pill";
 import { Link } from "@/i18n/navigation";
 import { apiFetch } from "@/lib/api";
 import { query } from "@/lib/results";
@@ -24,16 +22,11 @@ import {
   type User,
   type UserStatus,
 } from "@/lib/types";
+import { usePage } from "@/lib/paging";
 import { useApi } from "@/lib/use-api";
 
 type Action =
-  | "invite"
-  | "resetPassword"
-  | "approve"
-  | "reject"
-  | "suspend"
-  | "unsuspend"
-  | "change";
+  "invite" | "resetPassword" | "approve" | "reject" | "suspend" | "unsuspend" | "change" | "delete";
 
 const ACTIONS: Record<UserStatus, Action[]> = {
   EMAIL_UNVERIFIED: [],
@@ -43,8 +36,10 @@ const ACTIONS: Record<UserStatus, Action[]> = {
   SUSPENDED: ["unsuspend", "change"],
 };
 
-const actionsFor = (user: User): Action[] =>
-  user.is_invited ? ["invite", "change", "suspend"] : ACTIONS[user.status];
+const actionsFor = (user: User): Action[] => [
+  ...(user.is_invited ? (["invite", "change", "suspend"] as const) : ACTIONS[user.status]),
+  ...(user.can_be_deleted ? (["delete"] as const) : []),
+];
 
 type Open = {
   user: User;
@@ -58,23 +53,27 @@ export default function UsersPage() {
   const locale = useLocale();
   const { user: me } = useAuth();
   const [filter, setFilter] = useState(FILTERS);
-  const [cursor, setCursor] = useState<string | null>(null);
+  const pages = usePage();
   const [open, setOpen] = useState<Open | null>(null);
   const [adding, setAdding] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const { busy, error, run } = useAction();
 
-  const users = useApi<Page<User>>(`/admin/users${query({ ...filter, cursor })}`);
+  const users = useApi<Page<User>>(
+    `/admin/users${query({ ...filter, page: String(pages.page), limit: String(pages.size) })}`,
+  );
+  const list = users.latest;
   const schools = useApi<School[]>("/admin/schools");
 
   function change(values: Partial<typeof FILTERS>) {
-    setCursor(null);
+    pages.go(1);
     setFilter({ ...filter, ...values });
   }
 
   async function post(user: User, action: Exclude<Action, "change">) {
     const path = action === "resetPassword" ? "password-reset" : action;
-    await apiFetch(`/admin/users/${user.id}/${path}`, { method: "POST" });
+    if (action === "delete") await apiFetch(`/admin/users/${user.id}`, { method: "DELETE" });
+    else await apiFetch(`/admin/users/${user.id}/${path}`, { method: "POST" });
     if (action === "invite") setNotice(t("Users.invitationSent", { email: user.email }));
     else if (action === "resetPassword") setNotice(t("Users.resetSent", { email: user.email }));
     else setNotice(null);
@@ -164,9 +163,9 @@ export default function UsersPage() {
       </form>
       <ErrorMessage error={error} />
 
-      {!users.data && <LoadState error={users.error} reload={users.reload} />}
-      {users.data?.items.length === 0 && <p role="status">{t("Users.empty")}</p>}
-      {!!users.data?.items.length && (
+      {!list && <LoadState error={users.error} reload={users.reload} />}
+      {list?.items.length === 0 && <p role="status">{t("Users.empty")}</p>}
+      {!!list?.items.length && (
         <table>
           <thead>
             <tr>
@@ -177,7 +176,7 @@ export default function UsersPage() {
             </tr>
           </thead>
           <tbody>
-            {users.data.items.map((user) => (
+            {list.items.map((user) => (
               <tr key={user.id}>
                 <td>
                   <strong>{fullName(user)}</strong>
@@ -199,7 +198,11 @@ export default function UsersPage() {
                     </>
                   )}
                 </td>
-                <td>{t(user.is_invited ? "Users.invited" : `UserStatus.${user.status}`)}</td>
+                <td>
+                  <Pill state={user.is_invited ? "INVITED" : user.status}>
+                    {t(user.is_invited ? "Users.invited" : `UserStatus.${user.status}`)}
+                  </Pill>
+                </td>
                 <td>
                   {user.id === me?.id ? (
                     t("Users.you")
@@ -209,7 +212,9 @@ export default function UsersPage() {
                         <button
                           key={action}
                           type="button"
-                          className={index || user.status === "ACTIVE" ? "secondary small" : "small"}
+                          className={
+                            index || user.status === "ACTIVE" ? "secondary small" : "small"
+                          }
                           disabled={busy}
                           aria-label={`${t(`Users.${action}`)}: ${fullName(user)}`}
                           onClick={() => start(user, action)}
@@ -230,7 +235,7 @@ export default function UsersPage() {
           </tbody>
         </table>
       )}
-      <Pager cursor={cursor} next={users.data?.next_cursor ?? null} go={setCursor} />
+      {list && <Pager {...pages} page={list.page} total={list.total} />}
 
       {adding && (
         <InviteDialog
@@ -259,13 +264,16 @@ export default function UsersPage() {
       )}
       {(open?.action === "reject" ||
         open?.action === "suspend" ||
+        open?.action === "delete" ||
         open?.action === "resetPassword") && (
         <ConfirmDialog
           title={t(`Users.${open.action}Question`)}
           text={t(`Users.${open.action}Text`, { name: fullName(open.user) })}
           confirm={t(`Users.${open.action}`)}
           onClose={() => setOpen(null)}
-          onConfirm={() => post(open.user, open.action as "reject" | "suspend" | "resetPassword")}
+          onConfirm={() =>
+            post(open.user, open.action as "reject" | "suspend" | "delete" | "resetPassword")
+          }
         />
       )}
       {(open?.action === "grant" || open?.action === "revoke") && (

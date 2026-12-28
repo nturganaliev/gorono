@@ -1,8 +1,8 @@
 "use client";
 
 import { useLocale, useTranslations } from "next-intl";
-import { useState } from "react";
 import { formatDateTime } from "@/lib/format";
+import { usePage } from "@/lib/paging";
 import { query, type AnswerRow } from "@/lib/results";
 import { fullName, schoolName, type Page } from "@/lib/types";
 import { useApi } from "@/lib/use-api";
@@ -19,9 +19,13 @@ type Props = {
 export function PeopleAnswers({ path, filter, busy, onOpen }: Props) {
   const t = useTranslations();
   const locale = useLocale();
-  const [cursor, setCursor] = useState<string | null>(null);
-  const { data, error, reload } = useApi<Page<AnswerRow>>(
-    `${path}/answers${query({ ...filter, cursor })}`,
+  const pages = usePage();
+  const {
+    latest: data,
+    error,
+    reload,
+  } = useApi<Page<AnswerRow>>(
+    `${path}/answers${query({ ...filter, page: String(pages.page), limit: String(pages.size) })}`,
   );
   if (!data) return <LoadState error={error} reload={reload} />;
   if (data.items.length === 0) return <p role="status">{t("Results.noPeople")}</p>;
@@ -73,7 +77,7 @@ export function PeopleAnswers({ path, filter, busy, onOpen }: Props) {
           ))}
         </tbody>
       </table>
-      <Pager cursor={cursor} next={data.next_cursor} go={setCursor} />
+      <Pager {...pages} page={data.page} total={data.total} />
     </>
   );
 }

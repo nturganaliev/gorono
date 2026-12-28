@@ -1,4 +1,5 @@
-import { expect, test } from "vitest";
+import { webcrypto } from "node:crypto";
+import { expect, test, vi } from "vitest";
 import { moveQuestion, newOption, newQuestion, newSection, pasteOptions } from "./survey";
 
 const [a, b, c] = ["a", "b", "c"].map((id) => ({ ...newQuestion(), id }));
@@ -25,4 +26,13 @@ test("a pasted list fills options in one language and keeps the other", () => {
     { ru: "", ky: "Жок" },
   ]);
   expect(result[0]?.id).toBe(first.id);
+});
+
+test("identifiers are made without HTTPS too", () => {
+  vi.stubGlobal("crypto", {
+    getRandomValues: (bytes: Uint8Array<ArrayBuffer>) => webcrypto.getRandomValues(bytes),
+  });
+  const { id } = newOption();
+  vi.unstubAllGlobals();
+  expect(id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
 });

@@ -4,9 +4,11 @@ import { useLocale, useTranslations } from "next-intl";
 import { useParams } from "next/navigation";
 import { useState } from "react";
 import { LoadState } from "@/components/load-state";
+import { Pager } from "@/components/pager";
 import { PeopleTable } from "@/components/progress/people-table";
 import { RemindButton } from "@/components/progress/remind-button";
 import { Link } from "@/i18n/navigation";
+import { usePaged } from "@/lib/paging";
 import { counts, type AssignmentPeople, type SchoolProgress } from "@/lib/progress";
 import { schoolName } from "@/lib/types";
 import { useApi } from "@/lib/use-api";
@@ -17,6 +19,7 @@ export default function AssignmentProgressPage() {
   const { id, assignmentId } = useParams<{ id: string; assignmentId: string }>();
   const path = `/admin/assignments/${assignmentId}`;
   const schools = useApi<SchoolProgress[]>(`${path}/schools`);
+  const paged = usePaged(schools.data ?? []);
   const [chosen, setChosen] = useState<SchoolProgress | null>(null);
   const name = ({ school }: SchoolProgress) =>
     school ? schoolName(school, locale) : t("School.noSchool");
@@ -43,7 +46,7 @@ export default function AssignmentProgressPage() {
               </tr>
             </thead>
             <tbody>
-              {schools.data.map((row) => (
+              {paged.rows.map((row) => (
                 <tr key={row.school?.id ?? ""}>
                   <td>
                     <button
@@ -55,11 +58,12 @@ export default function AssignmentProgressPage() {
                       {name(row)}
                     </button>
                   </td>
-                  <td>{t("Assign.doneOf", counts(row))}</td>
+                  <td data-label={t("School.done")}>{t("Assign.doneOf", counts(row))}</td>
                 </tr>
               ))}
             </tbody>
           </table>
+          <Pager {...paged.pager} />
           {chosen && (
             <section className="status">
               <h2>{name(chosen)}</h2>

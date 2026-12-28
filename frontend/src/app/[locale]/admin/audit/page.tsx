@@ -1,20 +1,22 @@
 "use client";
 
 import { useLocale, useTranslations } from "next-intl";
-import { useState } from "react";
 import { LoadState } from "@/components/load-state";
 import { Pager } from "@/components/pager";
 import { formatDateTime } from "@/lib/format";
+import { usePage } from "@/lib/paging";
 import type { AuditEvent, Page, Role } from "@/lib/types";
 import { useApi } from "@/lib/use-api";
 
 export default function AuditPage() {
   const t = useTranslations();
   const locale = useLocale();
-  const [cursor, setCursor] = useState<string | null>(null);
+  const pages = usePage();
   const events = useApi<Page<AuditEvent>>(
-    `/admin/audit-events${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ""}`,
+    `/admin/audit-events?page=${pages.page}&limit=${pages.size}`,
   );
+
+  const list = events.latest;
 
   function actionName(event: AuditEvent) {
     const key = `Actions.${event.action.replace(".", "_")}` as Parameters<typeof t.has>[0];
@@ -29,9 +31,9 @@ export default function AuditPage() {
   return (
     <>
       <h1>{t("Audit.title")}</h1>
-      {!events.data && <LoadState error={events.error} reload={events.reload} />}
-      {events.data?.items.length === 0 && <p role="status">{t("Audit.empty")}</p>}
-      {!!events.data?.items.length && (
+      {!list && <LoadState error={events.error} reload={events.reload} />}
+      {list?.items.length === 0 && <p role="status">{t("Audit.empty")}</p>}
+      {!!list?.items.length && (
         <table>
           <thead>
             <tr>
@@ -42,7 +44,7 @@ export default function AuditPage() {
             </tr>
           </thead>
           <tbody>
-            {events.data.items.map((event) => (
+            {list.items.map((event) => (
               <tr key={event.id}>
                 <td>{formatDateTime(event.created_at)}</td>
                 <td>
@@ -54,14 +56,19 @@ export default function AuditPage() {
                     </>
                   )}
                 </td>
-                <td>{locale === "ky" ? event.subject_name_ky : event.subject_name_ru}</td>
-                <td>{event.actor_name ?? t("Audit.system")}</td>
+                <td data-label={t("Audit.subject")}>
+                  {(locale === "ky" ? event.subject_name_ky : event.subject_name_ru) ??
+                    // What was deleted has no name any more; a survey left its code.
+                    (event.details.code as string | undefined) ??
+                    (event.action.startsWith("user.") ? t("Audit.deletedUser") : "")}
+                </td>
+                <td data-label={t("Audit.actor")}>{event.actor_name ?? t("Audit.system")}</td>
               </tr>
             ))}
           </tbody>
         </table>
       )}
-      <Pager cursor={cursor} next={events.data?.next_cursor ?? null} go={setCursor} />
+      {list && <Pager {...pages} page={list.page} total={list.total} />}
     </>
   );
 }

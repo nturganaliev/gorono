@@ -1,9 +1,9 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import { ApiStatus } from "@/components/api-status";
 import { MyAssignments } from "@/components/assignment/my-assignments";
 import { useAuth } from "@/components/auth-provider";
+import { Hero } from "@/components/hero";
 import { Overview } from "@/components/progress/overview";
 import { SecondStep } from "@/components/second-step";
 import { Link } from "@/i18n/navigation";
@@ -19,17 +19,18 @@ export default function HomePage() {
   if (user) return <Profile user={user} />;
   return (
     <>
-      <h1>{t("App.name")}</h1>
-      <p className="lead">{t("App.description")}</p>
-      <div className="actions">
-        <Link href="/login" className="button">
-          {t("Nav.login")}
-        </Link>
-        <Link href="/register" className="button secondary">
-          {t("Nav.register")}
-        </Link>
-      </div>
-      <ApiStatus />
+      <Hero>
+        <h1>{t("App.name")}</h1>
+        <p className="lead">{t("App.description")}</p>
+        <div className="actions">
+          <Link href="/login" className="button">
+            {t("Nav.login")}
+          </Link>
+          <Link href="/register" className="button secondary">
+            {t("Nav.register")}
+          </Link>
+        </div>
+      </Hero>
     </>
   );
 }
@@ -40,8 +41,10 @@ function Profile({ user }: { user: User }) {
   const pending = user.status === "PENDING_APPROVAL";
   return (
     <>
-      <h1>{pending ? t("Home.pendingTitle") : t("Home.greeting", { name: user.first_name })}</h1>
-      {pending && <p className="lead">{t("Home.pendingText")}</p>}
+      <Hero>
+        <h1>{pending ? t("Home.pendingTitle") : t("Home.greeting", { name: user.first_name })}</h1>
+        {pending && <p className="lead">{t("Home.pendingText")}</p>}
+      </Hero>
       {user.status === "ACTIVE" && <MyAssignments />}
     </>
   );

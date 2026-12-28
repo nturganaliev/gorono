@@ -1,33 +1,27 @@
-"""Cursor pagination, newest first, over (created_at, id)."""
+"""Numbered pages, newest first."""
 
-from base64 import urlsafe_b64decode, urlsafe_b64encode
-from datetime import datetime
-from uuid import UUID
-
-from sqlalchemy import Select, tuple_
+from pydantic import BaseModel, Field
+from sqlalchemy import Select, func, select
 from sqlalchemy.orm import Session
 
-from app.core.errors import AppError
 from app.models.base import Entity
 
 
-def _decode(cursor: str) -> tuple[datetime, UUID]:
-    try:
-        created_at, _, id_ = urlsafe_b64decode(cursor.encode()).decode().partition("|")
-        return datetime.fromisoformat(created_at), UUID(id_)
-    except ValueError as exc:
-        raise AppError(422, "invalid_cursor", "Invalid cursor") from exc
+class PageParams(BaseModel):
+    page: int = Field(1, ge=1, le=1_000_000)
+    limit: int = Field(20, ge=1, le=100)
 
 
 def paginate[T: Entity](
-    session: Session, query: Select[T], model: type[T], cursor: str | None, limit: int
-) -> tuple[list[T], str | None]:
-    if cursor:
-        query = query.where(tuple_(model.created_at, model.id) < tuple_(*_decode(cursor)))
-    query = query.order_by(model.created_at.desc(), model.id.desc()).limit(limit + 1)
-    rows = list(session.scalars(query))
-    if len(rows) <= limit:
-        return rows, None
-    last = rows[limit - 1]
-    raw = f"{last.created_at.isoformat()}|{last.id}"
-    return rows[:limit], urlsafe_b64encode(raw.encode()).decode()
+    session: Session, query: Select[T], model: type[T], params: PageParams
+) -> tuple[list[T], int, int]:
+    """The rows, how many there are on all pages, and the number of the page they are from."""
+    total = session.scalar(select(func.count()).select_from(query.subquery())) or 0
+    # Past the end, say after the last person on a page was moved, comes the last page.
+    page = min(params.page, max(1, -(-total // params.limit)))
+    rows = session.scalars(
+        query.order_by(model.created_at.desc(), model.id.desc())
+        .limit(params.limit)
+        .offset((page - 1) * params.limit)
+    )
+    return list(rows), total, page

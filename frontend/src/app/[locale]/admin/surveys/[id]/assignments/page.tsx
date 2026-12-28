@@ -7,6 +7,7 @@ import { AssignForm } from "@/components/assignment/assign-form";
 import { Dialog } from "@/components/dialog";
 import { ErrorMessage, Field, Form, useAction } from "@/components/form";
 import { LoadState } from "@/components/load-state";
+import { Pill } from "@/components/pill";
 import { Link } from "@/i18n/navigation";
 import { apiFetch } from "@/lib/api";
 import type { Assignment, AssignmentStatus } from "@/lib/assignment";
@@ -90,11 +91,11 @@ export default function AssignmentsPage() {
                   <br />
                   {t("Surveys.version", { number: item.version_number })}
                 </td>
-                <td>
+                <td data-label={t("Assign.dates")}>
                   {formatDateTime(item.opens_at)} –{" "}
                   {item.due_at ? formatDateTime(item.due_at) : t("Assign.noDue")}
                 </td>
-                <td>
+                <td data-label={t("Assign.done")}>
                   {item.recipients > 0 ? (
                     <Link href={`/admin/surveys/${id}/assignments/${item.id}`}>
                       {t("Assign.doneOf", counts(item))}
@@ -110,7 +111,7 @@ export default function AssignmentsPage() {
                   )}
                 </td>
                 <td>
-                  {t(`AssignmentStatus.${item.status}`)}
+                  <Pill state={item.status}>{t(`AssignmentStatus.${item.status}`)}</Pill>
                   {item.status !== "CLOSED" && (
                     <div className="actions">
                       <button

@@ -30,6 +30,7 @@ class SchoolOut(PublicSchool):
     address: str
     is_active: bool
     created_at: datetime
+    can_be_deleted: bool = False  # known only in the list
 
 
 class SchoolInput(Input):
@@ -58,6 +59,7 @@ class UserOut(Output):
     created_at: datetime
     mfa_enabled: bool
     is_invited: bool
+    can_be_deleted: bool
     membership: MembershipOut | None
 
 

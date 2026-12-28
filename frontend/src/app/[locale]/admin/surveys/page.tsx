@@ -2,12 +2,16 @@
 
 import { useLocale, useTranslations } from "next-intl";
 import { useState } from "react";
+import { ConfirmDialog } from "@/components/confirm-dialog";
 import { Dialog } from "@/components/dialog";
 import { Field, Form } from "@/components/form";
 import { LoadState } from "@/components/load-state";
+import { Pager } from "@/components/pager";
+import { Pill } from "@/components/pill";
 import { SettingsFields } from "@/components/survey/settings-fields";
 import { Link, useRouter } from "@/i18n/navigation";
 import { apiFetch } from "@/lib/api";
+import { usePaged } from "@/lib/paging";
 import {
   anyText,
   emptyText,
@@ -23,6 +27,8 @@ export default function SurveysPage() {
   const locale = useLocale();
   const surveys = useApi<SurveySummary[]>("/admin/surveys");
   const [creating, setCreating] = useState(false);
+  const paged = usePaged(surveys.data ?? []);
+  const [deleting, setDeleting] = useState<SurveySummary | null>(null);
   const [copying, setCopying] = useState<SurveySummary | null>(null);
 
   return (
@@ -47,7 +53,7 @@ export default function SurveysPage() {
             </tr>
           </thead>
           <tbody>
-            {surveys.data.map((survey) => {
+            {paged.rows.map((survey) => {
               const latest = survey.versions[0]?.version_number;
               return (
                 <tr key={survey.id}>
@@ -69,24 +75,33 @@ export default function SurveysPage() {
                   <td>{t(`SurveyKind.${survey.kind}`)}</td>
                   <td>{t(`Anonymity.${survey.anonymity_mode}`)}</td>
                   <td>
-                    {t(`SurveyStatus.${survey.status}`)}
-                    {latest && `, ${t("Surveys.version", { number: latest })}`}
+                    <Pill state={survey.status}>{t(`SurveyStatus.${survey.status}`)}</Pill>
+                    {latest && <div>{t("Surveys.version", { number: latest })}</div>}
                     {survey.status === "PUBLISHED" && survey.has_unpublished_changes && (
-                      <>
-                        <br />
-                        {t("Surveys.unpublished")}
-                      </>
+                      <div>{t("Surveys.unpublished")}</div>
                     )}
                   </td>
                   <td>
-                    <button
-                      type="button"
-                      className="secondary small"
-                      aria-label={`${t("Surveys.copy")}: ${survey.code}`}
-                      onClick={() => setCopying(survey)}
-                    >
-                      {t("Surveys.copy")}
-                    </button>
+                    <div className="actions">
+                      <button
+                        type="button"
+                        className="secondary small"
+                        aria-label={`${t("Surveys.copy")}: ${survey.code}`}
+                        onClick={() => setCopying(survey)}
+                      >
+                        {t("Surveys.copy")}
+                      </button>
+                      {!latest && (
+                        <button
+                          type="button"
+                          className="secondary small"
+                          aria-label={`${t("Surveys.delete")}: ${survey.code}`}
+                          onClick={() => setDeleting(survey)}
+                        >
+                          {t("Surveys.delete")}
+                        </button>
+                      )}
+                    </div>
                   </td>
                 </tr>
               );
@@ -94,7 +109,23 @@ export default function SurveysPage() {
           </tbody>
         </table>
       )}
+      <Pager {...paged.pager} />
       {creating && <CreateDialog onClose={() => setCreating(false)} />}
+      {deleting && (
+        <ConfirmDialog
+          title={t("Surveys.deleteQuestion")}
+          text={t("Surveys.deleteText", {
+            name: anyText(deleting.title, locale) || deleting.code,
+          })}
+          confirm={t("Surveys.delete")}
+          onClose={() => setDeleting(null)}
+          onConfirm={async () => {
+            await apiFetch(`/admin/surveys/${deleting.id}`, { method: "DELETE" });
+            setDeleting(null);
+            surveys.reload();
+          }}
+        />
+      )}
       {copying && <CopyDialog survey={copying} onClose={() => setCopying(null)} />}
     </>
   );

@@ -3,13 +3,26 @@
 import secrets
 from uuid import UUID
 
+from sqlalchemy import delete as delete_from
+from sqlalchemy import or_, select, union
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.errors import AppError
 from app.core.security import hash_password, now
-from app.models import School, SchoolMembership, User
+from app.models import (
+    AssignmentRecipient,
+    AssignmentTarget,
+    EmailDelivery,
+    Notification,
+    School,
+    SchoolMembership,
+    SurveyAssignment,
+    User,
+    UserToken,
+)
 from app.models.enums import (
+    AssignmentStatus,
     EmailTemplate,
     Locale,
     MembershipStatus,
@@ -64,6 +77,30 @@ def update_school(session: Session, actor: User, school_id: UUID, data: SchoolIn
         )
         session.commit()
     return school
+
+
+def used_schools(session: Session) -> set[UUID | None]:
+    """Schools that anybody was ever tied to, or that were ever asked to answer."""
+    tables = (SchoolMembership, AssignmentRecipient, AssignmentTarget)
+    return set(session.scalars(union(*(select(table.school_id) for table in tables))))
+
+
+def delete_school(session: Session, actor: User, school_id: UUID) -> None:
+    """Only one added by mistake. The rest are archived, so their history stays."""
+    school = session.get(School, school_id, with_for_update=True)
+    if not school:
+        raise AppError(404, "not_found", "School not found")
+    refusal = AppError(409, "school_in_use", "This school can only be archived")
+    if school_id in used_schools(session):
+        raise refusal
+    code = school.code  # its name goes, so this is what the log can still show
+    session.delete(school)
+    try:
+        session.flush()
+    except IntegrityError as exc:  # somebody was added at the same moment
+        raise refusal from exc
+    audit.record(session, "school.deleted", "school", school_id, actor=actor.id, code=code)
+    session.commit()
 
 
 def _target(session: Session, actor: User, user_id: UUID) -> tuple[User, SchoolMembership]:
@@ -235,6 +272,39 @@ def unsuspend(session: Session, actor: User, user_id: UUID) -> User:
     _require(user, UserStatus.SUSPENDED)
     user.status = UserStatus.ACTIVE
     return _finish(session, actor, user, membership, "user.unsuspended")
+
+
+def delete(session: Session, actor: User, user_id: UUID) -> None:
+    """Only an account nobody has entered, such as an invitation to a wrong address (ADR 0010)."""
+    user, membership = _target(session, actor, user_id)
+    named = select(AssignmentTarget.id).where(AssignmentTarget.user_id == user.id)
+    # A survey that has ended keeps everybody who was asked, or its totals would change.
+    ended = (
+        select(AssignmentRecipient.user_id)
+        .join(AssignmentRecipient.assignment)
+        .where(
+            AssignmentRecipient.user_id == user.id,
+            or_(
+                SurveyAssignment.status == AssignmentStatus.CLOSED,
+                SurveyAssignment.due_at <= now(),
+            ),
+        )
+    )
+    if not user.can_be_deleted or session.scalar(select(or_(named.exists(), ended.exists()))):
+        raise AppError(409, "user_has_history", "This account can only be blocked")
+    audit.record(
+        session,
+        "user.deleted",
+        "user",
+        user.id,
+        actor=actor.id,
+        school_id=membership.school_id,
+        role=membership.role,
+    )
+    for model in (Notification, EmailDelivery, UserToken, AssignmentRecipient, SchoolMembership):
+        session.execute(delete_from(model).where(model.user_id == user.id))
+    session.execute(delete_from(User).where(User.id == user.id))
+    session.commit()
 
 
 def change_membership(session: Session, actor: User, user_id: UUID, data: MembershipInput) -> User:

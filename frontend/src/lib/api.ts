@@ -31,7 +31,6 @@ export function setAccessToken(token: string | null) {
 type Options = {
   method?: string;
   body?: unknown;
-  cache?: RequestCache;
   /** The answer is a file. */
   file?: boolean;
   /** Work that may take the server longer than usual. */
@@ -40,7 +39,7 @@ type Options = {
 
 async function send<T>(
   path: string,
-  { method = "GET", body, cache, file, slow = file }: Options,
+  { method = "GET", body, file, slow = file }: Options,
 ): Promise<T> {
   const upload = body instanceof Blob;
   const headers: Record<string, string> = {};
@@ -51,7 +50,6 @@ async function send<T>(
     method,
     headers,
     body: upload || body === undefined ? body : JSON.stringify(body),
-    cache,
     credentials: "include",
     signal: AbortSignal.timeout(slow ? 60_000 : 15_000),
   });
@@ -107,8 +105,4 @@ export async function download(path: string, name: string) {
   link.download = name;
   link.click();
   setTimeout(() => URL.revokeObjectURL(url), 60_000);
-}
-
-export function checkReadiness() {
-  return apiFetch<{ status: "ok" }>("/health/ready", { cache: "no-store" });
 }

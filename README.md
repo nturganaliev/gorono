@@ -46,6 +46,8 @@ docker compose exec backend python -m app.cli create-admin --email EMAIL --last-
 | http://localhost:8000/api/v1/docs | Документация API (выключена в production) |
 | http://localhost:8000/api/v1/health/ready | Готовность API, PostgreSQL и Redis |
 
+**Открыть сайт с телефона в той же сети.** В `.env` указать `WEB_BIND=0.0.0.0` и `LAN_ORIGIN=http://АДРЕС_КОМПЬЮТЕРА:3000`, снова выполнить `docker compose up -d --build --wait` и разрешить входящий порт 3000 в брандмауэре. Наружу открывается только сайт, без базы и почты. Соединение не шифруется, поэтому только для пробных данных в своей сети.
+
 `docker compose watch` пересобирает образы при изменении кода.
 
 ## Проверки

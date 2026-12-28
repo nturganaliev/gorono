@@ -43,7 +43,7 @@ function show(page: ReactNode, answers: Record<string, unknown> = {}) {
     vi.fn(async (url: string) => {
       const path = url.replace(/^.*\/api\/v1/, "");
       requests.push(path);
-      return Response.json(answers[path] ?? { items: [], next_cursor: null });
+      return Response.json(answers[path] ?? { items: [], total: 0, page: 1 });
     }),
   );
   render(
@@ -72,7 +72,7 @@ test("filtering applies to the totals, the people and the downloads", async () =
   });
   fireEvent.change(await screen.findByLabelText("Должность"), { target: { value: "TEACHER" } });
   fireEvent.click(screen.getByRole("button", { name: ru.Results.apply }));
-  await vi.waitFor(() => expect(requests).toContain("/admin/results/a/answers?role=TEACHER"));
+  await vi.waitFor(() => expect(requests).toContain("/admin/results/a/answers?role=TEACHER&page=1&limit=20"));
   vi.stubGlobal("URL", Object.assign(URL, { createObjectURL: () => "blob:x" }));
   fireEvent.click(await screen.findByRole("button", { name: ru.Results.answersXlsx }));
   const path = "/admin/results/a/export?role=TEACHER&kind=answers&format=xlsx&locale=ru";

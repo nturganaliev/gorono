@@ -5,8 +5,11 @@ import { useState } from "react";
 import { Field } from "@/components/form";
 import { LoadState } from "@/components/load-state";
 import { AudienceFilter } from "@/components/results/audience-filter";
+import { Pager } from "@/components/pager";
+import { Pill } from "@/components/pill";
 import { Link } from "@/i18n/navigation";
 import { endOfDay, formatDateTime, startOfDay } from "@/lib/format";
+import { usePaged } from "@/lib/paging";
 import { percent, query, type ResultsSummary } from "@/lib/results";
 import { anyText } from "@/lib/survey";
 import { useApi } from "@/lib/use-api";
@@ -36,39 +39,45 @@ function List({ filter }: { filter: string }) {
   const t = useTranslations();
   const locale = useLocale();
   const { data, error, reload } = useApi<ResultsSummary[]>(`/admin/results${filter}`);
+  const paged = usePaged(data ?? []);
   if (!data) return <LoadState error={error} reload={reload} />;
   if (data.length === 0) return <p role="status">{t("Results.empty")}</p>;
   return (
-    <table>
-      <thead>
-        <tr>
-          <th scope="col">{t("Results.survey")}</th>
-          <th scope="col">{t("Results.opened")}</th>
-          <th scope="col">{t("Results.submitted")}</th>
-          <th scope="col">{t("Results.started")}</th>
-          <th scope="col">{t("Results.overdue")}</th>
-          <th scope="col">{t("Users.status")}</th>
-        </tr>
-      </thead>
-      <tbody>
-        {data.map((item) => (
-          <tr key={item.id}>
-            <td>
-              <Link href={`/admin/results/${item.id}`}>{anyText(item.title, locale)}</Link>
-              <br />
-              {t(`Anonymity.${item.anonymity_mode}`)}
-            </td>
-            <td>{formatDateTime(item.opens_at)}</td>
-            <td>
-              {t("Assign.doneOf", { submitted: item.submitted, recipients: item.recipients })} (
-              {percent(item.submitted, item.recipients)}%)
-            </td>
-            <td>{item.started}</td>
-            <td>{item.overdue}</td>
-            <td>{t(`AssignmentStatus.${item.status}`)}</td>
+    <>
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">{t("Results.survey")}</th>
+            <th scope="col">{t("Results.opened")}</th>
+            <th scope="col">{t("Results.submitted")}</th>
+            <th scope="col">{t("Results.started")}</th>
+            <th scope="col">{t("Results.overdue")}</th>
+            <th scope="col">{t("Users.status")}</th>
           </tr>
-        ))}
-      </tbody>
-    </table>
+        </thead>
+        <tbody>
+          {paged.rows.map((item) => (
+            <tr key={item.id}>
+              <td>
+                <Link href={`/admin/results/${item.id}`}>{anyText(item.title, locale)}</Link>
+                <br />
+                {t(`Anonymity.${item.anonymity_mode}`)}
+              </td>
+              <td data-label={t("Results.opened")}>{formatDateTime(item.opens_at)}</td>
+              <td data-label={t("Results.submitted")}>
+                {t("Assign.doneOf", { submitted: item.submitted, recipients: item.recipients })} (
+                {percent(item.submitted, item.recipients)}%)
+              </td>
+              <td data-label={t("Results.started")}>{item.started}</td>
+              <td data-label={t("Results.overdue")}>{item.overdue}</td>
+              <td>
+                <Pill state={item.status}>{t(`AssignmentStatus.${item.status}`)}</Pill>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <Pager {...paged.pager} />
+    </>
   );
 }

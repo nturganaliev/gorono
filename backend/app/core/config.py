@@ -15,6 +15,8 @@ class Settings(BaseSettings):
 
     app_env: Literal["development", "test", "production"] = "development"
     app_base_url: str = "http://localhost:3000"
+    # Development only: a second address of the same site, to try it from a phone.
+    lan_origin: str = ""
     timezone: str = "Asia/Bishkek"
     database_url: SecretStr
     redis_url: SecretStr
@@ -50,6 +52,8 @@ class Settings(BaseSettings):
             return self
         if not self.app_base_url.startswith("https://") or self.app_base_url.endswith("/"):
             raise ValueError("APP_BASE_URL must start with https:// and have no final slash")
+        if self.lan_origin:
+            raise ValueError("LAN_ORIGIN is for development only")
         if not (self.smtp_use_tls or self.smtp_port == 465):
             raise ValueError("SMTP must be encrypted: set SMTP_USE_TLS=true or SMTP_PORT=465")
         if self.smtp_from.endswith("@example.org"):

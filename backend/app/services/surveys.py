@@ -118,6 +118,17 @@ def publish(session: Session, actor: User, survey_id: UUID, revision: int) -> Su
     return survey
 
 
+def delete(session: Session, actor: User, survey_id: UUID) -> None:
+    """Only before the first publication: later there are versions, assignments and answers."""
+    survey = _locked(session, survey_id)
+    if survey.versions:
+        raise AppError(409, "survey_published", "A published survey can only be archived")
+    # The survey itself is gone, so its code is what the log can still show.
+    _record(session, actor, survey, "survey.deleted", code=survey.code)
+    session.delete(survey)
+    session.commit()
+
+
 def archive(session: Session, actor: User, survey_id: UUID) -> Survey:
     survey = _locked(session, survey_id)
     if survey.status != SurveyStatus.ARCHIVED:

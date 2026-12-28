@@ -4,6 +4,7 @@ import pytest
 
 from app.models.enums import Role, UserStatus
 from app.services import mail
+from tests.test_assignments import assign, publish, recipients
 from tests.world import API, PASSWORD, World, link_token
 
 pytestmark = pytest.mark.integration
@@ -121,3 +122,30 @@ def test_the_school_must_be_open_and_match_the_role(world: World) -> None:
     assert admin.post(USERS, json=person(None)).status_code == 422
     specialist = person(None, role=Role.DEVELOPMENT_SPECIALIST)
     assert admin.post(USERS, json=specialist).status_code == 201
+
+
+def test_only_an_account_nobody_entered_can_be_deleted(world: World) -> None:
+    school, admin = world.school(), world.admin()
+    first = assign(admin, publish(admin, code="open"), roles=["TEACHER"])
+    teacher = person(school.id, role="TEACHER")
+    invited = admin.post(USERS, json=teacher).json()
+    assert invited["can_be_deleted"] is True
+    path = f"{USERS}/{invited['id']}"
+    assert recipients(world, first) == {"new"}  # asked, but has not answered
+    assert admin.delete(path).status_code == 204
+    assert admin.get(path).status_code == 404
+    assert recipients(world, first) == set()
+    event = world.audit()[-1]
+    assert (event.action, event.details) == ("user.deleted", {"role": "TEACHER"})
+
+    # The address is free again. A survey that has ended keeps everybody who was asked.
+    path = f"{USERS}/{admin.post(USERS, json=teacher).json()['id']}"
+    closed = {"status": "CLOSED", "due_at": None}
+    assert admin.put(f"{API}/admin/assignments/{first['id']}", json=closed).is_success
+    refused = admin.delete(path)
+    assert (refused.status_code, refused.json()["code"]) == (409, "user_has_history")
+
+    entered = world.user("t@example.org", Role.TEACHER, school)
+    assert admin.delete(f"{USERS}/{entered.id}").status_code == 409
+    me = admin.get(f"{API}/auth/me").json()["id"]
+    assert admin.delete(f"{USERS}/{me}").json()["code"] == "own_account"

@@ -11,7 +11,7 @@ export function CheckMail({ email, path }: { email: string; path: string }) {
   const { busy, error, run } = useAction();
 
   return (
-    <>
+    <div className="narrow">
       <h1>{t("title")}</h1>
       <p className="lead">{t("text")}</p>
       <p>{email}</p>
@@ -31,6 +31,6 @@ export function CheckMail({ email, path }: { email: string; path: string }) {
       >
         {t("resend")}
       </button>
-    </>
+    </div>
   );
 }

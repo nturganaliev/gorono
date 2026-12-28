@@ -17,7 +17,7 @@ from sqlalchemy import ColumnElement, Select, and_, exists, func, select, tuple_
 from sqlalchemy.orm import Session, joinedload
 
 from app.core.errors import AppError
-from app.core.pagination import paginate
+from app.core.pagination import PageParams, paginate
 from app.core.security import now
 from app.models import (
     AnonymousResponse,
@@ -295,13 +295,12 @@ def list_answers(
     actor: User,
     assignment_id: UUID,
     audience: Audience,
-    cursor: str | None,
-    limit: int,
+    pages: PageParams,
 ) -> Page[AnswerRow]:
     _require_people(session, actor, assignment_id)
     query = _submitted(assignment_id, audience)
-    rows, next_cursor = paginate(session, query, SurveyResponse, cursor, limit)
-    return Page(items=_describe(session, rows), next_cursor=next_cursor)
+    rows, total, page = paginate(session, query, SurveyResponse, pages)
+    return Page(items=_describe(session, rows), total=total, page=page)
 
 
 def one_answer(

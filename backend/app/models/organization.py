@@ -90,5 +90,10 @@ class User(Entity):
         return self.status == UserStatus.ACTIVE and self.email_verified_at is None
 
     @property
+    def can_be_deleted(self) -> bool:
+        """Never entered, so there is nothing of theirs to lose."""
+        return self.email_verified_at is None
+
+    @property
     def mfa_enabled(self) -> bool:
         return self.mfa_secret is not None

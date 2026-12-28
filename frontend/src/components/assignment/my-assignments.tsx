@@ -7,6 +7,7 @@ import { formatDateTime } from "@/lib/format";
 import { anyText } from "@/lib/survey";
 import { useApi } from "@/lib/use-api";
 import { LoadState } from "../load-state";
+import { Pill } from "../pill";
 
 export function MyAssignments() {
   const t = useTranslations();
@@ -24,10 +25,11 @@ export function MyAssignments() {
               <Link href={`/assignments/${item.id}`}>
                 <strong>{anyText(item.title, locale)}</strong>
               </Link>
-              <br />
+              <Pill state={stateOf(item)}>{t(`My.${stateOf(item)}`)}</Pill>
               {[
-                t(`My.${stateOf(item)}`),
-                item.can_answer && item.due_at && t("My.due", { date: formatDateTime(item.due_at) }),
+                item.can_answer &&
+                  item.due_at &&
+                  t("My.due", { date: formatDateTime(item.due_at) }),
                 item.anonymity_mode === "ANONYMOUS" && t("Anonymity.ANONYMOUS"),
               ]
                 .filter(Boolean)

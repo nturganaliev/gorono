@@ -23,7 +23,7 @@ class AuditEvent(Entity):
     action: Mapped[str] = mapped_column(String(64))
     entity_type: Mapped[str] = mapped_column(String(32))
     entity_id: Mapped[UUID]
-    school_id: Mapped[UUID | None] = mapped_column(ForeignKey("schools.id"))
+    school_id: Mapped[UUID | None]  # no foreign key: the log outlives a deleted school
     details: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)
 
 

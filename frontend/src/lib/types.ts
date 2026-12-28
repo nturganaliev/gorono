@@ -24,7 +24,12 @@ export const USER_STATUSES: UserStatus[] = [
 
 export type PublicSchool = { id: string; name_ru: string; name_ky: string };
 
-export type School = PublicSchool & { code: string; address: string; is_active: boolean };
+export type School = PublicSchool & {
+  code: string;
+  address: string;
+  is_active: boolean;
+  can_be_deleted: boolean;
+};
 
 export type User = {
   id: string;
@@ -36,6 +41,7 @@ export type User = {
   status: UserStatus;
   mfa_enabled: boolean;
   is_invited: boolean;
+  can_be_deleted: boolean;
   membership: { role: Role; school: PublicSchool | null; can_view_answers: boolean } | null;
 };
 
@@ -51,7 +57,7 @@ export type AuditEvent = {
   details: Record<string, unknown>;
 };
 
-export type Page<T> = { items: T[]; next_cursor: string | null };
+export type Page<T> = { items: T[]; total: number; page: number };
 
 export const fullName = (user: Pick<User, "last_name" | "first_name" | "middle_name">) =>
   [user.last_name, user.first_name, user.middle_name].filter(Boolean).join(" ");

@@ -36,6 +36,7 @@ SAFE = {
         {"SMTP_FROM": "noreply@example.org"},
         {"HEARTBEAT_URL": "file:///etc/passwd"},
         {"JWT_SECRET": "short"},
+        {"LAN_ORIGIN": "http://192.168.0.2:3000"},
     ],
 )
 def test_production_refuses_unsafe_settings(
