@@ -6,6 +6,12 @@ class Role(StrEnum):
     SCHOOL_DIRECTOR = "SCHOOL_DIRECTOR"
     SCHOOL_DEPUTY = "SCHOOL_DEPUTY"
     TEACHER = "TEACHER"
+    SCHOOL_ORGANIZER = "SCHOOL_ORGANIZER"
+    DEVELOPMENT_SPECIALIST = "DEVELOPMENT_SPECIALIST"
+
+
+# Gorono's own staff: they belong to no school.
+SCHOOLLESS_ROLES = {Role.GORONO_ADMIN, Role.DEVELOPMENT_SPECIALIST}
 
 
 class UserStatus(StrEnum):
@@ -54,6 +60,20 @@ class SurveyStatus(StrEnum):
     DRAFT = "DRAFT"
     PUBLISHED = "PUBLISHED"
     ARCHIVED = "ARCHIVED"
+
+
+class AssignmentStatus(StrEnum):
+    ACTIVE = "ACTIVE"
+    PAUSED = "PAUSED"
+    CLOSED = "CLOSED"
+
+
+class Progress(StrEnum):
+    """Derived from the recipient's attempts and draft; not stored."""
+
+    ASSIGNED = "ASSIGNED"
+    STARTED = "STARTED"
+    SUBMITTED = "SUBMITTED"
 
 
 class Locale(StrEnum):

@@ -31,7 +31,11 @@ export type SurveySummary = SurveySettings & {
   title: Text;
   status: keyof typeof messages.SurveyStatus;
   has_unpublished_changes: boolean;
-  versions: { version_number: number; created_at: string }[];
+  versions: {
+    version_number: number;
+    created_at: string;
+    anonymity_mode: SurveySettings["anonymity_mode"];
+  }[];
 };
 export type Survey = Omit<SurveySummary, "title"> & { revision: number; content: Content };
 export type Version = {
@@ -133,3 +137,6 @@ export function pasteOptions(
   });
   return result;
 }
+
+/** Text, one option id, or several option ids, by question id. */
+export type Answers = Record<string, string | string[]>;

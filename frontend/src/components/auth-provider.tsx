@@ -1,6 +1,7 @@
 "use client";
 
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { useRouter } from "@/i18n/navigation";
 import { apiFetch, onSignedOut, refreshSession, setAccessToken } from "@/lib/api";
 import type { Session, User } from "@/lib/types";
 
@@ -51,4 +52,15 @@ export function useAuth(): Auth {
   const auth = useContext(AuthContext);
   if (!auth) throw new Error("useAuth needs AuthProvider");
   return auth;
+}
+
+/** The user, or nothing while the login is restored. Signed-out visitors go to the login page. */
+export function useSignedInUser(): User | null | undefined {
+  const { user } = useAuth();
+  const router = useRouter();
+  const signedOut = user === null;
+  useEffect(() => {
+    if (signedOut) router.replace("/login");
+  }, [signedOut, router]);
+  return user;
 }

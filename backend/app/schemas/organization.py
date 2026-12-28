@@ -4,7 +4,7 @@ from uuid import UUID
 
 from pydantic import model_validator
 
-from app.models.enums import Locale, MembershipStatus, Role, UserStatus
+from app.models.enums import SCHOOLLESS_ROLES, Locale, MembershipStatus, Role, UserStatus
 from app.schemas.common import Address, Code, Input, Output, Title
 
 
@@ -47,14 +47,18 @@ class UserOut(Output):
     membership: MembershipOut | None
 
 
+def check_school(role: Role, school_id: UUID | None) -> None:
+    if (role in SCHOOLLESS_ROLES) != (school_id is None):
+        raise ValueError("school_id is required for school roles only")
+
+
 class MembershipInput(Input):
     role: Role
     school_id: UUID | None = None
 
     @model_validator(mode="after")
     def school_matches_role(self) -> "MembershipInput":
-        if (self.role == Role.GORONO_ADMIN) != (self.school_id is None):
-            raise ValueError("school_id is required for school roles only")
+        check_school(self.role, self.school_id)
         return self
 
 
@@ -72,4 +76,11 @@ class AuditEventOut(Output):
     details: dict[str, Any]
 
 
-SchoolRole = Literal[Role.SCHOOL_DIRECTOR, Role.SCHOOL_DEPUTY, Role.TEACHER]
+# Everyone but administrators: who may register and be asked to answer surveys.
+RespondentRole = Literal[
+    Role.SCHOOL_DIRECTOR,
+    Role.SCHOOL_DEPUTY,
+    Role.TEACHER,
+    Role.SCHOOL_ORGANIZER,
+    Role.DEVELOPMENT_SPECIALIST,
+]

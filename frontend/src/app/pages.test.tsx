@@ -94,7 +94,7 @@ test("login with an unverified email offers to resend the message", async () => 
   await screen.findByText(ru.CheckMail.resent);
 });
 
-test("registration offers school roles only", async () => {
+test("registration never offers the administrator role", async () => {
   backend({
     "GET /schools": [200, [SCHOOL]],
     "POST /auth/register": [202, { status: "accepted" }],
@@ -111,6 +111,15 @@ test("registration offers school roles only", async () => {
   fireEvent.click(screen.getByRole("button", { name: ru.Register.submit }));
   await screen.findByRole("heading", { name: ru.CheckMail.title });
   expect(requests.at(-1)?.body).toMatchObject({ role: "TEACHER", school_id: "s1", locale: "ru" });
+});
+
+test("a development centre specialist registers without a school", async () => {
+  backend({ "GET /schools": [200, [SCHOOL]] });
+  show(<RegisterPage />);
+  const role = await screen.findByLabelText(ru.Fields.role);
+  screen.getByLabelText(ru.Fields.school);
+  fireEvent.change(role, { target: { value: "DEVELOPMENT_SPECIALIST" } });
+  expect(screen.queryByLabelText(ru.Fields.school)).toBeNull();
 });
 
 test("each account offers only the actions its status allows", async () => {

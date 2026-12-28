@@ -1,0 +1,184 @@
+"use client";
+
+import { useLocale, useTranslations } from "next-intl";
+import { useParams } from "next/navigation";
+import { useState } from "react";
+import { AssignForm } from "@/components/assignment/assign-form";
+import { Dialog } from "@/components/dialog";
+import { ErrorMessage, Field, Form, useAction } from "@/components/form";
+import { LoadState } from "@/components/load-state";
+import { Link } from "@/i18n/navigation";
+import { apiFetch } from "@/lib/api";
+import type { Assignment, AssignmentStatus } from "@/lib/assignment";
+import { dateValue, endOfDay, formatDateTime } from "@/lib/format";
+import { anyText, type Survey } from "@/lib/survey";
+import { schoolName, type School } from "@/lib/types";
+import { useApi } from "@/lib/use-api";
+
+type Open = { assignment: Assignment; action: "close" | "due" };
+
+export default function AssignmentsPage() {
+  const t = useTranslations();
+  const locale = useLocale();
+  const { id } = useParams<{ id: string }>();
+  const survey = useApi<Survey>(`/admin/surveys/${id}`);
+  const schools = useApi<School[]>("/admin/schools");
+  const list = useApi<Assignment[]>(`/admin/assignments?survey_id=${id}`);
+  const [open, setOpen] = useState<Open | null>(null);
+  const { busy, error, run } = useAction();
+
+  async function update(assignment: Assignment, status: AssignmentStatus, due_at: string | null) {
+    const path = `/admin/assignments/${assignment.id}`;
+    await apiFetch(path, { method: "PUT", body: { status, due_at } });
+    setOpen(null);
+    list.reload();
+  }
+
+  if (!survey.data || !schools.data || !list.data) {
+    return (
+      <LoadState
+        error={survey.error ?? schools.error ?? list.error}
+        reload={() => {
+          survey.reload();
+          schools.reload();
+          list.reload();
+        }}
+      />
+    );
+  }
+
+  const names = new Map(schools.data.map((school) => [school.id, schoolName(school, locale)]));
+  function audience({ targets }: Assignment) {
+    const chosen = targets.flatMap((x) => (x.school_id ? [names.get(x.school_id) ?? ""] : []));
+    const roles = targets.flatMap((x) => (x.role ? [t(`Roles.${x.role}`)] : []));
+    const people = targets.filter((x) => x.user_id).length;
+    return [
+      chosen.join(", ") || (roles.length > 0 && t("Assign.allSchools")),
+      roles.join(", "),
+      people > 0 && t("Assign.peopleCount", { count: people }),
+    ]
+      .filter(Boolean)
+      .join(" · ");
+  }
+
+  return (
+    <>
+      <p>
+        <Link href={`/admin/surveys/${id}`}>{t("Assign.back")}</Link>
+      </p>
+      <h1>
+        {t("Assign.title")}: {anyText(survey.data.content.title, locale)}
+      </h1>
+      <ErrorMessage error={error} />
+      {list.data.length === 0 && <p role="status">{t("Assign.empty")}</p>}
+      {list.data.length > 0 && (
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">{t("Assign.audience")}</th>
+              <th scope="col">{t("Assign.dates")}</th>
+              <th scope="col">{t("Assign.done")}</th>
+              <th scope="col">{t("Users.status")}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {list.data.map((item) => (
+              <tr key={item.id}>
+                <td>
+                  {audience(item)}
+                  <br />
+                  {t("Surveys.version", { number: item.version_number })}
+                </td>
+                <td>
+                  {formatDateTime(item.opens_at)} –{" "}
+                  {item.due_at ? formatDateTime(item.due_at) : t("Assign.noDue")}
+                </td>
+                <td>
+                  {t("Assign.doneOf", { submitted: item.submitted, recipients: item.recipients })}
+                </td>
+                <td>
+                  {t(`AssignmentStatus.${item.status}`)}
+                  {item.status !== "CLOSED" && (
+                    <div className="actions">
+                      <button
+                        type="button"
+                        className="secondary small"
+                        disabled={busy}
+                        onClick={() => {
+                          const next = item.status === "ACTIVE" ? "PAUSED" : "ACTIVE";
+                          void run(() => update(item, next, item.due_at));
+                        }}
+                      >
+                        {item.status === "ACTIVE" ? t("Assign.pause") : t("Assign.resume")}
+                      </button>
+                      {survey.data?.kind === "PERIODIC" && (
+                        <button
+                          type="button"
+                          className="secondary small"
+                          onClick={() => setOpen({ assignment: item, action: "due" })}
+                        >
+                          {t("Assign.changeDue")}
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        className="secondary small"
+                        onClick={() => setOpen({ assignment: item, action: "close" })}
+                      >
+                        {t("Assign.close")}
+                      </button>
+                    </div>
+                  )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+
+      {survey.data.status === "PUBLISHED" ? (
+        <AssignForm
+          key={list.data.length}
+          survey={survey.data}
+          schools={schools.data}
+          onCreated={list.reload}
+        />
+      ) : (
+        <p>{t("Assign.notPublished")}</p>
+      )}
+
+      {open && (
+        <Dialog
+          title={open.action === "close" ? t("Assign.closeTitle") : t("Assign.changeDue")}
+          onClose={() => setOpen(null)}
+        >
+          <Form
+            submit={open.action === "close" ? t("Assign.close") : t("Common.save")}
+            onSubmit={({ due = "" }) =>
+              open.action === "close"
+                ? update(open.assignment, "CLOSED", open.assignment.due_at)
+                : update(open.assignment, open.assignment.status, endOfDay(due))
+            }
+            actions={
+              <button type="button" className="secondary" onClick={() => setOpen(null)}>
+                {t("Common.cancel")}
+              </button>
+            }
+          >
+            {open.action === "close" ? (
+              <p>{t("Assign.closeText")}</p>
+            ) : (
+              <Field
+                name="due"
+                type="date"
+                label={t("Assign.due")}
+                hint={t("Assign.dueHint")}
+                defaultValue={dateValue(open.assignment.due_at)}
+              />
+            )}
+          </Form>
+        </Dialog>
+      )}
+    </>
+  );
+}

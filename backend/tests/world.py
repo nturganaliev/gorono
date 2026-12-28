@@ -80,13 +80,15 @@ class World:
         self.user("admin@example.org", Role.GORONO_ADMIN)
         return self.login("admin@example.org")
 
-    def register(self, school: School, email: str = "new@example.org", **extra: str) -> Response:
+    def register(
+        self, school: School | None, email: str = "new@example.org", **extra: str
+    ) -> Response:
         data = {
             "email": email,
             "password": PASSWORD,
             "last_name": "Асанов",
             "first_name": "Бакыт",
-            "school_id": str(school.id),
+            "school_id": str(school.id) if school else None,
             "role": "TEACHER",
             "locale": "ru",
         }

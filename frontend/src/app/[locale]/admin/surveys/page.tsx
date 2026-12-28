@@ -55,6 +55,14 @@ export default function SurveysPage() {
                     </Link>
                     <br />
                     {survey.code}
+                    {latest && (
+                      <>
+                        {" · "}
+                        <Link href={`/admin/surveys/${survey.id}/assignments`}>
+                          {t("Assign.title")}
+                        </Link>
+                      </>
+                    )}
                   </td>
                   <td>{t(`SurveyKind.${survey.kind}`)}</td>
                   <td>{t(`Anonymity.${survey.anonymity_mode}`)}</td>

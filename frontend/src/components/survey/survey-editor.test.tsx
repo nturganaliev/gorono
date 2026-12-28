@@ -5,6 +5,8 @@ import ru from "../../../messages/ru.json";
 import { newQuestion, newSection, type Survey } from "@/lib/survey";
 import { SurveyEditor } from "./survey-editor";
 
+vi.mock("@/i18n/navigation", () => ({ Link: "a" }));
+
 const T = ru.Editor;
 const question = { ...newQuestion(), text: { ru: "Ваш стаж?", ky: "" } };
 const survey: Survey = {

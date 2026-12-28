@@ -21,9 +21,10 @@ BLOCKED = {
 
 def register(session: Session, data: RegisterInput) -> None:
     """Never reveals whether the email is known: the difference is only in the message sent."""
-    school = session.get(School, data.school_id)
-    if not school or not school.is_active:
-        raise AppError(422, "school_unavailable", "Choose another school")
+    if data.school_id:
+        school = session.get(School, data.school_id)
+        if not school or not school.is_active:
+            raise AppError(422, "school_unavailable", "Choose another school")
     password_hash = hash_password(data.password)
 
     user = users.by_email(session, data.email, lock=True)
@@ -52,7 +53,10 @@ def register(session: Session, data: RegisterInput) -> None:
         return
     session.add(
         SchoolMembership(
-            user_id=user.id, school_id=school.id, role=data.role, status=MembershipStatus.PENDING
+            user_id=user.id,
+            school_id=data.school_id,
+            role=data.role,
+            status=MembershipStatus.PENDING,
         )
     )
     audit.record(
@@ -61,7 +65,7 @@ def register(session: Session, data: RegisterInput) -> None:
         "user",
         user.id,
         actor=None,
-        school_id=school.id,
+        school_id=data.school_id,
         role=data.role,
     )
     delivery = mail.queue(session, user, EmailTemplate.VERIFY_EMAIL)

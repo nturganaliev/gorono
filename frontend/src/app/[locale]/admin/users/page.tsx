@@ -10,6 +10,7 @@ import { Pager } from "@/components/pager";
 import { apiFetch } from "@/lib/api";
 import {
   fullName,
+  hasSchool,
   ROLES,
   schoolName,
   USER_STATUSES,
@@ -238,7 +239,7 @@ function MembershipDialog({ user, onClose, onSaved }: MembershipProps) {
               </option>
             ))}
           </Select>
-          {role !== "GORONO_ADMIN" && (
+          {hasSchool(role) && (
             <Select
               name="school_id"
               label={t("Fields.school")}

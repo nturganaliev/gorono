@@ -12,6 +12,7 @@ import {
   moveQuestion,
   newQuestion,
   newSection,
+  type Answers,
   type Content,
   type Language,
   type Problem,
@@ -21,11 +22,13 @@ import {
   type SurveySettings,
   type Version,
 } from "@/lib/survey";
+import { Link } from "@/i18n/navigation";
+import { useLeaveWarning } from "@/lib/use-leave-warning";
 import { Dialog } from "../dialog";
 import { ErrorMessage, Form, useAction } from "../form";
 import { QuestionEditor, type QuestionAction } from "./question-editor";
 import { SettingsFields } from "./settings-fields";
-import { SurveyForm } from "./survey-form";
+import { LanguageChoice, SurveyForm } from "./survey-form";
 import { TextFields } from "./text-fields";
 
 type Props = { initial: Survey; reload: () => void };
@@ -45,12 +48,7 @@ export function SurveyEditor({ initial, reload }: Props) {
   const { busy, error, run } = useAction();
   const archived = saved.status === "ARCHIVED";
 
-  useEffect(() => {
-    if (!dirty) return;
-    const warn = (event: BeforeUnloadEvent) => event.preventDefault();
-    window.addEventListener("beforeunload", warn);
-    return () => window.removeEventListener("beforeunload", warn);
-  }, [dirty]);
+  useLeaveWarning(dirty);
 
   const edit = useCallback((change: (content: Content) => Content) => {
     setContent(change);
@@ -184,6 +182,11 @@ export function SurveyEditor({ initial, reload }: Props) {
           >
             {archived ? t("Editor.restore") : t("Editor.archive")}
           </button>
+          {saved.versions.length > 0 && !dirty && (
+            <Link href={`/admin/surveys/${saved.id}/assignments`} className="button secondary">
+              {t("Assign.title")}
+            </Link>
+          )}
         </div>
         <ErrorMessage error={error} />
         {conflict && (
@@ -409,6 +412,7 @@ function Preview({ content, onClose }: { content: Content; onClose: () => void }
   const t = useTranslations("Editor");
   const locale = useLocale();
   const [language, setLanguage] = useState(languageFor(content, locale));
+  const [answers, setAnswers] = useState<Answers>({});
   useEffect(() => window.scrollTo(0, 0), []);
   return (
     <>
@@ -418,22 +422,15 @@ function Preview({ content, onClose }: { content: Content; onClose: () => void }
           <button type="button" onClick={onClose}>
             {t("backToEdit")}
           </button>
-          {content.languages.length > 1 &&
-            content.languages.map((value) => (
-              <button
-                key={value}
-                type="button"
-                className="secondary"
-                lang={value}
-                aria-pressed={value === language}
-                onClick={() => setLanguage(value)}
-              >
-                {LANGUAGE_NAMES[value]}
-              </button>
-            ))}
+          <LanguageChoice content={content} language={language} onChange={setLanguage} />
         </div>
       </div>
-      <SurveyForm content={content} language={language} />
+      <SurveyForm
+        content={content}
+        language={language}
+        answers={answers}
+        onChange={(id, value) => setAnswers((old) => ({ ...old, [id]: value }))}
+      />
     </>
   );
 }

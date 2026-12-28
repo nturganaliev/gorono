@@ -164,10 +164,10 @@ class RevisionInput(Input):
 class VersionSummary(Output):
     version_number: int
     created_at: datetime
+    anonymity_mode: AnonymityMode
 
 
 class VersionOut(VersionSummary):
-    anonymity_mode: AnonymityMode
     content: SurveyContent
 
 

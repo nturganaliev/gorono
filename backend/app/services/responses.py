@@ -1,0 +1,219 @@
+"""Answering. Everything is scoped to the caller's own recipient row.
+
+Nothing here writes to the audit log or an ordinary log: for an anonymous survey, a record
+of who submitted and when would help someone work out whose answer is whose (ADR 0005).
+"""
+
+from uuid import UUID
+
+from sqlalchemy import case, select, update
+from sqlalchemy.orm import Session, joinedload
+
+from app.core.errors import AppError
+from app.core.security import now
+from app.models import (
+    AnonymousResponse,
+    AssignmentRecipient,
+    SurveyAssignment,
+    SurveyResponse,
+    User,
+)
+from app.models.enums import AnonymityMode, AssignmentStatus, Progress
+from app.schemas.assignment import (
+    AnswerProblem,
+    Answers,
+    AnswersInput,
+    MyAssignment,
+    MyAssignmentDetail,
+    ResponseOut,
+    SubmittedResponse,
+)
+from app.schemas.survey import Line, Question, QuestionType, SurveyContent
+
+MAX_LENGTH = {QuestionType.SHORT_TEXT: 1000, QuestionType.LONG_TEXT: 5000}
+
+
+def _refusal(recipient: AssignmentRecipient) -> AppError | None:
+    assignment = recipient.assignment
+    if (
+        assignment.status != AssignmentStatus.ACTIVE
+        or assignment.opens_at > now()
+        or (assignment.due_at and assignment.due_at <= now())
+    ):
+        return AppError(409, "assignment_not_open", "This survey is not accepting answers")
+    if assignment.max_attempts and recipient.attempts_used >= assignment.max_attempts:
+        return AppError(409, "attempts_exhausted", "You have already answered this survey")
+    return None
+
+
+def _summary(recipient: AssignmentRecipient, *, has_draft: bool) -> MyAssignment:
+    assignment = recipient.assignment
+    progress = Progress.SUBMITTED if recipient.attempts_used else Progress.ASSIGNED
+    return MyAssignment(
+        id=assignment.id,
+        title=Line.model_validate(assignment.version.content["title"]),
+        anonymity_mode=assignment.version.anonymity_mode,
+        status=assignment.status,
+        due_at=assignment.due_at,
+        max_attempts=assignment.max_attempts,
+        attempts_used=recipient.attempts_used,
+        progress=Progress.STARTED if has_draft else progress,
+        can_answer=_refusal(recipient) is None,
+    )
+
+
+def mine(session: Session, user: User) -> list[MyAssignment]:
+    query = (
+        select(AssignmentRecipient)
+        .join(AssignmentRecipient.assignment)
+        .options(joinedload(AssignmentRecipient.assignment).joinedload(SurveyAssignment.version))
+        .where(AssignmentRecipient.user_id == user.id, SurveyAssignment.opens_at <= now())
+        .order_by(SurveyAssignment.opens_at.desc(), SurveyAssignment.id)
+    )
+    drafts = set(
+        session.scalars(
+            select(SurveyResponse.assignment_id).where(
+                SurveyResponse.user_id == user.id, SurveyResponse.submitted_at.is_(None)
+            )
+        )
+    )
+    return [_summary(r, has_draft=r.assignment_id in drafts) for r in session.scalars(query)]
+
+
+def _recipient(session: Session, user: User, assignment_id: UUID) -> AssignmentRecipient:
+    recipient = session.get(AssignmentRecipient, (assignment_id, user.id))
+    # The same answer for "not yours" and "does not exist".
+    if not recipient or recipient.assignment.opens_at > now():
+        raise AppError(404, "not_found", "Survey not found")
+    return recipient
+
+
+def _own(session: Session, recipient: AssignmentRecipient) -> list[SurveyResponse]:
+    query = select(SurveyResponse).where(
+        SurveyResponse.assignment_id == recipient.assignment_id,
+        SurveyResponse.user_id == recipient.user_id,
+    )
+    return list(session.scalars(query.order_by(SurveyResponse.attempt_number)))
+
+
+def detail(session: Session, user: User, assignment_id: UUID) -> MyAssignmentDetail:
+    recipient = _recipient(session, user, assignment_id)
+    own = _own(session, recipient)
+    draft = next((r for r in own if not r.submitted_at), None)
+    return MyAssignmentDetail(
+        **_summary(recipient, has_draft=bool(draft)).__dict__,
+        content=SurveyContent.model_validate(recipient.assignment.version.content),
+        draft=draft.answers if draft else {},
+        responses=[SubmittedResponse.model_validate(r) for r in own if r.submitted_at],
+    )
+
+
+def submitted(session: Session, user: User, assignment_id: UUID, attempt: int) -> ResponseOut:
+    recipient = _recipient(session, user, assignment_id)
+    for response in _own(session, recipient):
+        if response.attempt_number == attempt and response.submitted_at:
+            return ResponseOut.model_validate(response)
+    raise AppError(404, "not_found", "Answer not found")
+
+
+def _valid(question: Question, value: str | list[UUID]) -> bool:
+    options = {option.id for option in question.options}
+    if question.type == QuestionType.MULTIPLE_CHOICE:
+        return isinstance(value, list) and set(value) <= options and len(set(value)) == len(value)
+    if not isinstance(value, str):
+        return False
+    if question.type in MAX_LENGTH:
+        return len(value) <= MAX_LENGTH[question.type] and "\x00" not in value
+    return value in {str(option) for option in options}
+
+
+def check(
+    content: SurveyContent, answers: Answers, *, complete: bool
+) -> tuple[dict[str, str | list[str]], list[AnswerProblem]]:
+    """The answers in question order without blanks, and what is wrong with them."""
+    clean: dict[str, str | list[str]] = {}
+    found = []
+    left = dict(answers)
+    for question in (q for section in content.sections for q in section.questions):
+        value = left.pop(question.id, "")
+        if not (value.strip() if isinstance(value, str) else value):
+            if complete and question.required:
+                found.append(AnswerProblem(question_id=question.id, code="required"))
+        elif not _valid(question, value):
+            found.append(AnswerProblem(question_id=question.id, code="invalid"))
+        elif isinstance(value, str):
+            clean[str(question.id)] = value.strip() if complete else value
+        else:
+            clean[str(question.id)] = [str(o.id) for o in question.options if o.id in value]
+    found += [AnswerProblem(question_id=id_, code="invalid") for id_ in left]
+    return clean, found
+
+
+def _start(
+    session: Session, user: User, assignment_id: UUID, data: AnswersInput, *, complete: bool
+) -> tuple[AssignmentRecipient, dict[str, str | list[str]]]:
+    # One writer per assignment: closing it, or a second submission, waits here.
+    session.execute(
+        select(SurveyAssignment.id)
+        .where(SurveyAssignment.id == assignment_id)
+        .with_for_update(key_share=True)
+    )
+    recipient = _recipient(session, user, assignment_id)
+    refusal = _refusal(recipient)
+    if refusal:
+        raise refusal
+    if data.attempt != recipient.attempts_used + 1:
+        raise AppError(409, "attempt_conflict", "This attempt has already been submitted")
+    content = SurveyContent.model_validate(recipient.assignment.version.content)
+    answers, found = check(content, data.answers, complete=complete)
+    if found:
+        details = [problem.model_dump(mode="json") for problem in found]
+        raise AppError(422, "answers_invalid", "Some answers need attention", details=details)
+    return recipient, answers
+
+
+def _is_anonymous(recipient: AssignmentRecipient) -> bool:
+    return recipient.assignment.version.anonymity_mode == AnonymityMode.ANONYMOUS
+
+
+def _store(
+    session: Session, recipient: AssignmentRecipient, answers: dict[str, str | list[str]]
+) -> SurveyResponse:
+    attempt = recipient.attempts_used + 1
+    response = next((r for r in _own(session, recipient) if r.attempt_number == attempt), None)
+    if not response:
+        response = SurveyResponse(
+            assignment_id=recipient.assignment_id,
+            user_id=recipient.user_id,
+            attempt_number=attempt,
+        )
+        session.add(response)
+    response.answers = answers
+    return response
+
+
+def save_draft(session: Session, user: User, assignment_id: UUID, data: AnswersInput) -> None:
+    recipient, answers = _start(session, user, assignment_id, data, complete=False)
+    if _is_anonymous(recipient):
+        raise AppError(409, "anonymous_draft", "Drafts of anonymous answers are not stored")
+    _store(session, recipient, answers)
+    session.commit()
+
+
+def submit(session: Session, user: User, assignment_id: UUID, data: AnswersInput) -> None:
+    recipient, answers = _start(session, user, assignment_id, data, complete=True)
+    ledger = update(AssignmentRecipient).where(AssignmentRecipient.assignment_id == assignment_id)
+    if _is_anonymous(recipient):
+        session.add(AnonymousResponse(assignment_id=assignment_id, answers=answers))
+        # PostgreSQL stamps every row with the transaction that wrote it. Rewriting the whole
+        # ledger gives all recipients the same stamp, so it cannot be matched to the answer.
+    else:
+        _store(session, recipient, answers).submitted_at = now()
+        ledger = ledger.where(AssignmentRecipient.user_id == user.id)
+    session.flush()
+    mine_only = case((AssignmentRecipient.user_id == user.id, 1), else_=0)
+    session.execute(
+        ledger.values(attempts_used=AssignmentRecipient.attempts_used + mine_only),
+        execution_options={"synchronize_session": False},
+    )
+    session.commit()

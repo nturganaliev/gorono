@@ -29,6 +29,8 @@
 - Immutable publish.
 
 ## Phase 4 — Assignment and response
+Статус: реализовано и проверено локально 2026-12-24.
+
 - Target rules and recipient deduplication.
 - User assignment list, draft, submit, attempts.
 

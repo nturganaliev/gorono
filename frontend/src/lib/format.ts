@@ -9,4 +9,13 @@ const dateTime = new Intl.DateTimeFormat("ru-RU", {
   timeZone: "Asia/Bishkek",
 });
 
+// Bishkek has no daylight saving time. A due date includes the whole day.
+export const startOfDay = (date: string) => (date ? `${date}T00:00:00+06:00` : null);
+export const endOfDay = (date: string) => (date ? `${date}T23:59:59+06:00` : null);
+/** The date in Bishkek as <input type="date"> wants it. */
+export const dateValue = (iso: string | null) =>
+  iso
+    ? new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Bishkek" }).format(new Date(iso))
+    : "";
+
 export const formatDateTime = (iso: string) => dateTime.format(new Date(iso));

@@ -2,7 +2,8 @@
 
 import { useTranslations } from "next-intl";
 import { useId } from "react";
-import { type Content, type Language, type Question } from "@/lib/survey";
+import { LANGUAGE_NAMES } from "@/i18n/routing";
+import type { Answers, Content, Language, Question } from "@/lib/survey";
 
 /** Plain text in which web addresses become links. */
 function LinkedText({ text }: { text: string }) {
@@ -21,26 +22,76 @@ function LinkedText({ text }: { text: string }) {
   );
 }
 
+type LanguageProps = {
+  content: Content;
+  language: Language;
+  onChange: (language: Language) => void;
+};
+
+/** Nothing when the survey has only one language. */
+export function LanguageChoice({ content, language, onChange }: LanguageProps) {
+  if (content.languages.length < 2) return null;
+  return content.languages.map((value) => (
+    <button
+      key={value}
+      type="button"
+      className="secondary"
+      lang={value}
+      aria-pressed={value === language}
+      onClick={() => onChange(value)}
+    >
+      {LANGUAGE_NAMES[value]}
+    </button>
+  ));
+}
+
+type Props = {
+  content: Content;
+  language: Language;
+  answers: Answers;
+  /** Without it, the answers are only shown. */
+  onChange?: (questionId: string, value: string | string[]) => void;
+  /** What to say next to a question. */
+  errors?: Record<string, string>;
+};
+
 /** The survey as a respondent sees it. */
-export function SurveyForm({ content, language }: { content: Content; language: Language }) {
+export function SurveyForm({ content, language, answers, onChange, errors = {} }: Props) {
   return (
     <div lang={language} className="survey">
       <h1>{content.title[language]}</h1>
       {content.description[language] && <LinkedText text={content.description[language]} />}
-      {content.sections.map((section) => (
-        <section key={section.id}>
-          {section.title[language] && <h2>{section.title[language]}</h2>}
-          {section.description[language] && <LinkedText text={section.description[language]} />}
-          {section.questions.map((question) => (
-            <QuestionInput key={question.id} question={question} language={language} />
-          ))}
-        </section>
-      ))}
+      <fieldset disabled={!onChange}>
+        {content.sections.map((section) => (
+          <section key={section.id}>
+            {section.title[language] && <h2>{section.title[language]}</h2>}
+            {section.description[language] && <LinkedText text={section.description[language]} />}
+            {section.questions.map((question) => (
+              <QuestionInput
+                key={question.id}
+                question={question}
+                language={language}
+                answer={answers[question.id]}
+                error={errors[question.id]}
+                onChange={(value) => onChange?.(question.id, value)}
+              />
+            ))}
+          </section>
+        ))}
+      </fieldset>
     </div>
   );
 }
 
-function QuestionInput({ question, language }: { question: Question; language: Language }) {
+type QuestionProps = {
+  question: Question;
+  language: Language;
+  answer: string | string[] | undefined;
+  error: string | undefined;
+  onChange: (value: string | string[]) => void;
+};
+
+function QuestionInput({ question, language, answer = "", error, onChange }: QuestionProps) {
   const t = useTranslations("Editor");
   const id = useId();
   const { type, required, options } = question;
@@ -55,25 +106,37 @@ function QuestionInput({ question, language }: { question: Question; language: L
       )}
     </>
   );
-  const field = {
-    id,
-    name: question.id,
-    required,
-    "aria-describedby": hint ? `${id}-hint` : undefined,
-  };
-  const note = hint && <small id={`${id}-hint`}>{hint}</small>;
+  const described =
+    [hint && `${id}-hint`, error && `${id}-error`].filter(Boolean).join(" ") || undefined;
+  const notes = (
+    <>
+      {hint && <small id={`${id}-hint`}>{hint}</small>}
+      {error && (
+        <small id={`${id}-error`} className="error">
+          {error}
+        </small>
+      )}
+    </>
+  );
 
   if (type === "SINGLE_CHOICE" || type === "MULTIPLE_CHOICE") {
+    const single = type === "SINGLE_CHOICE";
+    const chosen = Array.isArray(answer) ? answer : [answer];
+    const toggle = (option: string) =>
+      chosen.includes(option)
+        ? chosen.filter((value) => value !== option)
+        : [...chosen.filter(Boolean), option];
     return (
-      <fieldset aria-describedby={field["aria-describedby"]}>
+      <fieldset aria-describedby={described} data-question={question.id}>
         <legend>{title}</legend>
-        {note}
+        {notes}
         {options.map((option) => (
           <label className="checkbox" key={option.id}>
             <input
-              type={type === "SINGLE_CHOICE" ? "radio" : "checkbox"}
+              type={single ? "radio" : "checkbox"}
               name={question.id}
-              value={option.id}
+              checked={chosen.includes(option.id)}
+              onChange={() => onChange(single ? option.id : toggle(option.id))}
             />
             {option.text[language]}
           </label>
@@ -81,17 +144,23 @@ function QuestionInput({ question, language }: { question: Question; language: L
       </fieldset>
     );
   }
+  const field = {
+    id,
+    value: String(answer),
+    "aria-required": required,
+    "aria-invalid": !!error,
+    "aria-describedby": described,
+    onChange: (event: { currentTarget: { value: string } }) => onChange(event.currentTarget.value),
+  };
   return (
-    <div className="field">
+    <div className="field" data-question={question.id}>
       <label htmlFor={id}>{title}</label>
-      {note}
+      {notes}
       {type === "SHORT_TEXT" && <input {...field} maxLength={1000} />}
       {type === "LONG_TEXT" && <textarea {...field} rows={4} maxLength={5000} />}
       {type === "DROPDOWN" && (
-        <select {...field} defaultValue="">
-          <option value="" disabled>
-            {t("choose")}
-          </option>
+        <select {...field}>
+          <option value="">{t("choose")}</option>
           {options.map((option) => (
             <option key={option.id} value={option.id}>
               {option.text[language]}

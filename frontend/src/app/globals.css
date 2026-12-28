@@ -349,6 +349,30 @@ fieldset .checkbox {
   max-width: 44rem;
 }
 
+.survey fieldset fieldset {
+  margin-bottom: 1.5rem;
+}
+
+.choices {
+  max-height: 16rem;
+  overflow-y: auto;
+}
+
+.cards {
+  padding: 0;
+  list-style: none;
+}
+
+.cards li {
+  padding: 1rem 0;
+  border-top: 1px solid var(--line);
+}
+
+.note {
+  padding: 0.75rem 1rem;
+  border-left: 3px solid var(--line);
+}
+
 .survey section {
   margin-top: 2.5rem;
 }
