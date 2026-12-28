@@ -8,7 +8,6 @@ import { LoadState } from "@/components/load-state";
 import { LANGUAGE_NAMES, routing } from "@/i18n/routing";
 import { apiFetch } from "@/lib/api";
 import {
-  fullName,
   hasSchool,
   RESPONDENT_ROLES,
   ROLES,
@@ -46,28 +45,31 @@ export function ConfirmDialog({ title, text, confirm, onClose, onConfirm }: Conf
   );
 }
 
-type MembershipProps = { user: User; onClose: () => void; onSaved: () => void };
+type EditProps = { user: User; onClose: () => void; onSaved: (user: User) => void };
 
-export function MembershipDialog({ user, onClose, onSaved }: MembershipProps) {
+/** Name, email, role and school. The API audits them apart; saving twice changes nothing. */
+export function EditDialog({ user, onClose, onSaved }: EditProps) {
   const t = useTranslations();
   const schools = useApi<School[]>("/admin/schools");
   const [role, setRole] = useState<Role>(user.membership?.role ?? "TEACHER");
+  const isAdmin = user.membership?.role === "GORONO_ADMIN";
   const currentId = user.membership?.school?.id;
 
   return (
-    <Dialog title={t("Users.changeTitle")} onClose={onClose}>
-      <p>{fullName(user)}</p>
+    <Dialog title={t("Users.change")} onClose={onClose}>
       {!schools.data ? (
         <LoadState error={schools.error} reload={schools.reload} />
       ) : (
         <Form
           submit={t("Common.save")}
-          onSubmit={async (values) => {
-            await apiFetch(`/admin/users/${user.id}/membership`, {
+          onSubmit={async ({ school_id = null, ...details }: Record<string, string | null>) => {
+            const path = `/admin/users/${user.id}`;
+            const saved = await apiFetch<User>(`${path}/details`, {
               method: "PUT",
-              body: { role, school_id: values.school_id ?? null },
+              body: { email: user.email, ...details },
             });
-            onSaved();
+            await apiFetch(`${path}/membership`, { method: "PUT", body: { role, school_id } });
+            onSaved(saved);
           }}
           actions={
             <button type="button" className="secondary" onClick={onClose}>
@@ -75,7 +77,42 @@ export function MembershipDialog({ user, onClose, onSaved }: MembershipProps) {
             </button>
           }
         >
-          <RoleAndSchool roles={ROLES} schools={schools.data} role={role} setRole={setRole} currentId={currentId} />
+          <Field
+            name="last_name"
+            label={t("Fields.lastName")}
+            defaultValue={user.last_name}
+            maxLength={100}
+            required
+          />
+          <Field
+            name="first_name"
+            label={t("Fields.firstName")}
+            defaultValue={user.first_name}
+            maxLength={100}
+            required
+          />
+          <Field
+            name="middle_name"
+            label={t("Fields.middleName")}
+            defaultValue={user.middle_name}
+            maxLength={100}
+          />
+          <RoleAndSchool
+            roles={ROLES}
+            schools={schools.data}
+            role={role}
+            setRole={setRole}
+            currentId={currentId}
+          />
+          <Field
+            name="email"
+            type="email"
+            label={t("Fields.email")}
+            hint={t(isAdmin ? "Users.adminEmailHint" : "Users.newEmailHint")}
+            defaultValue={user.email}
+            disabled={isAdmin}
+            required
+          />
         </Form>
       )}
     </Dialog>
@@ -126,63 +163,6 @@ function RoleAndSchool({ roles, schools, role, setRole, currentId }: RoleAndScho
         </Select>
       )}
     </>
-  );
-}
-
-type DetailsProps = { user: User; onClose: () => void; onSaved: (user: User) => void };
-
-export function DetailsDialog({ user, onClose, onSaved }: DetailsProps) {
-  const t = useTranslations();
-  const isAdmin = user.membership?.role === "GORONO_ADMIN";
-  return (
-    <Dialog title={t("Users.detailsTitle")} onClose={onClose}>
-      <Form
-        submit={t("Common.save")}
-        onSubmit={async (values) =>
-          onSaved(
-            await apiFetch<User>(`/admin/users/${user.id}/details`, {
-              method: "PUT",
-              body: { email: user.email, ...values },
-            }),
-          )
-        }
-        actions={
-          <button type="button" className="secondary" onClick={onClose}>
-            {t("Common.cancel")}
-          </button>
-        }
-      >
-        <Field
-          name="last_name"
-          label={t("Fields.lastName")}
-          defaultValue={user.last_name}
-          maxLength={100}
-          required
-        />
-        <Field
-          name="first_name"
-          label={t("Fields.firstName")}
-          defaultValue={user.first_name}
-          maxLength={100}
-          required
-        />
-        <Field
-          name="middle_name"
-          label={t("Fields.middleName")}
-          defaultValue={user.middle_name}
-          maxLength={100}
-        />
-        <Field
-          name="email"
-          type="email"
-          label={t("Fields.email")}
-          hint={t(isAdmin ? "Users.adminEmailHint" : "Users.newEmailHint")}
-          defaultValue={user.email}
-          disabled={isAdmin}
-          required
-        />
-      </Form>
-    </Dialog>
   );
 }
 

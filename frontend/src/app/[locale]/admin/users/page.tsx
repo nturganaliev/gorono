@@ -8,9 +8,8 @@ import { LoadState } from "@/components/load-state";
 import { Pager } from "@/components/pager";
 import {
   ConfirmDialog,
-  DetailsDialog,
+  EditDialog,
   InviteDialog,
-  MembershipDialog,
 } from "@/components/users/dialogs";
 import { Link } from "@/i18n/navigation";
 import { apiFetch } from "@/lib/api";
@@ -34,19 +33,18 @@ type Action =
   | "reject"
   | "suspend"
   | "unsuspend"
-  | "change"
-  | "correct";
+  | "change";
 
 const ACTIONS: Record<UserStatus, Action[]> = {
   EMAIL_UNVERIFIED: [],
-  PENDING_APPROVAL: ["approve", "reject", "change", "correct"],
-  ACTIVE: ["change", "correct", "resetPassword", "suspend"],
+  PENDING_APPROVAL: ["approve", "reject", "change"],
+  ACTIVE: ["change", "resetPassword", "suspend"],
   REJECTED: ["approve"],
-  SUSPENDED: ["unsuspend", "change", "correct"],
+  SUSPENDED: ["unsuspend", "change"],
 };
 
 const actionsFor = (user: User): Action[] =>
-  user.is_invited ? ["invite", "change", "correct", "suspend"] : ACTIONS[user.status];
+  user.is_invited ? ["invite", "change", "suspend"] : ACTIONS[user.status];
 
 type Open = {
   user: User;
@@ -74,7 +72,7 @@ export default function UsersPage() {
     setFilter({ ...filter, ...values });
   }
 
-  async function post(user: User, action: Exclude<Action, "change" | "correct">) {
+  async function post(user: User, action: Exclude<Action, "change">) {
     const path = action === "resetPassword" ? "password-reset" : action;
     await apiFetch(`/admin/users/${user.id}/${path}`, { method: "POST" });
     if (action === "invite") setNotice(t("Users.invitationSent", { email: user.email }));
@@ -246,17 +244,7 @@ export default function UsersPage() {
         />
       )}
       {open?.action === "change" && (
-        <MembershipDialog
-          user={open.user}
-          onClose={() => setOpen(null)}
-          onSaved={() => {
-            setOpen(null);
-            users.reload();
-          }}
-        />
-      )}
-      {open?.action === "correct" && (
-        <DetailsDialog
+        <EditDialog
           user={open.user}
           onClose={() => setOpen(null)}
           onSaved={(saved) => {
