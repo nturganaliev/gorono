@@ -27,6 +27,7 @@ function person(id: string, status: UserStatus): User {
     middle_name: "",
     status,
     mfa_enabled: false,
+    is_invited: false,
     membership: { role: "TEACHER", school: SCHOOL, can_view_answers: false },
   };
 }
@@ -141,5 +142,41 @@ test("each account offers only the actions its status allows", async () => {
   fireEvent.click(approve);
   await vi.waitFor(() =>
     expect(requests.some((r) => r.path === "/admin/users/pending/approve")).toBe(true),
+  );
+});
+
+test("an administrator adds a person, who gets an invitation", async () => {
+  const added = { ...person("new", "ACTIVE"), is_invited: true };
+  backend({
+    "GET /admin/users": [200, { items: [added], next_cursor: null }],
+    "GET /admin/schools": [200, [{ ...SCHOOL, code: "1", address: "", is_active: true }]],
+    "POST /admin/users": [201, added],
+    "POST /admin/users/new/invite": [200, added],
+  });
+  HTMLDialogElement.prototype.showModal ??= () => {};
+  HTMLDialogElement.prototype.close ??= () => {};
+  show(<UsersPage />);
+  fireEvent.click(screen.getByRole("button", { name: ru.Users.add }));
+  const role = await screen.findByLabelText(ru.Fields.role);
+  expect(within(role).queryByText(ru.Roles.GORONO_ADMIN)).toBeNull();
+  type(ru.Fields.lastName, "Асанов");
+  type(ru.Fields.firstName, "Бакыт");
+  type(ru.Fields.email, "new@example.org");
+  type(ru.Fields.school, "s1");
+  fireEvent.click(screen.getByText(ru.Users.sendInvitation));
+  await screen.findByText(/new@example.org.*отправлено|отправлено.*new@example.org/);
+  expect(requests.find((r) => r.method === "POST" && r.path === "/admin/users")?.body).toEqual({
+    last_name: "Асанов",
+    first_name: "Бакыт",
+    middle_name: "",
+    email: "new@example.org",
+    role: "TEACHER",
+    school_id: "s1",
+    locale: "ru",
+  });
+  await screen.findByText(ru.Users.invited);
+  fireEvent.click(screen.getByRole("button", { name: /^Отправить приглашение ещё раз: new/ }));
+  await vi.waitFor(() =>
+    expect(requests.some((r) => r.path === "/admin/users/new/invite")).toBe(true),
   );
 });

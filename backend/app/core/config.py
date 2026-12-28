@@ -25,6 +25,7 @@ class Settings(BaseSettings):
     refresh_token_days: int = 14
     email_verification_ttl_hours: int = 24
     password_reset_ttl_minutes: int = 30
+    invitation_ttl_days: int = 7
 
     smtp_host: str = "localhost"
     smtp_port: int = 587

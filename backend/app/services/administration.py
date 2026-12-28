@@ -1,5 +1,6 @@
 """What only Gorono may do. Routers admit active Gorono admins; every change is audited."""
 
+import secrets
 from uuid import UUID
 
 from sqlalchemy.exc import IntegrityError
@@ -8,10 +9,11 @@ from sqlalchemy.orm import Session
 from app.core.errors import AppError
 from app.core.security import hash_password, now
 from app.models import School, SchoolMembership, User
-from app.models.enums import Locale, MembershipStatus, Role, UserStatus
+from app.models.enums import EmailTemplate, Locale, MembershipStatus, Role, UserStatus
 from app.repositories import users
-from app.schemas.organization import MembershipInput, SchoolInput
-from app.services import assignments, audit, sessions
+from app.schemas.organization import InvitationInput, MembershipInput, SchoolInput
+from app.services import assignments, audit, mail, sessions
+from app.workers.queue import enqueue_email
 
 
 def _save_school(session: Session) -> None:
@@ -92,6 +94,59 @@ def approve(session: Session, actor: User, user_id: UUID) -> User:
     return _finish(session, actor, user, membership, "user.approved", role=membership.role)
 
 
+def invite(session: Session, actor: User, data: InvitationInput) -> User:
+    """Approved from the start; the person chooses the password through the emailed link."""
+    assignments.lock_audience(session)
+    _require_active_school(session, data.school_id)
+    taken = AppError(409, "email_taken", "This email is already registered")
+    user = users.by_email(session, data.email, lock=True)
+    if user is None:
+        user = User(email=data.email)
+        session.add(user)
+    elif user.status != UserStatus.EMAIL_UNVERIFIED:
+        raise taken
+    elif user.membership:
+        # A registration nobody confirmed: replaced, with whatever password it had.
+        user.membership.status = MembershipStatus.ENDED
+        user.membership.ended_at = now()
+    user.status = UserStatus.ACTIVE
+    user.password_hash = hash_password(secrets.token_urlsafe())  # known to nobody
+    user.last_name = data.last_name
+    user.first_name = data.first_name
+    user.middle_name = data.middle_name
+    user.preferred_locale = data.locale
+    try:
+        session.flush()
+    except IntegrityError as exc:  # registered at the same moment
+        raise taken from exc
+    membership = SchoolMembership(
+        user_id=user.id,
+        school_id=data.school_id,
+        role=data.role,
+        status=MembershipStatus.ACTIVE,
+        approved_by=actor.id,
+        approved_at=now(),
+    )
+    session.add(membership)
+    return _send_invitation(session, actor, user, membership)
+
+
+def resend_invitation(session: Session, actor: User, user_id: UUID) -> User:
+    user, membership = _target(session, actor, user_id)
+    if not user.is_invited:
+        raise AppError(409, "wrong_status", "The account status has changed")
+    return _send_invitation(session, actor, user, membership)
+
+
+def _send_invitation(
+    session: Session, actor: User, user: User, membership: SchoolMembership
+) -> User:
+    delivery = mail.queue(session, user.id, EmailTemplate.INVITATION)
+    _finish(session, actor, user, membership, "user.invited", role=membership.role)
+    enqueue_email(delivery)
+    return user
+
+
 def reject(session: Session, actor: User, user_id: UUID) -> User:
     user, membership = _target(session, actor, user_id)
     _require(user, UserStatus.PENDING_APPROVAL)
@@ -121,6 +176,8 @@ def change_membership(session: Session, actor: User, user_id: UUID, data: Member
     _require(user, UserStatus.PENDING_APPROVAL, UserStatus.ACTIVE, UserStatus.SUSPENDED)
     if (old.role, old.school_id) == (data.role, data.school_id):
         return user
+    if data.role == Role.GORONO_ADMIN and user.is_invited:
+        raise AppError(409, "invitation_pending", "They must accept the invitation first")
     _require_active_school(session, data.school_id)
     status = old.status
     old.status = MembershipStatus.ENDED

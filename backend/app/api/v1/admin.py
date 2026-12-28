@@ -14,6 +14,7 @@ from app.repositories import users
 from app.schemas.common import Page
 from app.schemas.organization import (
     AuditEventOut,
+    InvitationInput,
     MembershipInput,
     SchoolInput,
     SchoolOut,
@@ -62,6 +63,16 @@ def list_users(
     query = users.search(status=status, role=role, school_id=school_id, text=q)
     rows, next_cursor = paginate(session, query, User, cursor, limit)
     return Page(items=[UserOut.model_validate(row) for row in rows], next_cursor=next_cursor)
+
+
+@router.post("/users", status_code=201)
+def invite(data: InvitationInput, session: DbSession, admin: Admin) -> UserOut:
+    return UserOut.model_validate(administration.invite(session, admin, data))
+
+
+@router.post("/users/{user_id}/invite")
+def resend_invitation(user_id: UUID, session: DbSession, admin: Admin) -> UserOut:
+    return UserOut.model_validate(administration.resend_invitation(session, admin, user_id))
 
 
 @router.get("/users/{user_id}")

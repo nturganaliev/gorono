@@ -36,7 +36,7 @@ def test_every_admin_endpoint_is_closed_to_everyone_else(world: World) -> None:
         if path.startswith(f"{API}/admin/")
         for method in methods
     ]
-    assert len(endpoints) == 32
+    assert len(endpoints) == 34
     for template, method in endpoints:
         path = template.format(
             user_id=victim.id,

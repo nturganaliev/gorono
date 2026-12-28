@@ -11,6 +11,7 @@ import { apiFetch } from "@/lib/api";
 import {
   fullName,
   hasSchool,
+  RESPONDENT_ROLES,
   ROLES,
   schoolName,
   USER_STATUSES,
@@ -22,7 +23,7 @@ import {
 } from "@/lib/types";
 import { useApi } from "@/lib/use-api";
 
-type Action = "approve" | "reject" | "suspend" | "unsuspend" | "change";
+type Action = "invite" | "approve" | "reject" | "suspend" | "unsuspend" | "change";
 
 const ACTIONS: Record<UserStatus, Action[]> = {
   EMAIL_UNVERIFIED: [],
@@ -31,6 +32,9 @@ const ACTIONS: Record<UserStatus, Action[]> = {
   REJECTED: ["approve"],
   SUSPENDED: ["unsuspend", "change"],
 };
+
+const actionsFor = (user: User): Action[] =>
+  user.is_invited ? ["invite", ...ACTIONS.ACTIVE] : ACTIONS[user.status];
 
 type Open = { user: User; action: "reject" | "suspend" | "change" | "grant" | "revoke" };
 
@@ -41,6 +45,8 @@ export default function UsersPage() {
   const [filter, setFilter] = useState({ status: "PENDING_APPROVAL", q: "" });
   const [cursor, setCursor] = useState<string | null>(null);
   const [open, setOpen] = useState<Open | null>(null);
+  const [adding, setAdding] = useState(false);
+  const [invited, setInvited] = useState<string | null>(null);
   const { busy, error, run } = useAction();
 
   const params = new URLSearchParams();
@@ -51,6 +57,7 @@ export default function UsersPage() {
 
   async function post(user: User, action: Exclude<Action, "change">) {
     await apiFetch(`/admin/users/${user.id}/${action}`, { method: "POST" });
+    setInvited(action === "invite" ? user.email : null);
     setOpen(null);
     users.reload();
   }
@@ -70,13 +77,19 @@ export default function UsersPage() {
   }
 
   function start(user: User, action: Action) {
-    if (action === "approve" || action === "unsuspend") void run(() => post(user, action));
+    if (action === "approve" || action === "unsuspend" || action === "invite") void run(() => post(user, action));
     else setOpen({ user, action });
   }
 
   return (
     <>
       <h1>{t("Users.title")}</h1>
+      <div className="actions">
+        <button type="button" onClick={() => setAdding(true)}>
+          {t("Users.add")}
+        </button>
+      </div>
+      {invited && <p role="status">{t("Users.invitationSent", { email: invited })}</p>}
       <form
         className="filters"
         role="search"
@@ -91,8 +104,11 @@ export default function UsersPage() {
         <Select
           name="status"
           label={t("Users.status")}
-          defaultValue={filter.status}
-          onChange={(event) => event.currentTarget.form?.requestSubmit()}
+          value={filter.status}
+          onChange={(event) => {
+            setCursor(null);
+            setFilter({ ...filter, status: event.currentTarget.value });
+          }}
         >
           <option value="">{t("Users.all")}</option>
           {USER_STATUSES.map((status) => (
@@ -140,17 +156,17 @@ export default function UsersPage() {
                     </>
                   )}
                 </td>
-                <td>{t(`UserStatus.${user.status}`)}</td>
+                <td>{t(user.is_invited ? "Users.invited" : `UserStatus.${user.status}`)}</td>
                 <td>
                   {user.id === me?.id ? (
                     t("Users.you")
                   ) : (
                     <div className="actions">
-                      {ACTIONS[user.status].map((action, index) => (
+                      {actionsFor(user).map((action, index) => (
                         <button
                           key={action}
                           type="button"
-                          className={index || action === "change" ? "secondary" : undefined}
+                          className={index || user.status === "ACTIVE" ? "secondary" : undefined}
                           disabled={busy}
                           aria-label={`${t(`Users.${action}`)}: ${fullName(user)}`}
                           onClick={() => start(user, action)}
@@ -173,6 +189,18 @@ export default function UsersPage() {
       )}
       <Pager cursor={cursor} next={users.data?.next_cursor ?? null} go={setCursor} />
 
+      {adding && (
+        <InviteDialog
+          onClose={() => setAdding(false)}
+          onSaved={(email) => {
+            setAdding(false);
+            setInvited(email);
+            setCursor(null);
+            setFilter({ status: "ACTIVE", q: "" });
+            users.reload();
+          }}
+        />
+      )}
       {open?.action === "change" && (
         <MembershipDialog
           user={open.user}
@@ -257,7 +285,6 @@ type MembershipProps = { user: User; onClose: () => void; onSaved: () => void };
 
 function MembershipDialog({ user, onClose, onSaved }: MembershipProps) {
   const t = useTranslations();
-  const locale = useLocale();
   const schools = useApi<School[]>("/admin/schools");
   const [role, setRole] = useState<Role>(user.membership?.role ?? "TEACHER");
   const currentId = user.membership?.school?.id;
@@ -283,36 +310,108 @@ function MembershipDialog({ user, onClose, onSaved }: MembershipProps) {
             </button>
           }
         >
-          <Select
-            label={t("Fields.role")}
-            value={role}
-            onChange={(event) => setRole(event.currentTarget.value as Role)}
-          >
-            {ROLES.map((value) => (
-              <option key={value} value={value}>
-                {t(`Roles.${value}`)}
+          <RoleAndSchool roles={ROLES} schools={schools.data} role={role} setRole={setRole} currentId={currentId} />
+        </Form>
+      )}
+    </Dialog>
+  );
+}
+
+type RoleAndSchoolProps = {
+  roles: Role[];
+  schools: School[];
+  role: Role;
+  setRole: (role: Role) => void;
+  currentId?: string;
+};
+
+function RoleAndSchool({ roles, schools, role, setRole, currentId }: RoleAndSchoolProps) {
+  const t = useTranslations();
+  const locale = useLocale();
+  return (
+    <>
+      <Select
+        label={t("Fields.role")}
+        value={role}
+        onChange={(event) => setRole(event.currentTarget.value as Role)}
+      >
+        {roles.map((value) => (
+          <option key={value} value={value}>
+            {t(`Roles.${value}`)}
+          </option>
+        ))}
+      </Select>
+      {hasSchool(role) && (
+        <Select
+          name="school_id"
+          label={t("Fields.school")}
+          defaultValue={currentId ?? ""}
+          required
+        >
+          <option value="" disabled>
+            {t("Fields.choose")}
+          </option>
+          {schools
+            .filter((school) => school.is_active || school.id === currentId)
+            .map((school) => (
+              <option key={school.id} value={school.id}>
+                {schoolName(school, locale)}
               </option>
             ))}
+        </Select>
+      )}
+    </>
+  );
+}
+
+type InviteProps = { onClose: () => void; onSaved: (email: string) => void };
+
+function InviteDialog({ onClose, onSaved }: InviteProps) {
+  const t = useTranslations();
+  const locale = useLocale();
+  const schools = useApi<School[]>("/admin/schools");
+  const [role, setRole] = useState<Role>("TEACHER");
+
+  return (
+    <Dialog title={t("Users.add")} onClose={onClose}>
+      {!schools.data ? (
+        <LoadState error={schools.error} reload={schools.reload} />
+      ) : (
+        <Form
+          submit={t("Users.sendInvitation")}
+          onSubmit={async (values) => {
+            const user = await apiFetch<User>("/admin/users", {
+              method: "POST",
+              body: { ...values, role, school_id: values.school_id ?? null },
+            });
+            onSaved(user.email);
+          }}
+          actions={
+            <button type="button" className="secondary" onClick={onClose}>
+              {t("Common.cancel")}
+            </button>
+          }
+        >
+          <Field name="last_name" label={t("Fields.lastName")} maxLength={100} required />
+          <Field name="first_name" label={t("Fields.firstName")} maxLength={100} required />
+          <Field name="middle_name" label={t("Fields.middleName")} maxLength={100} />
+          <RoleAndSchool
+            roles={RESPONDENT_ROLES}
+            schools={schools.data}
+            role={role}
+            setRole={setRole}
+          />
+          <Field
+            name="email"
+            type="email"
+            label={t("Fields.email")}
+            hint={t("Users.emailHint")}
+            required
+          />
+          <Select name="locale" label={t("Users.emailLanguage")} defaultValue={locale}>
+            <option value="ky">Кыргызча</option>
+            <option value="ru">Русский</option>
           </Select>
-          {hasSchool(role) && (
-            <Select
-              name="school_id"
-              label={t("Fields.school")}
-              defaultValue={currentId ?? ""}
-              required
-            >
-              <option value="" disabled>
-                {t("Fields.choose")}
-              </option>
-              {schools.data
-                .filter((school) => school.is_active || school.id === currentId)
-                .map((school) => (
-                  <option key={school.id} value={school.id}>
-                    {schoolName(school, locale)}
-                  </option>
-                ))}
-            </Select>
-          )}
         </Form>
       )}
     </Dialog>
