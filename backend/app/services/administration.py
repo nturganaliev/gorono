@@ -11,7 +11,7 @@ from app.models import School, SchoolMembership, User
 from app.models.enums import Locale, MembershipStatus, Role, UserStatus
 from app.repositories import users
 from app.schemas.organization import MembershipInput, SchoolInput
-from app.services import audit, sessions
+from app.services import assignments, audit, sessions
 
 
 def _save_school(session: Session) -> None:
@@ -61,6 +61,7 @@ def _target(session: Session, actor: User, user_id: UUID) -> tuple[User, SchoolM
     if user_id == actor.id:
         # Also means the last admin cannot lock everyone out.
         raise AppError(409, "own_account", "Another administrator must change your account")
+    assignments.lock_audience(session)
     user = users.by_id_locked(session, user_id)
     if not user or not user.membership:
         raise AppError(404, "not_found", "User not found")
@@ -155,6 +156,8 @@ def _finish(
     action: str,
     **details: str | None,
 ) -> User:
+    if user.status == UserStatus.ACTIVE:
+        assignments.enrol_user(session, user.id)
     audit.record(
         session, action, "user", user.id, actor=actor.id, school_id=membership.school_id, **details
     )

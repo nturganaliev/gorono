@@ -25,13 +25,19 @@ class AppError(Exception):
     """A failure the client may see. `code` is a stable key the UI translates."""
 
     def __init__(
-        self, status: int, code: str, message: str, headers: dict[str, str] | None = None
+        self,
+        status: int,
+        code: str,
+        message: str,
+        headers: dict[str, str] | None = None,
+        details: Any = None,
     ) -> None:
         super().__init__(message)
         self.status = status
         self.code = code
         self.message = message
         self.headers = headers
+        self.details = details
 
 
 def error_response(
@@ -56,7 +62,7 @@ def error_response(
 
 async def handle_app_error(request: Request, exc: Exception) -> JSONResponse:
     assert isinstance(exc, AppError)  # noqa: S101
-    return error_response(request, exc.status, exc.code, exc.message, headers=exc.headers)
+    return error_response(request, exc.status, exc.code, exc.message, exc.details, exc.headers)
 
 
 async def handle_http(request: Request, exc: Exception) -> JSONResponse:

@@ -1,0 +1,111 @@
+"use client";
+
+import { useLocale, useTranslations } from "next-intl";
+import { useParams } from "next/navigation";
+import { useState } from "react";
+import { AnswerForm } from "@/components/assignment/answer-form";
+import { useSignedInUser } from "@/components/auth-provider";
+import { ErrorMessage, useAction } from "@/components/form";
+import { LoadState } from "@/components/load-state";
+import { SurveyForm } from "@/components/survey/survey-form";
+import { Link } from "@/i18n/navigation";
+import { apiFetch } from "@/lib/api";
+import { stateOf, type MyAssignmentDetail } from "@/lib/assignment";
+import { formatDateTime } from "@/lib/format";
+import { anyText, languageFor, type Answers } from "@/lib/survey";
+import { useApi } from "@/lib/use-api";
+
+export default function AssignmentPage() {
+  const t = useTranslations();
+  const user = useSignedInUser();
+  const { id } = useParams<{ id: string }>();
+  if (!user) return <p role="status">{t("App.loading")}</p>;
+  return (
+    <>
+      <p>
+        <Link href="/">{t("My.home")}</Link>
+      </p>
+      <MyAssignment id={id} />
+    </>
+  );
+}
+
+function MyAssignment({ id }: { id: string }) {
+  const t = useTranslations();
+  const locale = useLocale();
+  const { data, error, reload } = useApi<MyAssignmentDetail>(`/assignments/${id}`);
+  // The attempt the person chose to start after an earlier one.
+  const [again, setAgain] = useState(0);
+  const [shown, setShown] = useState<Answers | null>(null);
+  const { busy, error: showError, run } = useAction();
+  if (!data) return <LoadState error={error} reload={reload} />;
+
+  if (shown) {
+    return (
+      <>
+        <button type="button" className="secondary" onClick={() => setShown(null)}>
+          {t("My.backToList")}
+        </button>
+        <SurveyForm
+          content={data.content}
+          language={languageFor(data.content, locale)}
+          answers={shown}
+        />
+      </>
+    );
+  }
+
+  const attempt = data.attempts_used + 1;
+  if (data.can_answer && (data.progress !== "SUBMITTED" || again === attempt)) {
+    return (
+      <AnswerForm
+        key={attempt}
+        assignment={data}
+        onSubmitted={() => {
+          reload();
+          window.scrollTo(0, 0);
+        }}
+      />
+    );
+  }
+
+  return (
+    <>
+      <h1>{anyText(data.title, locale)}</h1>
+      <p role="status" className="lead">
+        {data.attempts_used ? t("My.thanks") : t(`My.${stateOf(data)}`)}
+      </p>
+      {data.can_answer && (
+        <button type="button" onClick={() => setAgain(attempt)}>
+          {t("My.answerAgain")}
+        </button>
+      )}
+      {data.responses.length > 0 && (
+        <section className="status">
+          <h2>{t("My.sent")}</h2>
+          <ul>
+            {data.responses.map(({ attempt_number: number, submitted_at }) => (
+              <li key={number}>
+                <button
+                  type="button"
+                  className="secondary small"
+                  disabled={busy}
+                  onClick={() =>
+                    run(async () => {
+                      const path = `/assignments/${id}/responses/${number}`;
+                      setShown((await apiFetch<{ answers: Answers }>(path)).answers);
+                    })
+                  }
+                >
+                  {t("My.attempt", { number })}
+                </button>{" "}
+                {formatDateTime(submitted_at)}
+              </li>
+            ))}
+          </ul>
+          <ErrorMessage error={showError} />
+        </section>
+      )}
+    </>
+  );
+}

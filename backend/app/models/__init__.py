@@ -1,18 +1,35 @@
 """Import every model here so Alembic sees it in Base.metadata."""
 
+from app.models.assignment import (
+    AnonymousResponse,
+    AssignmentRecipient,
+    AssignmentTarget,
+    SurveyAssignment,
+    SurveyResponse,
+)
 from app.models.auth import AuthSession, RefreshToken, UserToken
 from app.models.base import Base
 from app.models.governance import AuditEvent, EmailDelivery
+from app.models.notification import Notification
 from app.models.organization import School, SchoolMembership, User
+from app.models.survey import Survey, SurveyVersion
 
 __all__ = [
+    "AnonymousResponse",
+    "AssignmentRecipient",
+    "AssignmentTarget",
     "AuditEvent",
     "AuthSession",
     "Base",
     "EmailDelivery",
+    "Notification",
     "RefreshToken",
     "School",
     "SchoolMembership",
+    "Survey",
+    "SurveyAssignment",
+    "SurveyResponse",
+    "SurveyVersion",
     "User",
     "UserToken",
 ]

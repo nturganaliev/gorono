@@ -3,7 +3,7 @@
 Статусы: CONFIRMED — подтверждено; PROPOSED — предложение; OPEN — уточнить.
 
 ## Пользователи и регистрация
-- Роли: `GORONO_ADMIN`, `SCHOOL_DIRECTOR`, `SCHOOL_DEPUTY`, `TEACHER`.
+- Роли: `GORONO_ADMIN`, `SCHOOL_DIRECTOR`, `SCHOOL_DEPUTY`, `TEACHER`, `SCHOOL_ORGANIZER`, `DEVELOPMENT_SPECIALIST`.
 - Самостоятельная регистрация: email, пароль, ФИО, школа, должность.
 - Email verification; затем `PENDING_APPROVAL`.
 - Только Гороно может одобрить/отклонить, блокировать/разблокировать и менять утверждённую школу/роль.

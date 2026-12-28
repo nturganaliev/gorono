@@ -7,7 +7,7 @@
 - ADR по стеку, auth, модели ответов.
 
 ## Phase 1 — Foundation
-Статус: реализовано и проверено локально 2026-12-23. CI ещё не запускался: нет удалённого репозитория.
+Статус: реализовано и проверено локально 2026-12-23. CI проходит на GitHub.
 
 - Monorepo, frontend/backend skeleton.
 - Dockerfiles, Compose dev, healthchecks.
@@ -23,14 +23,20 @@
 - Audit log.
 
 ## Phase 3 — Survey builder
+Статус: реализовано и проверено локально 2026-12-23, в том числе на четырёх действующих формах.
+
 - Drafts, versions, ru/ky, question validation.
 - Immutable publish.
 
 ## Phase 4 — Assignment and response
+Статус: реализовано и проверено локально 2026-12-24.
+
 - Target rules and recipient deduplication.
 - User assignment list, draft, submit, attempts.
 
 ## Phase 5 — Dashboards and notifications
+Статус: реализовано и проверено локально 2026-12-28. Письма проверены в Mailpit; настоящий SMTP не выбран (D-08).
+
 - Director/deputy status dashboards.
 - In-app notifications and email reminders.
 - Tests proving no answer access.

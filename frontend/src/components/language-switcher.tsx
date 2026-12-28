@@ -2,10 +2,7 @@
 
 import { useLocale, useTranslations } from "next-intl";
 import { Link, usePathname } from "@/i18n/navigation";
-import { routing } from "@/i18n/routing";
-
-// Each language is named in itself, so these are not translated.
-const NAMES = { ru: "Русский", ky: "Кыргызча" };
+import { LANGUAGE_NAMES, routing } from "@/i18n/routing";
 
 export function LanguageSwitcher() {
   const t = useTranslations("Language");
@@ -28,7 +25,7 @@ export function LanguageSwitcher() {
             window.location.assign(event.currentTarget.href + window.location.hash);
           }}
         >
-          {NAMES[locale]}
+          {LANGUAGE_NAMES[locale]}
         </Link>
       ))}
     </nav>

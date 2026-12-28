@@ -1,10 +1,11 @@
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import Select, select
 from sqlalchemy.orm import Session
 
-from app.models import AuditEvent, School, User
+from app.models import AuditEvent, School, Survey, SurveyAssignment, User
+from app.models.base import Entity
 from app.schemas.organization import AuditEventOut
 
 
@@ -31,6 +32,10 @@ def record(
     )
 
 
+def _with_id[T: Entity](model: type[T], ids: set[UUID | None]) -> Select[T]:
+    return select(model).where(model.id.in_(ids))
+
+
 def describe(session: Session, events: list[AuditEvent]) -> list[AuditEventOut]:
     """Add current names for display. They are looked up, never stored in the log."""
     ids = {event.entity_id for event in events} | {event.actor_user_id for event in events}
@@ -41,6 +46,11 @@ def describe(session: Session, events: list[AuditEvent]) -> list[AuditEventOut]:
     names = {id_: (name, name) for id_, name in people.items()}
     for school in session.scalars(select(School).where(School.id.in_(ids))):
         names[school.id] = (school.name_ru, school.name_ky)
+    titles = {s.id: s.draft["title"] for s in session.scalars(_with_id(Survey, ids))}
+    for assignment in session.scalars(_with_id(SurveyAssignment, ids)):
+        titles[assignment.id] = assignment.version.content["title"]
+    for id_, title in titles.items():
+        names[id_] = (title["ru"] or title["ky"], title["ky"] or title["ru"])
 
     result = []
     for event in events:

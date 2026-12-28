@@ -1,7 +1,7 @@
 # Self-hosted deployment
 
 ## Схема
-Internet/LAN → Firewall → Nginx TLS → Next.js/FastAPI → PostgreSQL/Redis; worker выполняет фоновые задачи.
+Internet/LAN → Firewall → Nginx TLS → Next.js/FastAPI → PostgreSQL/Redis; worker выполняет фоновые задачи и запускает расписание напоминаний.
 
 Текущий `docker-compose.yml` запускает весь стек для разработки (db, redis, migrate, backend, worker, frontend) с портами только на 127.0.0.1. Это не production deployment: нет Nginx/TLS, backup и мониторинга.
 

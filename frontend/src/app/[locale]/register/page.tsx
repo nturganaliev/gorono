@@ -7,7 +7,7 @@ import { Field, Form, NewPasswordField, Select } from "@/components/form";
 import { LoadState } from "@/components/load-state";
 import { Link } from "@/i18n/navigation";
 import { apiFetch } from "@/lib/api";
-import { SCHOOL_ROLES, schoolName, type PublicSchool } from "@/lib/types";
+import { hasSchool, RESPONDENT_ROLES, schoolName, type PublicSchool, type Role } from "@/lib/types";
 import { useApi } from "@/lib/use-api";
 
 export default function RegisterPage() {
@@ -15,6 +15,7 @@ export default function RegisterPage() {
   const locale = useLocale();
   const schools = useApi<PublicSchool[]>("/schools");
   const [email, setEmail] = useState<string | null>(null);
+  const [role, setRole] = useState<Role | null>(null);
   if (email) return <CheckMail email={email} path="/auth/resend-verification" />;
 
   return (
@@ -51,6 +52,23 @@ export default function RegisterPage() {
             label={t("Fields.middleName")}
             maxLength={100}
           />
+          <Select
+            name="role"
+            label={t("Fields.role")}
+            defaultValue=""
+            onChange={(event) => setRole(event.currentTarget.value as Role)}
+            required
+          >
+            <option value="" disabled>
+              {t("Fields.choose")}
+            </option>
+            {RESPONDENT_ROLES.map((role) => (
+              <option key={role} value={role}>
+                {t(`Roles.${role}`)}
+              </option>
+            ))}
+          </Select>
+          {(!role || hasSchool(role)) && (
           <Select name="school_id" label={t("Fields.school")} defaultValue="" required>
             <option value="" disabled>
               {t("Fields.choose")}
@@ -61,16 +79,7 @@ export default function RegisterPage() {
               </option>
             ))}
           </Select>
-          <Select name="role" label={t("Fields.role")} defaultValue="" required>
-            <option value="" disabled>
-              {t("Fields.choose")}
-            </option>
-            {SCHOOL_ROLES.map((role) => (
-              <option key={role} value={role}>
-                {t(`Roles.${role}`)}
-              </option>
-            ))}
-          </Select>
+          )}
           <Field
             name="email"
             type="email"

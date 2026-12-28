@@ -24,6 +24,9 @@ class World:
         self.queued: list[UUID] = []
         self.inbox: list[EmailMessage] = []
         monkeypatch.setattr("app.services.accounts.enqueue_email", self.queued.append)
+        monkeypatch.setattr(
+            "app.services.notifications.enqueue_email", lambda id_, bulk: self.queued.append(id_)
+        )
         self.password_hash = hash_password(PASSWORD)
 
     def client(self) -> TestClient:
@@ -80,13 +83,15 @@ class World:
         self.user("admin@example.org", Role.GORONO_ADMIN)
         return self.login("admin@example.org")
 
-    def register(self, school: School, email: str = "new@example.org", **extra: str) -> Response:
+    def register(
+        self, school: School | None, email: str = "new@example.org", **extra: str
+    ) -> Response:
         data = {
             "email": email,
             "password": PASSWORD,
             "last_name": "Асанов",
             "first_name": "Бакыт",
-            "school_id": str(school.id),
+            "school_id": str(school.id) if school else None,
             "role": "TEACHER",
             "locale": "ru",
         }

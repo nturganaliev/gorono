@@ -44,9 +44,10 @@ type FormProps = {
   onSubmit: (values: Record<string, string>) => Promise<void>;
   children: ReactNode;
   actions?: ReactNode;
+  disabled?: boolean;
 };
 
-export function Form({ submit, onSubmit, children, actions }: FormProps) {
+export function Form({ submit, onSubmit, children, actions, disabled }: FormProps) {
   const { busy, error, run } = useAction();
 
   function handle(event: FormEvent<HTMLFormElement>) {
@@ -63,7 +64,7 @@ export function Form({ submit, onSubmit, children, actions }: FormProps) {
       {children}
       <ErrorMessage error={error} />
       <div className="actions">
-        <button type="submit" disabled={busy}>
+        <button type="submit" disabled={busy || disabled}>
           {submit}
         </button>
         {actions}

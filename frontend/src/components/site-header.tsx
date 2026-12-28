@@ -5,6 +5,7 @@ import { Link, usePathname, useRouter } from "@/i18n/navigation";
 import { useAuth } from "./auth-provider";
 import { useAction } from "./form";
 import { LanguageSwitcher } from "./language-switcher";
+import { NotificationsLink } from "./notifications-link";
 
 export function SiteHeader() {
   const t = useTranslations();
@@ -12,7 +13,8 @@ export function SiteHeader() {
   const { busy, run } = useAction();
   const router = useRouter();
   const pathname = usePathname();
-  const isAdmin = user?.status === "ACTIVE" && user.membership?.role === "GORONO_ADMIN";
+  const role = user?.status === "ACTIVE" ? user.membership?.role : undefined;
+  const isAdmin = role === "GORONO_ADMIN";
 
   return (
     <header>
@@ -21,15 +23,25 @@ export function SiteHeader() {
       </Link>
       {isAdmin && (
         <nav aria-label={t("Nav.label")}>
-          {(["users", "schools", "audit"] as const).map((section) => (
+          {(["surveys", "users", "schools", "audit"] as const).map((section) => (
             <Link
               key={section}
               href={`/admin/${section}`}
-              aria-current={pathname === `/admin/${section}` ? "page" : undefined}
+              aria-current={pathname.startsWith(`/admin/${section}`) ? "page" : undefined}
             >
               {t(`Nav.${section}`)}
             </Link>
           ))}
+        </nav>
+      )}
+      {role && !isAdmin && (
+        <nav aria-label={t("Nav.label")}>
+          {(role === "SCHOOL_DIRECTOR" || role === "SCHOOL_DEPUTY") && (
+            <Link href="/school" aria-current={pathname.startsWith("/school") ? "page" : undefined}>
+              {t("Nav.school")}
+            </Link>
+          )}
+          <NotificationsLink />
         </nav>
       )}
       <LanguageSwitcher />

@@ -25,7 +25,8 @@ class SchoolMembership(Entity):
     __tablename__ = "school_memberships"
     __table_args__ = (
         CheckConstraint(
-            "(role = 'GORONO_ADMIN') = (school_id IS NULL)", name="school_matches_role"
+            "(role IN ('GORONO_ADMIN', 'DEVELOPMENT_SPECIALIST')) = (school_id IS NULL)",
+            name="school_matches_role",
         ),
         Index(
             "uq_school_memberships_current_user",

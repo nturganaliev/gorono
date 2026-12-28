@@ -1,11 +1,19 @@
 import type messages from "../../messages/ru.json";
 
 export type Role = keyof typeof messages.Roles;
-export type SchoolRole = Exclude<Role, "GORONO_ADMIN">;
+export type RespondentRole = Exclude<Role, "GORONO_ADMIN">;
 export type UserStatus = keyof typeof messages.UserStatus;
 
-export const SCHOOL_ROLES: SchoolRole[] = ["TEACHER", "SCHOOL_DEPUTY", "SCHOOL_DIRECTOR"];
-export const ROLES: Role[] = [...SCHOOL_ROLES, "GORONO_ADMIN"];
+export const RESPONDENT_ROLES: RespondentRole[] = [
+  "TEACHER",
+  "SCHOOL_DEPUTY",
+  "SCHOOL_DIRECTOR",
+  "SCHOOL_ORGANIZER",
+  "DEVELOPMENT_SPECIALIST",
+];
+export const ROLES: Role[] = [...RESPONDENT_ROLES, "GORONO_ADMIN"];
+export const hasSchool = (role: Role) =>
+  role !== "GORONO_ADMIN" && role !== "DEVELOPMENT_SPECIALIST";
 export const USER_STATUSES: UserStatus[] = [
   "PENDING_APPROVAL",
   "ACTIVE",
@@ -42,7 +50,7 @@ export type AuditEvent = {
 
 export type Page<T> = { items: T[]; next_cursor: string | null };
 
-export const fullName = (user: User) =>
+export const fullName = (user: Pick<User, "last_name" | "first_name" | "middle_name">) =>
   [user.last_name, user.first_name, user.middle_name].filter(Boolean).join(" ");
 
 export const schoolName = (school: PublicSchool, locale: string) =>

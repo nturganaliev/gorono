@@ -1,0 +1,44 @@
+import type messages from "../../messages/ru.json";
+import type { Answers, Content, SurveySettings, Text } from "./survey";
+import type { Role } from "./types";
+
+export type AssignmentStatus = keyof typeof messages.AssignmentStatus;
+
+export type Assignment = {
+  id: string;
+  version_number: number;
+  status: AssignmentStatus;
+  opens_at: string;
+  due_at: string | null;
+  max_attempts: number | null;
+  targets: { school_id: string | null; role: Role | null; user_id: string | null }[];
+  recipients: number;
+  submitted: number;
+};
+
+export type MyAssignment = {
+  id: string;
+  title: Text;
+  anonymity_mode: SurveySettings["anonymity_mode"];
+  status: AssignmentStatus;
+  due_at: string | null;
+  attempts_used: number;
+  progress: "ASSIGNED" | "STARTED" | "SUBMITTED";
+  can_answer: boolean;
+};
+
+export type MyAssignmentDetail = MyAssignment & {
+  content: Content;
+  draft: Answers;
+  responses: { attempt_number: number; submitted_at: string }[];
+};
+
+export type AnswerProblem = { question_id: string; code: "required" | "invalid" };
+
+export function stateOf(item: MyAssignment): Exclude<keyof typeof messages.My, "title"> {
+  if (item.can_answer) {
+    return ({ ASSIGNED: "new", STARTED: "started", SUBMITTED: "again" } as const)[item.progress];
+  }
+  if (item.attempts_used) return "submitted";
+  return item.status === "PAUSED" ? "paused" : "missed";
+}

@@ -2,6 +2,7 @@
 
 import { useLocale, useTranslations } from "next-intl";
 import { ApiStatus } from "@/components/api-status";
+import { MyAssignments } from "@/components/assignment/my-assignments";
 import { useAuth } from "@/components/auth-provider";
 import { Link } from "@/i18n/navigation";
 import { fullName, schoolName, type User } from "@/lib/types";
@@ -37,7 +38,7 @@ function Profile({ user }: { user: User }) {
     <>
       <h1>{pending ? t("Home.pendingTitle") : t("Home.greeting", { name: user.first_name })}</h1>
       {pending && <p className="lead">{t("Home.pendingText")}</p>}
-      {!pending && !isAdmin && <p className="lead">{t("Home.activeText")}</p>}
+      {user.status === "ACTIVE" && !isAdmin && <MyAssignments />}
       <section className="status">
         <h2>{t("Home.profile")}</h2>
         <dl>

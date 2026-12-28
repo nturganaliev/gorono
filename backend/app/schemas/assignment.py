@@ -1,0 +1,101 @@
+from datetime import datetime
+from typing import Annotated, Literal
+from uuid import UUID
+
+from pydantic import AwareDatetime, BaseModel, Field, model_validator
+
+from app.models.enums import AnonymityMode, AssignmentStatus, Progress, Role
+from app.schemas.common import Input, Output
+from app.schemas.organization import RespondentRole
+from app.schemas.survey import Line, SurveyContent
+
+
+class AudienceInput(Input):
+    """Everyone in the chosen schools who has a chosen role, plus the named people."""
+
+    survey_id: UUID
+    school_ids: set[UUID] = Field(default_factory=set, max_length=1000)
+    roles: set[RespondentRole] = Field(default_factory=set)
+    user_ids: set[UUID] = Field(default_factory=set, max_length=1000)
+
+    @model_validator(mode="after")
+    def not_empty(self) -> "AudienceInput":
+        if not (self.school_ids or self.roles or self.user_ids):
+            raise ValueError("Choose at least one school, role or person")
+        return self
+
+
+class AudienceSize(BaseModel):
+    recipients: int
+
+
+class AssignmentInput(AudienceInput):
+    opens_at: AwareDatetime | None = None
+    due_at: AwareDatetime | None = None
+    max_attempts: Annotated[int, Field(ge=1, le=1000)] | None = 1
+
+
+class AssignmentUpdate(Input):
+    status: AssignmentStatus
+    due_at: AwareDatetime | None
+
+
+class TargetOut(Output):
+    school_id: UUID | None
+    role: Role | None
+    user_id: UUID | None
+
+
+class AssignmentOut(Output):
+    id: UUID
+    created_at: datetime
+    version_number: int
+    anonymity_mode: AnonymityMode
+    status: AssignmentStatus
+    opens_at: datetime
+    due_at: datetime | None
+    max_attempts: int | None
+    targets: list[TargetOut]
+    recipients: int
+    submitted: int
+
+
+class MyAssignment(BaseModel):
+    id: UUID
+    title: Line
+    anonymity_mode: AnonymityMode
+    status: AssignmentStatus
+    due_at: datetime | None
+    max_attempts: int | None
+    attempts_used: int
+    progress: Progress
+    can_answer: bool
+
+
+Answers = dict[UUID, str | list[UUID]]
+
+
+class SubmittedResponse(Output):
+    attempt_number: int
+    submitted_at: datetime
+
+
+class ResponseOut(SubmittedResponse):
+    answers: Answers
+
+
+class MyAssignmentDetail(MyAssignment):
+    content: SurveyContent
+    draft: Answers
+    responses: list[SubmittedResponse]
+
+
+class AnswersInput(Input):
+    # The attempt being answered, so a repeated request cannot use up another one.
+    attempt: int
+    answers: Answers
+
+
+class AnswerProblem(BaseModel):
+    question_id: UUID
+    code: Literal["required", "invalid"]

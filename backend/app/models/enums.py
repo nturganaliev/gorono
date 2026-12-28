@@ -6,6 +6,14 @@ class Role(StrEnum):
     SCHOOL_DIRECTOR = "SCHOOL_DIRECTOR"
     SCHOOL_DEPUTY = "SCHOOL_DEPUTY"
     TEACHER = "TEACHER"
+    SCHOOL_ORGANIZER = "SCHOOL_ORGANIZER"
+    DEVELOPMENT_SPECIALIST = "DEVELOPMENT_SPECIALIST"
+
+
+# Gorono's own staff: they belong to no school.
+SCHOOLLESS_ROLES = {Role.GORONO_ADMIN, Role.DEVELOPMENT_SPECIALIST}
+# Directors see all staff of their school, deputies its teachers.
+SCHOOL_LEADERS = {Role.SCHOOL_DIRECTOR, Role.SCHOOL_DEPUTY}
 
 
 class UserStatus(StrEnum):
@@ -32,12 +40,49 @@ class EmailTemplate(StrEnum):
     VERIFY_EMAIL = "VERIFY_EMAIL"
     ACCOUNT_EXISTS = "ACCOUNT_EXISTS"
     RESET_PASSWORD = "RESET_PASSWORD"  # noqa: S105
+    SURVEY_ASSIGNED = "SURVEY_ASSIGNED"
+    SURVEY_REMINDER = "SURVEY_REMINDER"
+
+
+class NotificationType(StrEnum):
+    SURVEY_ASSIGNED = "SURVEY_ASSIGNED"
+    SURVEY_REMINDER = "SURVEY_REMINDER"
 
 
 class EmailStatus(StrEnum):
     PENDING = "PENDING"
     SENT = "SENT"
     FAILED = "FAILED"
+
+
+class SurveyKind(StrEnum):
+    PERMANENT = "PERMANENT"
+    PERIODIC = "PERIODIC"
+
+
+class AnonymityMode(StrEnum):
+    IDENTIFIED = "IDENTIFIED"
+    ANONYMOUS = "ANONYMOUS"
+
+
+class SurveyStatus(StrEnum):
+    DRAFT = "DRAFT"
+    PUBLISHED = "PUBLISHED"
+    ARCHIVED = "ARCHIVED"
+
+
+class AssignmentStatus(StrEnum):
+    ACTIVE = "ACTIVE"
+    PAUSED = "PAUSED"
+    CLOSED = "CLOSED"
+
+
+class Progress(StrEnum):
+    """Derived from the recipient's attempts and draft; not stored."""
+
+    ASSIGNED = "ASSIGNED"
+    STARTED = "STARTED"
+    SUBMITTED = "SUBMITTED"
 
 
 class Locale(StrEnum):
