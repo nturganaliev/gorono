@@ -53,6 +53,7 @@ class EmailStatus(StrEnum):
     PENDING = "PENDING"
     SENT = "SENT"
     FAILED = "FAILED"
+    REFUSED = "REFUSED"  # no such address: trying again is pointless
 
 
 class SurveyKind(StrEnum):

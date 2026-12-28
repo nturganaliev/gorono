@@ -64,6 +64,8 @@ def test_cors_rejects_other_origins(client: TestClient) -> None:
 
 def test_api_docs_are_off_in_production(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("APP_ENV", "production")
+    monkeypatch.setenv("APP_BASE_URL", "https://gorono.test")
+    monkeypatch.setenv("SMTP_FROM", "noreply@gorono.test")
     client = TestClient(create_app())
     assert client.get("/api/v1/docs").status_code == 404
     assert client.get("/api/v1/openapi.json").status_code == 404

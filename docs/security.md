@@ -30,5 +30,18 @@
 - Backup вне основного сервера и регулярный restore test.
 - DB/Redis не публиковать в интернет.
 
+## Проверка перед production (Phase 7, 2026-12-28)
+| Что нашли | Что сделано |
+|---|---|
+| Не было HTTPS, CSP, HSTS и запрета кэшировать ответы API | Nginx (`deploy/web/`) |
+| Приложение владело таблицами и могло снять защиту | Отдельная роль БД `gorono_app` |
+| Журнал действий можно было изменить в базе | Триггер запрещает |
+| Ошибка настройки выводила в журнал пароли из окружения | Значения скрыты |
+| Отказ почтового сервера выводил в журнал email | Пишется только вид ошибки |
+| Небезопасные настройки не мешали запуску | Production с ними не запускается |
+| Известные уязвимости библиотек | Не найдены; проверка каждую неделю (`audit.yml`) |
+
+Осталось: MFA для администраторов; независимая проверка (pentest) не проводилась.
+
 ## Mandatory security tests
 Pending/suspended access denied; teacher cannot read another's data; director/deputy cannot read staff answers; cross-school isolation; no self-role escalation; anonymous response has no respondent ID; attempt limit cannot be bypassed.
