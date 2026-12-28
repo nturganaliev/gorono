@@ -29,7 +29,7 @@ def register(session: Session, data: RegisterInput) -> None:
 
     user = users.by_email(session, data.email, lock=True)
     if user and user.status != UserStatus.EMAIL_UNVERIFIED:
-        delivery = mail.queue(session, user, EmailTemplate.ACCOUNT_EXISTS)
+        delivery = mail.queue(session, user.id, EmailTemplate.ACCOUNT_EXISTS)
         session.commit()
         enqueue_email(delivery)
         return
@@ -68,7 +68,7 @@ def register(session: Session, data: RegisterInput) -> None:
         school_id=data.school_id,
         role=data.role,
     )
-    delivery = mail.queue(session, user, EmailTemplate.VERIFY_EMAIL)
+    delivery = mail.queue(session, user.id, EmailTemplate.VERIFY_EMAIL)
     session.commit()
     enqueue_email(delivery)
 
@@ -123,7 +123,7 @@ def reset_password(session: Session, raw_token: str, password: str) -> None:
 
 
 def _send(session: Session, user: User, template: EmailTemplate) -> None:
-    delivery = mail.queue(session, user, template)
+    delivery = mail.queue(session, user.id, template)
     session.commit()
     enqueue_email(delivery)
 

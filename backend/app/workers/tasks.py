@@ -4,7 +4,7 @@ from uuid import UUID
 from sqlalchemy.orm import Session
 
 from app.core.database import get_engine
-from app.services import mail
+from app.services import mail, notifications
 from app.workers.celery_app import celery_app
 
 
@@ -17,3 +17,9 @@ from app.workers.celery_app import celery_app
 def send_email(delivery_id: str) -> None:
     with Session(get_engine()) as session:
         mail.deliver(session, UUID(delivery_id))
+
+
+@celery_app.task(name="notify")  # type: ignore[untyped-decorator]
+def notify() -> None:
+    with Session(get_engine()) as session:
+        notifications.run_scheduled(session)

@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 from app.core.database import get_session
 from app.core.errors import AppError
 from app.models import User
-from app.models.enums import MembershipStatus, Role, UserStatus
+from app.models.enums import SCHOOL_LEADERS, MembershipStatus, Role, UserStatus
 from app.services import sessions
 
 DbSession = Annotated[Session, Depends(get_session)]
@@ -49,3 +49,12 @@ def gorono_admin(user: ActiveUser) -> User:
 
 
 Admin = Annotated[User, Depends(gorono_admin)]
+
+
+def school_leader(user: ActiveUser) -> User:
+    if not user.membership or user.membership.role not in SCHOOL_LEADERS:
+        raise AppError(403, "forbidden", "Not allowed")
+    return user
+
+
+SchoolLeader = Annotated[User, Depends(school_leader)]

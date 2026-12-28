@@ -4,14 +4,22 @@ from collections.abc import Callable
 from datetime import timedelta
 from email.message import EmailMessage
 from uuid import UUID
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.core.security import new_token, now
-from app.models import EmailDelivery, User, UserToken
-from app.models.enums import EmailStatus, EmailTemplate, Locale, TokenPurpose, UserStatus
+from app.models import AssignmentRecipient, EmailDelivery, SurveyAssignment, User, UserToken
+from app.models.enums import (
+    AssignmentStatus,
+    EmailStatus,
+    EmailTemplate,
+    Locale,
+    TokenPurpose,
+    UserStatus,
+)
 
 TEXTS: dict[EmailTemplate, dict[Locale, tuple[str, str]]] = {
     EmailTemplate.VERIFY_EMAIL: {
@@ -56,13 +64,40 @@ TEXTS: dict[EmailTemplate, dict[Locale, tuple[str, str]]] = {
             "эч нерсе кылуунун кереги жок.",
         ),
     },
+    EmailTemplate.SURVEY_ASSIGNED: {
+        Locale.ru: (
+            "Новый опрос — Платформа Гороно",
+            "Здравствуйте!\n\nВам назначен опрос «{title}».{due}\n\nОткрыть опрос:\n{link}",
+        ),
+        Locale.ky: (
+            "Жаңы сурамжылоо — Гороно платформасы",
+            "Саламатсызбы!\n\nСизге «{title}» сурамжылоосу дайындалды.{due}\n\n"
+            "Сурамжылоону ачуу:\n{link}",
+        ),
+    },
+    EmailTemplate.SURVEY_REMINDER: {
+        Locale.ru: (
+            "Напоминание об опросе — Платформа Гороно",
+            "Здравствуйте!\n\nВы ещё не ответили на опрос «{title}».{due}\n\n"
+            "Открыть опрос:\n{link}",
+        ),
+        Locale.ky: (
+            "Сурамжылоо жөнүндө эскертүү — Гороно платформасы",
+            "Саламатсызбы!\n\nСиз «{title}» сурамжылоосуна азырынча жооп бере элексиз.{due}\n\n"
+            "Сурамжылоону ачуу:\n{link}",
+        ),
+    },
 }
+
+DUE = {Locale.ru: " Ответить можно до {due}.", Locale.ky: " Жооп берүү мөөнөтү: {due}."}
 
 Sender = Callable[[EmailMessage], None]
 
 
-def queue(session: Session, user: User, template: EmailTemplate) -> UUID:
-    delivery = EmailDelivery(user_id=user.id, template=template)
+def queue(
+    session: Session, user_id: UUID, template: EmailTemplate, assignment_id: UUID | None = None
+) -> UUID:
+    delivery = EmailDelivery(user_id=user_id, template=template, assignment_id=assignment_id)
     session.add(delivery)
     session.flush()
     return delivery.id
@@ -87,7 +122,10 @@ def deliver(session: Session, delivery_id: UUID, send: Sender = send_smtp) -> No
         return
     user = session.get_one(User, delivery.user_id)
     delivery.attempts += 1
-    message = _compose(session, user, delivery.template)
+    if delivery.assignment_id:
+        message = _compose_survey(session, user, delivery.template, delivery.assignment_id)
+    else:
+        message = _compose(session, user, delivery.template)
     if message:
         try:
             send(message)
@@ -117,18 +155,50 @@ def _compose(session: Session, user: User, template: EmailTemplate) -> EmailMess
     else:
         link = f"{base}/login"
 
+    return _message(
+        user,
+        template,
+        link=link,
+        hours=settings.email_verification_ttl_hours,
+        minutes=settings.password_reset_ttl_minutes,
+    )
+
+
+def _compose_survey(
+    session: Session, user: User, template: EmailTemplate, assignment_id: UUID
+) -> EmailMessage | None:
+    assignment = session.get_one(SurveyAssignment, assignment_id)
+    recipient = session.get_one(AssignmentRecipient, (assignment_id, user.id))
+    moment = now()
+    if (
+        recipient.attempts_used
+        or user.status != UserStatus.ACTIVE
+        or assignment.status != AssignmentStatus.ACTIVE
+        or (assignment.due_at and assignment.due_at <= moment)
+    ):
+        return None  # answered or closed while the message was waiting
+    settings, locale = get_settings(), user.preferred_locale
+    title = assignment.version.content["title"]
+    due = ""
+    if assignment.due_at:
+        local = assignment.due_at.astimezone(ZoneInfo(settings.timezone))
+        due = DUE[locale].format(due=f"{local:%d.%m.%Y, %H:%M}")
+    return _message(
+        user,
+        template,
+        link=f"{settings.app_base_url}/{locale.value}/assignments/{assignment_id}",
+        title=title[locale.value] or title["ru"] or title["ky"],
+        due=due,
+    )
+
+
+def _message(user: User, template: EmailTemplate, **values: object) -> EmailMessage:
     subject, body = TEXTS[template][user.preferred_locale]
     message = EmailMessage()
     message["Subject"] = subject
-    message["From"] = settings.smtp_from
+    message["From"] = get_settings().smtp_from
     message["To"] = user.email
-    message.set_content(
-        body.format(
-            link=link,
-            hours=settings.email_verification_ttl_hours,
-            minutes=settings.password_reset_ttl_minutes,
-        )
-    )
+    message.set_content(body.format(**values))
     return message
 
 

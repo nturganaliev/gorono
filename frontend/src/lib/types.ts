@@ -50,7 +50,7 @@ export type AuditEvent = {
 
 export type Page<T> = { items: T[]; next_cursor: string | null };
 
-export const fullName = (user: User) =>
+export const fullName = (user: Pick<User, "last_name" | "first_name" | "middle_name">) =>
   [user.last_name, user.first_name, user.middle_name].filter(Boolean).join(" ");
 
 export const schoolName = (school: PublicSchool, locale: string) =>

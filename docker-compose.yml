@@ -93,7 +93,16 @@ services:
 
   worker:
     <<: *backend
-    command: ["celery", "-A", "app.workers.celery_app", "worker", "--loglevel=INFO", "--concurrency=2"]
+    command:
+      - celery
+      - --app=app.workers.celery_app
+      - worker
+      - --loglevel=INFO
+      - --concurrency=2
+      - --queues=celery,bulk
+      # The scheduler. More than one is harmless: `notify` sends nothing twice.
+      - --beat
+      - --schedule=/tmp/celerybeat-schedule
     depends_on:
       migrate:
         condition: service_completed_successfully

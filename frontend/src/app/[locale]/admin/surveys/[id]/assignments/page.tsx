@@ -11,6 +11,7 @@ import { Link } from "@/i18n/navigation";
 import { apiFetch } from "@/lib/api";
 import type { Assignment, AssignmentStatus } from "@/lib/assignment";
 import { dateValue, endOfDay, formatDateTime } from "@/lib/format";
+import { counts } from "@/lib/progress";
 import { anyText, type Survey } from "@/lib/survey";
 import { schoolName, type School } from "@/lib/types";
 import { useApi } from "@/lib/use-api";
@@ -94,7 +95,13 @@ export default function AssignmentsPage() {
                   {item.due_at ? formatDateTime(item.due_at) : t("Assign.noDue")}
                 </td>
                 <td>
-                  {t("Assign.doneOf", { submitted: item.submitted, recipients: item.recipients })}
+                  {item.recipients > 0 ? (
+                    <Link href={`/admin/surveys/${id}/assignments/${item.id}`}>
+                      {t("Assign.doneOf", counts(item))}
+                    </Link>
+                  ) : (
+                    t("Assign.doneOf", counts(item))
+                  )}
                 </td>
                 <td>
                   {t(`AssignmentStatus.${item.status}`)}

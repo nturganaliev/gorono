@@ -34,6 +34,7 @@ class EmailDelivery(Entity):
 
     user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"), index=True)
     template: Mapped[EmailTemplate] = mapped_column(enum_type(EmailTemplate, "template"))
+    assignment_id: Mapped[UUID | None] = mapped_column(ForeignKey("survey_assignments.id"))
     status: Mapped[EmailStatus] = mapped_column(
         enum_type(EmailStatus, "status"), default=EmailStatus.PENDING
     )

@@ -35,6 +35,8 @@
 - User assignment list, draft, submit, attempts.
 
 ## Phase 5 — Dashboards and notifications
+Статус: реализовано и проверено локально 2026-12-28. Письма проверены в Mailpit; настоящий SMTP не выбран (D-08).
+
 - Director/deputy status dashboards.
 - In-app notifications and email reminders.
 - Tests proving no answer access.

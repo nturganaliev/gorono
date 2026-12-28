@@ -14,8 +14,8 @@
 - `assignment_recipients`: PK(assignment_id, user_id), school_id и role на момент назначения, attempts_used.
 - `responses`: именные ответы. assignment_id + user_id (FK на получателя), attempt_number, answers (JSON), submitted_at (NULL — черновик).
 - `anonymous_responses`: только id, assignment_id, answers (ADR 0005).
-- `notifications`: id, user_id, type, payload, read_at, created_at.
-- `email_deliveries`: user_id, template, status, attempts, sent_at. Адрес и токен не копируются.
+- `notifications`: id, user_id, type, assignment_id, read_at, created_at. Текст строится из опроса (ADR 0006).
+- `email_deliveries`: user_id, template, assignment_id (только для писем об опросах), status, attempts, sent_at. Адрес и токен не копируются.
 - `audit_events`: actor, action, entity, school scope, details (только id, роли и имена полей), timestamp.
 
 ## Ключевые ограничения
@@ -25,4 +25,4 @@
 - Анонимные ответы хранятся в отдельной таблице без user_id и времени; триггер не даёт смешать их с именными.
 - Для анонимных ответов запрещён общий correlation id с recipient ledger.
 - Не использовать cascade delete для исторических данных.
-- Индексы: email unique; memberships(school_id,role,status); assignments(status,due_at); recipients(user_id); responses(assignment_id,user_id,attempt_number); notifications(user_id,read_at).
+- Индексы: email unique; memberships(school_id,role,status); assignments(status,due_at); recipients(user_id); responses(assignment_id,user_id,attempt_number); notifications(user_id,created_at), notifications(assignment_id,user_id).

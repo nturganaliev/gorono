@@ -24,6 +24,9 @@ class World:
         self.queued: list[UUID] = []
         self.inbox: list[EmailMessage] = []
         monkeypatch.setattr("app.services.accounts.enqueue_email", self.queued.append)
+        monkeypatch.setattr(
+            "app.services.notifications.enqueue_email", lambda id_, bulk: self.queued.append(id_)
+        )
         self.password_hash = hash_password(PASSWORD)
 
     def client(self) -> TestClient:

@@ -12,6 +12,8 @@ class Role(StrEnum):
 
 # Gorono's own staff: they belong to no school.
 SCHOOLLESS_ROLES = {Role.GORONO_ADMIN, Role.DEVELOPMENT_SPECIALIST}
+# Directors see all staff of their school, deputies its teachers.
+SCHOOL_LEADERS = {Role.SCHOOL_DIRECTOR, Role.SCHOOL_DEPUTY}
 
 
 class UserStatus(StrEnum):
@@ -38,6 +40,13 @@ class EmailTemplate(StrEnum):
     VERIFY_EMAIL = "VERIFY_EMAIL"
     ACCOUNT_EXISTS = "ACCOUNT_EXISTS"
     RESET_PASSWORD = "RESET_PASSWORD"  # noqa: S105
+    SURVEY_ASSIGNED = "SURVEY_ASSIGNED"
+    SURVEY_REMINDER = "SURVEY_REMINDER"
+
+
+class NotificationType(StrEnum):
+    SURVEY_ASSIGNED = "SURVEY_ASSIGNED"
+    SURVEY_REMINDER = "SURVEY_REMINDER"
 
 
 class EmailStatus(StrEnum):
