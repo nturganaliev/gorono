@@ -208,17 +208,21 @@ test("an administrator sends a link for a new password", async () => {
 const sent = (path: string) => requests.find((r) => r.path === path)?.body;
 const session = (user: User): Answer => [200, { access_token: "t", user }];
 
-test("an administrator corrects an email", async () => {
+test("name, email, role and school are changed in one place", async () => {
   const user = person("active", "ACTIVE");
   backend({
     "GET /admin/users": [200, { items: [user], next_cursor: null }],
-    "GET /admin/schools": [200, []],
+    "GET /admin/schools": [200, [{ ...SCHOOL, code: "1", address: "", is_active: true }]],
+    "PUT /admin/users/active/membership": [200, user],
     "PUT /admin/users/active/details": [200, { ...user, email: "right@example.org" }],
   });
   HTMLDialogElement.prototype.showModal ??= () => {};
   HTMLDialogElement.prototype.close ??= () => {};
   show(<UsersPage />);
-  fireEvent.click(await screen.findByRole("button", { name: /^ФИО и email: active/ }));
+  fireEvent.click(await screen.findByRole("button", { name: /^Изменить: active/ }));
+  const dialog = within(document.querySelector("dialog")!);
+  const role = await dialog.findByLabelText(ru.Fields.role);
+  fireEvent.change(role, { target: { value: "SCHOOL_DEPUTY" } });
   type(ru.Fields.email, "right@example.org");
   fireEvent.click(screen.getByText(ru.Common.save));
   await screen.findByText(/right@example.org/, { selector: "[role=status]" });
@@ -227,6 +231,10 @@ test("an administrator corrects an email", async () => {
     first_name: "Имя",
     middle_name: "",
     email: "right@example.org",
+  });
+  expect(sent("/admin/users/active/membership")).toEqual({
+    role: "SCHOOL_DEPUTY",
+    school_id: "s1",
   });
 });
 
