@@ -5,6 +5,7 @@ x-backend: &backend
   environment: &backend-env
     APP_ENV: ${APP_ENV:-development}
     APP_BASE_URL: ${APP_BASE_URL:-http://localhost:3000}
+    LAN_ORIGIN: ${LAN_ORIGIN:-}
     TIMEZONE: ${TIMEZONE:-Asia/Bishkek}
     DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL in .env}
     REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
@@ -125,10 +126,12 @@ services:
     build:
       context: ./frontend
       args:
-        NEXT_PUBLIC_API_BASE_URL: ${NEXT_PUBLIC_API_BASE_URL:-http://localhost:8000/api/v1}
+        NEXT_PUBLIC_API_BASE_URL: ${NEXT_PUBLIC_API_BASE_URL:-/api/v1}
+        # Lets the pages and the API share one address, as Nginx does in production.
+        API_PROXY: http://backend:8000
     image: gorono-frontend:dev
     ports:
-      - "127.0.0.1:3000:3000"
+      - "${WEB_BIND:-127.0.0.1}:3000:3000"
     depends_on:
       backend:
         condition: service_healthy

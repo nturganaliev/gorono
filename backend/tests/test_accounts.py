@@ -177,6 +177,18 @@ def test_cookie_endpoints_reject_other_origins(world: World) -> None:
     assert client.post(f"{API}/auth/logout", headers=evil).status_code == 403
 
 
+def test_a_second_address_can_be_allowed_in_development(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.core.config import get_settings
+
+    lan = {"Origin": "http://192.168.0.2:3000"}
+    assert world.client().post(f"{API}/auth/refresh", headers=lan).status_code == 403
+    monkeypatch.setenv("LAN_ORIGIN", lan["Origin"])
+    get_settings.cache_clear()
+    assert world.client().post(f"{API}/auth/refresh", headers=lan).status_code == 401
+
+
 def test_refresh_cookie_attributes(world: World, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("APP_BASE_URL", "https://gorono.example")
     from app.core.config import get_settings

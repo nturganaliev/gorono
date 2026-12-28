@@ -2,8 +2,12 @@
 
 import { useLocale, useTranslations } from "next-intl";
 import { LoadState } from "@/components/load-state";
+import { Pager } from "@/components/pager";
+import { Pill } from "@/components/pill";
+import { Shares } from "@/components/progress/shares";
 import { Link } from "@/i18n/navigation";
 import { formatDateTime } from "@/lib/format";
+import { usePaged } from "@/lib/paging";
 import { counts, type AssignmentProgress, type StaffMember } from "@/lib/progress";
 import { anyText } from "@/lib/survey";
 import { fullName } from "@/lib/types";
@@ -32,55 +36,49 @@ function Surveys() {
   if (!data) return <LoadState error={error} reload={reload} />;
   if (data.length === 0) return <p role="status">{t("School.noSurveys")}</p>;
   return (
-    <table>
-      <thead>
-        <tr>
-          <th scope="col">{t("School.survey")}</th>
-          <th scope="col">{t("School.done")}</th>
-          <th scope="col">{t("Users.status")}</th>
-        </tr>
-      </thead>
-      <tbody>
-        {data.map((item) => (
-          <tr key={item.id}>
-            <td>
-              <Link href={`/school/assignments/${item.id}`}>{anyText(item.title, locale)}</Link>
-            </td>
-            <td>{t("Assign.doneOf", counts(item))}</td>
-            <td>
-              {t(`AssignmentStatus.${item.status}`)}
-              {item.due_at && `, ${t("My.due", { date: formatDateTime(item.due_at) })}`}
-            </td>
-          </tr>
-        ))}
-      </tbody>
-    </table>
+    <Shares
+      rows={data.map((item) => ({
+        ...counts(item),
+        id: item.id,
+        label: <Link href={`/school/assignments/${item.id}`}>{anyText(item.title, locale)}</Link>,
+        note: (
+          <>
+            <Pill state={item.status}>{t(`AssignmentStatus.${item.status}`)}</Pill>{" "}
+            {item.due_at && t("My.due", { date: formatDateTime(item.due_at) })}
+          </>
+        ),
+      }))}
+    />
   );
 }
 
 function Staff() {
   const t = useTranslations();
   const { data, error, reload } = useApi<StaffMember[]>("/school/staff");
+  const paged = usePaged(data ?? []);
   if (!data) return <LoadState error={error} reload={reload} />;
   if (data.length === 0) return <p role="status">{t("School.noStaff")}</p>;
   return (
-    <table>
-      <thead>
-        <tr>
-          <th scope="col">{t("Users.name")}</th>
-          <th scope="col">{t("Fields.role")}</th>
-          <th scope="col">{t("School.doneSurveys")}</th>
-        </tr>
-      </thead>
-      <tbody>
-        {data.map((person) => (
-          <tr key={person.user_id}>
-            <td>{fullName(person)}</td>
-            <td>{t(`Roles.${person.role}`)}</td>
-            <td>{t("Assign.doneOf", counts(person))}</td>
+    <>
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">{t("Users.name")}</th>
+            <th scope="col">{t("Fields.role")}</th>
+            <th scope="col">{t("School.doneSurveys")}</th>
           </tr>
-        ))}
-      </tbody>
-    </table>
+        </thead>
+        <tbody>
+          {paged.rows.map((person) => (
+            <tr key={person.user_id}>
+              <td>{fullName(person)}</td>
+              <td>{t(`Roles.${person.role}`)}</td>
+              <td data-label={t("School.doneSurveys")}>{t("Assign.doneOf", counts(person))}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <Pager {...paged.pager} />
+    </>
   );
 }

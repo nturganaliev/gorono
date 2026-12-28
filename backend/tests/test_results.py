@@ -137,7 +137,8 @@ def test_named_answers_need_a_permission_and_are_audited(world: World) -> None:
     assert school["questions"][1]["texts"] == ["пишет t1", "пишет t2", "пишет t3"]
 
     first = admin.get(f"{path}/answers", params={"limit": 3}).json()
-    rest = admin.get(f"{path}/answers", params={"cursor": first["next_cursor"]}).json()
+    rest = admin.get(f"{path}/answers", params={"limit": 3, "page": 2}).json()
+    assert first["total"] == 5
     listed = first["items"] + rest["items"]
     assert len({row["id"] for row in listed}) == 5
     one_answer = admin.get(f"{path}/answers/{listed[-1]['id']}").json()

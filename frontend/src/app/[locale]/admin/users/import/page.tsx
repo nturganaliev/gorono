@@ -3,8 +3,10 @@
 import { useLocale, useTranslations } from "next-intl";
 import { useState } from "react";
 import { ErrorMessage, Field, useAction } from "@/components/form";
+import { Pager } from "@/components/pager";
 import { Link } from "@/i18n/navigation";
 import { apiFetch, download } from "@/lib/api";
+import { usePaged } from "@/lib/paging";
 import type { ImportRow } from "@/lib/types";
 
 export default function ImportPage() {
@@ -16,6 +18,11 @@ export default function ImportPage() {
 
   const people = rows?.flatMap((row) => row.person ?? []) ?? [];
   const skipped = (rows?.length ?? 0) - people.length;
+
+  // Whatever needs correcting comes first.
+  const paged = usePaged(
+    (rows ?? []).toSorted((a, b) => Number(!a.problems.length) - Number(!b.problems.length)),
+  );
 
   const check = (file: File | undefined) =>
     run(async () => {
@@ -99,35 +106,33 @@ export default function ImportPage() {
               </tr>
             </thead>
             <tbody>
-              {/* Whatever needs correcting comes first. */}
-              {rows
-                .toSorted((a, b) => Number(!a.problems.length) - Number(!b.problems.length))
-                .map((row) => (
-                  <tr key={row.number}>
-                    <td>{row.number}</td>
-                    <td>
-                      <strong>{row.name}</strong>
-                      <br />
-                      {row.email}
-                    </td>
-                    <td>
-                      {row.role}
-                      <br />
-                      {row.school}
-                    </td>
-                    <td>
-                      {row.problems.length === 0
-                        ? t("Import.ok")
-                        : row.problems.map((problem) => (
-                            <div key={problem} className="error">
-                              {t(`Import.problem.${problem}`)}
-                            </div>
-                          ))}
-                    </td>
-                  </tr>
-                ))}
+              {paged.rows.map((row) => (
+                <tr key={row.number}>
+                  <td data-label={t("Import.row")}>{row.number}</td>
+                  <td>
+                    <strong>{row.name}</strong>
+                    <br />
+                    {row.email}
+                  </td>
+                  <td>
+                    {row.role}
+                    <br />
+                    {row.school}
+                  </td>
+                  <td>
+                    {row.problems.length === 0
+                      ? t("Import.ok")
+                      : row.problems.map((problem) => (
+                          <div key={problem} className="error">
+                            {t(`Import.problem.${problem}`)}
+                          </div>
+                        ))}
+                  </td>
+                </tr>
+              ))}
             </tbody>
           </table>
+          <Pager {...paged.pager} />
         </section>
       )}
     </>

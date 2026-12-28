@@ -4,6 +4,7 @@ import { useTranslations } from "next-intl";
 import { useEffect, useState } from "react";
 import { Link, usePathname } from "@/i18n/navigation";
 import { apiFetch } from "@/lib/api";
+import { Icon } from "./icon";
 
 const PATH = "/notifications";
 
@@ -33,6 +34,7 @@ export function NotificationsLink() {
       aria-current={isOpen ? "page" : undefined}
       aria-label={shown ? t("unread", { count: shown }) : undefined}
     >
+      <Icon name="notifications" />
       {t("notifications")}
       {shown > 0 && <span className="badge">{shown}</span>}
     </Link>

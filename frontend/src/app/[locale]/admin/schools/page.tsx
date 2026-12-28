@@ -2,10 +2,14 @@
 
 import { useLocale, useTranslations } from "next-intl";
 import { useState } from "react";
+import { ConfirmDialog } from "@/components/confirm-dialog";
 import { Dialog } from "@/components/dialog";
 import { Field, Form } from "@/components/form";
 import { LoadState } from "@/components/load-state";
+import { Pager } from "@/components/pager";
+import { Pill } from "@/components/pill";
 import { apiFetch } from "@/lib/api";
+import { usePaged } from "@/lib/paging";
 import { schoolName, type School } from "@/lib/types";
 import { useApi } from "@/lib/use-api";
 
@@ -13,6 +17,8 @@ export default function SchoolsPage() {
   const t = useTranslations();
   const locale = useLocale();
   const schools = useApi<School[]>("/admin/schools");
+  const paged = usePaged(schools.data ?? []);
+  const [deleting, setDeleting] = useState<School | null>(null);
   const [editing, setEditing] = useState<School | "new" | null>(null);
 
   return (
@@ -36,29 +42,59 @@ export default function SchoolsPage() {
             </tr>
           </thead>
           <tbody>
-            {schools.data.map((school) => (
+            {paged.rows.map((school) => (
               <tr key={school.id}>
-                <td>{school.code}</td>
+                <td data-label={t("Schools.code")}>{school.code}</td>
                 <td>
                   <strong>{schoolName(school, locale)}</strong>
                   <br />
                   {school.address}
                 </td>
-                <td>{school.is_active ? t("Schools.active") : t("Schools.archived")}</td>
                 <td>
-                  <button
-                    type="button"
-                    className="secondary"
-                    aria-label={`${t("Schools.edit")}: ${schoolName(school, locale)}`}
-                    onClick={() => setEditing(school)}
-                  >
-                    {t("Schools.edit")}
-                  </button>
+                  <Pill state={school.is_active ? "ACTIVE" : ""}>
+                    {school.is_active ? t("Schools.active") : t("Schools.archived")}
+                  </Pill>
+                </td>
+                <td>
+                  <div className="actions">
+                    <button
+                      type="button"
+                      className="secondary small"
+                      aria-label={`${t("Schools.edit")}: ${schoolName(school, locale)}`}
+                      onClick={() => setEditing(school)}
+                    >
+                      {t("Schools.edit")}
+                    </button>
+                    {school.can_be_deleted && (
+                      <button
+                        type="button"
+                        className="secondary small"
+                        aria-label={`${t("Schools.delete")}: ${schoolName(school, locale)}`}
+                        onClick={() => setDeleting(school)}
+                      >
+                        {t("Schools.delete")}
+                      </button>
+                    )}
+                  </div>
                 </td>
               </tr>
             ))}
           </tbody>
         </table>
+      )}
+      <Pager {...paged.pager} />
+      {deleting && (
+        <ConfirmDialog
+          title={t("Schools.deleteQuestion")}
+          text={t("Schools.deleteText", { name: schoolName(deleting, locale) })}
+          confirm={t("Schools.delete")}
+          onClose={() => setDeleting(null)}
+          onConfirm={async () => {
+            await apiFetch(`/admin/schools/${deleting.id}`, { method: "DELETE" });
+            setDeleting(null);
+            schools.reload();
+          }}
+        />
       )}
       {editing && (
         <SchoolDialog

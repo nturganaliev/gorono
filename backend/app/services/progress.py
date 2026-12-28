@@ -194,15 +194,22 @@ def overview(session: Session) -> Overview:
     schools = _by_school(
         session, AssignmentRecipient.assignment_id.in_(select(SurveyAssignment.id).where(accepting))
     )
-    behind = [school for school in schools if school.submitted < school.recipients]
+    staff = select(func.count()).where(
+        SchoolMembership.user_id == User.id,
+        SchoolMembership.status == MembershipStatus.ACTIVE,
+        SchoolMembership.role != Role.GORONO_ADMIN,
+        User.status == UserStatus.ACTIVE,
+    )
     return Overview(
+        active_schools=session.scalar(select(func.count()).where(School.is_active)) or 0,
+        staff=session.scalar(staff) or 0,
         waiting=waiting,
         invited=invited,
         surveys=[
             OpenSurvey(**dict(_describe(a, total, done)), survey_id=a.version.survey_id)
             for a, total, done in surveys
         ],
-        schools=sorted(behind, key=lambda school: school.submitted / school.recipients),
+        schools=sorted(schools, key=lambda school: school.submitted / school.recipients),
     )
 
 

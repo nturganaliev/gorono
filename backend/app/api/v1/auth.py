@@ -42,7 +42,8 @@ ClientIp = Annotated[str, Depends(client_ip)]
 def same_origin(request: Request) -> None:
     """CSRF guard for endpoints that act on the cookie, on top of SameSite=Strict."""
     origin = request.headers.get("origin")
-    if origin and origin != get_settings().app_base_url:
+    settings = get_settings()
+    if origin and origin not in (settings.app_base_url, settings.lan_origin):
         raise AppError(403, "forbidden", "Wrong origin")
 
 

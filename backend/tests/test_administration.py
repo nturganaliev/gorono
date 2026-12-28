@@ -36,7 +36,7 @@ def test_every_admin_endpoint_is_closed_to_everyone_else(world: World) -> None:
         if path.startswith(f"{API}/admin/")
         for method in methods
     ]
-    assert len(endpoints) == 41
+    assert len(endpoints) == 44
     for template, method in endpoints:
         path = template.format(
             user_id=victim.id,
@@ -162,7 +162,6 @@ def test_school_lifecycle(world: World) -> None:
     assert admin.put(path, json=SCHOOL | {"is_active": False}).json()["is_active"] is False
     assert world.client().get(f"{API}/schools").json() == []
     assert len(admin.get(f"{API}/admin/schools").json()) == 1
-    assert admin.delete(path).status_code == 405
     events = admin.get(f"{API}/admin/audit-events").json()["items"]
     assert [e["action"] for e in events] == ["school.archived", "school.updated", "school.created"]
     assert events[0]["actor_name"] == "Иванова Айгуль"
@@ -187,15 +186,19 @@ def test_user_search_filters_and_pages(world: World) -> None:
     assert emails(q="_") == ["d_1@example.org"]
     assert emails(status="SUSPENDED") == []
 
-    seen, cursor = [], None
-    for _ in range(4):
-        params = {"limit": 2} | ({"cursor": cursor} if cursor else {})
-        page = admin.get(f"{API}/admin/users", params=params).json()
+    seen = []
+    for number in range(1, 5):
+        page = admin.get(f"{API}/admin/users", params={"limit": 2, "page": number}).json()
+        assert (page["total"], page["page"]) == (7, number)
         seen += [item["email"] for item in page["items"]]
-        cursor = page["next_cursor"]
-    assert cursor is None
     assert len(set(seen)) == len(seen) == 7
-    assert admin.get(f"{API}/admin/users", params={"cursor": "bad"}).status_code == 422
+    # Past the end comes the last page; nothing found is one empty page.
+    page = admin.get(f"{API}/admin/users", params={"limit": 2, "page": 9}).json()
+    assert (page["page"], [item["email"] for item in page["items"]]) == (4, seen[-1:])
+    empty = admin.get(f"{API}/admin/users", params={"q": "nobody"}).json()
+    assert empty == {"items": [], "total": 0, "page": 1}
+    for bad in ({"page": 0}, {"limit": 101}):
+        assert admin.get(f"{API}/admin/users", params=bad).status_code == 422
 
 
 def test_cli_creates_only_the_first_admin(
@@ -301,3 +304,26 @@ def test_which_details_cannot_be_corrected(world: World) -> None:
     assert correct(other.id, "other@example.org") == (200, None)
     own = admin.get(f"{API}/auth/me").json()["id"]
     assert correct(own, "mine@example.org") == (409, "own_account")
+
+
+def test_only_a_school_never_used_can_be_deleted(world: World) -> None:
+    admin, used = world.admin(), world.school()
+    path = f"{API}/admin/schools"
+    mistake = admin.post(path, json=SCHOOL).json()["id"]
+    assert {s["id"]: s["can_be_deleted"] for s in admin.get(path).json()} == {
+        str(used.id): True,
+        mistake: True,
+    }
+    world.user("t@example.org", school=used)
+    assert {s["id"]: s["can_be_deleted"] for s in admin.get(path).json()} == {
+        str(used.id): False,
+        mistake: True,
+    }
+    refused = admin.delete(f"{path}/{used.id}")
+    assert (refused.status_code, refused.json()["code"]) == (409, "school_in_use")
+    assert admin.delete(f"{path}/{mistake}").status_code == 204
+    assert admin.delete(f"{path}/{mistake}").status_code == 404
+    assert [s["id"] for s in admin.get(path).json()] == [str(used.id)]
+    event = world.audit()[-1]
+    assert (event.action, event.details) == ("school.deleted", {"code": SCHOOL["code"]})
+    assert admin.get(f"{API}/admin/audit-events").status_code == 200

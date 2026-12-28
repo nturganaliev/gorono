@@ -343,13 +343,15 @@ def test_overview_shows_what_needs_attention(world: World) -> None:
     found = admin.get(f"{API}/admin/overview")
     body = found.json()
     assert (body["waiting"], body["invited"]) == (1, 0)
+    assert (body["active_schools"], body["staff"]) == (2, 8)
     assert {s["id"]: (s["submitted"], s["recipients"]) for s in body["surveys"]} == {
         teachers["id"]: (1, 2),
         directors["id"]: (2, 2),
     }
-    # School 2 has answered everything.
+    # The furthest behind first.
     assert [(s["school"]["name_ky"], s["submitted"], s["recipients"]) for s in body["schools"]] == [
-        ("s1", 1, 2)
+        ("s1", 1, 2),
+        ("s2", 2, 2),
     ]
     assert SECRET not in found.text
 

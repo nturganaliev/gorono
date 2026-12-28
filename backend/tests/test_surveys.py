@@ -182,7 +182,7 @@ def test_archive_and_restore(world: World) -> None:
     admin.post(f"{path}/publish", json={"revision": 1})
     admin.post(f"{path}/archive")
     assert admin.post(f"{path}/restore").json()["status"] == "PUBLISHED"
-    assert admin.delete(path).status_code == 405
+    assert admin.delete(path).status_code == 409  # published: archive only
     listed = admin.get(SURVEYS).json()
     assert [(s["title"]["ky"], s["versions"][0]["version_number"]) for s in listed] == [
         ("Опрос ky", 1)
@@ -209,3 +209,24 @@ def test_a_copy_is_an_independent_draft(world: World) -> None:
     assert admin.put(f"{SURVEYS}/{copied['id']}", json=data).status_code == 200
     assert admin.get(path).json()["content"] == source["content"]
     assert admin.post(f"{SURVEYS}/{uuid4()}/copy", json={"code": "x"}).status_code == 404
+
+
+@pytest.mark.integration
+def test_only_a_survey_never_published_can_be_deleted(world: World) -> None:
+    admin = world.admin()
+    draft = admin.post(SURVEYS, json=survey(code="draft")).json()
+    path = f"{SURVEYS}/{draft['id']}"
+    assert admin.delete(path).status_code == 204
+    assert admin.get(path).status_code == 404
+    assert admin.delete(path).status_code == 404
+    event = world.audit()[-1]
+    assert (event.action, event.details) == ("survey.deleted", {"code": "draft"})
+    assert admin.post(SURVEYS, json=survey(code="draft")).status_code == 201  # the code is free
+
+    kept = admin.post(SURVEYS, json=survey(code="kept")).json()
+    path = f"{SURVEYS}/{kept['id']}"
+    admin.post(f"{path}/publish", json={"revision": 1})
+    admin.post(f"{path}/archive")
+    answer = admin.delete(path)
+    assert (answer.status_code, answer.json()["code"]) == (409, "survey_published")
+    assert admin.get(path).status_code == 200

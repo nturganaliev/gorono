@@ -18,33 +18,6 @@ import {
 } from "@/lib/types";
 import { useApi } from "@/lib/use-api";
 
-type ConfirmProps = {
-  title: string;
-  text: string;
-  confirm: string;
-  onClose: () => void;
-  onConfirm: () => Promise<void>;
-};
-
-export function ConfirmDialog({ title, text, confirm, onClose, onConfirm }: ConfirmProps) {
-  const t = useTranslations("Common");
-  return (
-    <Dialog title={title} onClose={onClose}>
-      <Form
-        submit={confirm}
-        onSubmit={onConfirm}
-        actions={
-          <button type="button" className="secondary" onClick={onClose}>
-            {t("cancel")}
-          </button>
-        }
-      >
-        <p>{text}</p>
-      </Form>
-    </Dialog>
-  );
-}
-
 type EditProps = { user: User; onClose: () => void; onSaved: (user: User) => void };
 
 /** Name, email, role and school. The API audits them apart; saving twice changes nothing. */
@@ -144,12 +117,7 @@ function RoleAndSchool({ roles, schools, role, setRole, currentId }: RoleAndScho
         ))}
       </Select>
       {hasSchool(role) && (
-        <Select
-          name="school_id"
-          label={t("Fields.school")}
-          defaultValue={currentId ?? ""}
-          required
-        >
+        <Select name="school_id" label={t("Fields.school")} defaultValue={currentId ?? ""} required>
           <option value="" disabled>
             {t("Fields.choose")}
           </option>

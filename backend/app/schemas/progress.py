@@ -33,12 +33,15 @@ class OpenSurvey(AssignmentProgress):
 
 
 class Overview(BaseModel):
-    """What needs an administrator's attention today."""
+    """How the work is going and what needs an administrator's attention."""
+
+    active_schools: int
+    staff: int  # everyone approved but administrators
 
     waiting: int  # for approval
     invited: int  # and not signed in yet
     surveys: list[OpenSurvey]
-    # Over the open surveys together; only schools where somebody has not answered.
+    # Over the open surveys together, the furthest behind first.
     schools: list[SchoolProgress]
 
 

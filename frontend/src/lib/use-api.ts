@@ -23,5 +23,6 @@ export function useApi<T>(path: string) {
 
   const reload = useCallback(() => setVersion((value) => value + 1), []);
   const current = state.path === path ? state : { path };
-  return { data: current.data, error: current.error, reload };
+  // `latest` is what was there before while another path is loading.
+  return { data: current.data, latest: state.data, error: current.error, reload };
 }

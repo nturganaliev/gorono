@@ -3,6 +3,7 @@
 import { useLocale, useTranslations } from "next-intl";
 import { Link, usePathname } from "@/i18n/navigation";
 import { LANGUAGE_NAMES, routing } from "@/i18n/routing";
+import { Flag } from "./flag";
 
 export function LanguageSwitcher() {
   const t = useTranslations("Language");
@@ -17,6 +18,8 @@ export function LanguageSwitcher() {
           href={pathname}
           locale={locale}
           lang={locale}
+          aria-label={LANGUAGE_NAMES[locale]}
+          title={LANGUAGE_NAMES[locale]}
           aria-current={locale === current ? "true" : undefined}
           onClick={(event) => {
             // Email links carry their token after "#", which Link would drop.
@@ -25,7 +28,7 @@ export function LanguageSwitcher() {
             window.location.assign(event.currentTarget.href + window.location.hash);
           }}
         >
-          {LANGUAGE_NAMES[locale]}
+          <Flag language={locale} />
         </Link>
       ))}
     </nav>

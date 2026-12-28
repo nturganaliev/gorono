@@ -6,6 +6,7 @@ import ru from "../../messages/ru.json";
 import LoginPage from "./[locale]/login/page";
 import RegisterPage from "./[locale]/register/page";
 import AccountPage from "./[locale]/account/page";
+import SchoolsPage from "./[locale]/admin/schools/page";
 import SurveysPage from "./[locale]/admin/surveys/page";
 import ImportPage from "./[locale]/admin/users/import/page";
 import UsersPage from "./[locale]/admin/users/page";
@@ -15,7 +16,9 @@ import type { User, UserStatus } from "@/lib/types";
 
 const push = vi.hoisted(() => vi.fn());
 vi.mock("@/i18n/navigation", () => ({
-  Link: ({ href, children }: { href: string; children: ReactNode }) => <a href={href}>{children}</a>,
+  Link: ({ href, children }: { href: string; children: ReactNode }) => (
+    <a href={href}>{children}</a>
+  ),
   useRouter: () => ({ push, replace: push }),
   usePathname: () => "/",
 }));
@@ -33,6 +36,7 @@ function person(id: string, status: UserStatus): User {
     status,
     mfa_enabled: false,
     is_invited: false,
+    can_be_deleted: false,
     membership: { role: "TEACHER", school: SCHOOL, can_view_answers: false },
   };
 }
@@ -45,7 +49,11 @@ function backend(routes: Record<string, Answer>) {
     "fetch",
     vi.fn(async (url: string, init: { method: string; body?: string | Blob }) => {
       const path = url.replace(/^.*\/api\/v1/, "");
-      requests.push({ method: init.method, path, body: typeof init.body === "string" ? JSON.parse(init.body) : init.body });
+      requests.push({
+        method: init.method,
+        path,
+        body: typeof init.body === "string" ? JSON.parse(init.body) : init.body,
+      });
       const [status, body] = routes[`${init.method} ${path.split("?")[0]}`] ?? [
         401,
         { code: "unauthorized" },
@@ -136,7 +144,7 @@ test("each account offers only the actions its status allows", async () => {
     person("active", "ACTIVE"),
   ];
   backend({
-    "GET /admin/users": [200, { items: people, next_cursor: null }],
+    "GET /admin/users": [200, { items: people, total: 1, page: 1 }],
     "POST /admin/users/pending/approve": [200, people[0]],
   });
   show(<UsersPage />);
@@ -153,7 +161,7 @@ test("each account offers only the actions its status allows", async () => {
 test("an administrator adds a person, who gets an invitation", async () => {
   const added = { ...person("new", "ACTIVE"), is_invited: true };
   backend({
-    "GET /admin/users": [200, { items: [added], next_cursor: null }],
+    "GET /admin/users": [200, { items: [added], total: 1, page: 1 }],
     "GET /admin/schools": [200, [{ ...SCHOOL, code: "1", address: "", is_active: true }]],
     "POST /admin/users": [201, added],
     "POST /admin/users/new/invite": [200, added],
@@ -191,7 +199,7 @@ test("an administrator adds a person, who gets an invitation", async () => {
 test("an administrator sends a link for a new password", async () => {
   const user = person("active", "ACTIVE");
   backend({
-    "GET /admin/users": [200, { items: [user], next_cursor: null }],
+    "GET /admin/users": [200, { items: [user], total: 1, page: 1 }],
     "POST /admin/users/active/password-reset": [200, user],
   });
   HTMLDialogElement.prototype.showModal ??= () => {};
@@ -211,7 +219,7 @@ const session = (user: User): Answer => [200, { access_token: "t", user }];
 test("name, email, role and school are changed in one place", async () => {
   const user = person("active", "ACTIVE");
   backend({
-    "GET /admin/users": [200, { items: [user], next_cursor: null }],
+    "GET /admin/users": [200, { items: [user], total: 1, page: 1 }],
     "GET /admin/schools": [200, [{ ...SCHOOL, code: "1", address: "", is_active: true }]],
     "PUT /admin/users/active/membership": [200, user],
     "PUT /admin/users/active/details": [200, { ...user, email: "right@example.org" }],
@@ -240,7 +248,13 @@ test("name, email, role and school are changed in one place", async () => {
 
 test("a list from Excel is shown before anyone is invited", async () => {
   const good = { email: "a@example.org" };
-  const row = { number: 2, name: "Асанова Айгүл", role: "Завуч", school: "1", email: "a@example.org" };
+  const row = {
+    number: 2,
+    name: "Асанова Айгүл",
+    role: "Завуч",
+    school: "1",
+    email: "a@example.org",
+  };
   backend({
     "POST /admin/users/import/check": [
       200,
@@ -286,6 +300,8 @@ test("an administrator starts with the overview", async () => {
     "GET /admin/overview": [
       200,
       {
+        active_schools: 1,
+        staff: 4,
         waiting: 2,
         invited: 0,
         surveys: [
@@ -303,10 +319,14 @@ test("an administrator starts with the overview", async () => {
     ],
   });
   show(<HomePage />);
-  await screen.findByText(/2 человека ждут одобрения/);
+  await screen.findByText(ru.Overview.openWaiting);
+  const answered = screen.getByText(ru.Overview.answered).nextElementSibling;
+  expect(answered?.textContent).toBe("25%");
   const link = screen.getByRole("link", { name: "Весна" });
   expect(link.getAttribute("href")).toBe("/admin/surveys/su1/assignments/as1");
-  expect(within(screen.getByText("Школа 1").closest("tr")!).getByText("3")).toBeDefined();
+  const school = screen.getByText("Школа 1").closest("li")!;
+  expect(school.textContent).toContain("1 из 4 · 25%");
+  expect(school.querySelector<HTMLElement>(".bar")!.style.width).toBe("25%");
 });
 
 test("a survey is copied under a new code", async () => {
@@ -331,4 +351,82 @@ test("a survey is copied under a new code", async () => {
   fireEvent.click(screen.getByText(ru.Surveys.copy, { selector: "[type=submit]" }));
   await vi.waitFor(() => expect(push).toHaveBeenCalledWith("/admin/surveys/su2"));
   expect(sent("/admin/surveys/su1/copy")).toEqual({ code: "autumn" });
+});
+
+test("a draft is deleted only after a confirmation, a published survey never", async () => {
+  const survey = {
+    id: "su1",
+    code: "draft",
+    kind: "PERIODIC",
+    anonymity_mode: "IDENTIFIED",
+    status: "DRAFT",
+    title: { ru: "Черновик", ky: "" },
+    versions: [],
+  };
+  const published = { ...survey, id: "su2", code: "live", versions: [{ version_number: 1 }] };
+  backend({
+    "GET /admin/surveys": [200, [survey, published]],
+    "DELETE /admin/surveys/su1": [200, null],
+  });
+  HTMLDialogElement.prototype.showModal ??= () => {};
+  HTMLDialogElement.prototype.close ??= () => {};
+  show(<SurveysPage />);
+  fireEvent.click(await screen.findByRole("button", { name: "Удалить: draft" }));
+  expect(screen.queryByRole("button", { name: "Удалить: live" })).toBeNull();
+  expect(requests.some((r) => r.method === "DELETE")).toBe(false);
+  fireEvent.click(screen.getByText(ru.Surveys.delete, { selector: "[type=submit]" }));
+  await vi.waitFor(() =>
+    expect(requests.find((r) => r.method === "DELETE")?.path).toBe("/admin/surveys/su1"),
+  );
+});
+
+test("a long list is shown in pages, the size of a page is remembered, an unused school goes", async () => {
+  const schools = Array.from({ length: 25 }, (_, index) => ({
+    id: `s${index + 1}`,
+    code: `c${index + 1}`,
+    name_ru: `Школа ${index + 1}`,
+    name_ky: "",
+    address: "",
+    is_active: true,
+    can_be_deleted: index === 0,
+  }));
+  backend({ "GET /admin/schools": [200, schools], "DELETE /admin/schools/s1": [200, null] });
+  show(<SchoolsPage />);
+  await screen.findByText("Школа 20");
+  expect(screen.queryByText("Школа 21")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Страница 2" }));
+  expect(screen.getByText("Школа 21")).toBeDefined();
+  expect(screen.getByText("21–25 из 25")).toBeDefined();
+  fireEvent.change(screen.getByLabelText(ru.Pages.perPage), { target: { value: "50" } });
+  expect(screen.getByText("Школа 1")).toBeDefined();
+  expect(screen.getByText("Школа 25")).toBeDefined();
+  expect(localStorage.getItem("page-size")).toBe("50");
+
+  HTMLDialogElement.prototype.showModal ??= () => {};
+  HTMLDialogElement.prototype.close ??= () => {};
+  expect(screen.getAllByRole("button", { name: /^Удалить/ })).toHaveLength(1);
+  fireEvent.click(screen.getByRole("button", { name: "Удалить: Школа 1" }));
+  expect(requests.some((r) => r.method === "DELETE")).toBe(false);
+  fireEvent.click(screen.getByText(ru.Schools.delete, { selector: "[type=submit]" }));
+  await vi.waitFor(() =>
+    expect(requests.find((r) => r.method === "DELETE")?.path).toBe("/admin/schools/s1"),
+  );
+});
+
+test("only an account nobody entered can be deleted, after a confirmation", async () => {
+  const invited = { ...person("new", "ACTIVE"), is_invited: true, can_be_deleted: true };
+  backend({
+    "GET /admin/users": [200, { items: [invited, person("active", "ACTIVE")], total: 2, page: 1 }],
+    "DELETE /admin/users/new": [200, null],
+  });
+  HTMLDialogElement.prototype.showModal ??= () => {};
+  HTMLDialogElement.prototype.close ??= () => {};
+  show(<UsersPage />);
+  fireEvent.click(await screen.findByRole("button", { name: /^Удалить: new/ }));
+  expect(screen.queryByRole("button", { name: /^Удалить: active/ })).toBeNull();
+  expect(requests.some((r) => r.method === "DELETE")).toBe(false);
+  fireEvent.click(screen.getByText(ru.Users.delete, { selector: "[type=submit]" }));
+  await vi.waitFor(() =>
+    expect(requests.find((r) => r.method === "DELETE")?.path).toBe("/admin/users/new"),
+  );
 });

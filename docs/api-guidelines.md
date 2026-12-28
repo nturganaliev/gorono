@@ -2,7 +2,7 @@
 
 - Prefix `/api/v1`, JSON, UUID, UTC ISO-8601 timestamps.
 - Единый формат ошибок: `code`, `message`, `details`, `request_id`.
-- Пагинация cursor-based (предложение).
+- Большие списки отдаются страницами: `page` с 1, `limit` до 100 (по умолчанию 20); в ответе `items`, `total`, `page`. Страница за концом списка — это последняя страница.
 - Backend validation и permission checks для каждого endpoint.
 - Rate limit: register, login, verify, password reset.
 

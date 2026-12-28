@@ -56,6 +56,11 @@ def update_survey(
     return SurveyOut.model_validate(surveys.update(session, admin, survey_id, data))
 
 
+@router.delete("/{survey_id}", status_code=204)
+def delete_survey(survey_id: UUID, session: DbSession, admin: Admin) -> None:
+    surveys.delete(session, admin, survey_id)
+
+
 @router.post("/{survey_id}/copy", status_code=201)
 def copy_survey(survey_id: UUID, data: CopyInput, session: DbSession, admin: Admin) -> SurveyOut:
     return SurveyOut.model_validate(surveys.copy(session, admin, survey_id, data.code))

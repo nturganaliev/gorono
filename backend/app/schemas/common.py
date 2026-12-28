@@ -31,7 +31,8 @@ class Output(BaseModel):
 
 class Page[T](BaseModel):
     items: list[T]
-    next_cursor: str | None
+    total: int
+    page: int
 
 
 class Accepted(BaseModel):

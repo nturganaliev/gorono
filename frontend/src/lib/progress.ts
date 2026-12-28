@@ -32,6 +32,8 @@ export type StaffMember = Person & Counts;
 export type SchoolProgress = Counts & { school: PublicSchool | null };
 
 export type Overview = {
+  active_schools: number;
+  staff: number;
   waiting: number;
   invited: number;
   surveys: (AssignmentProgress & { survey_id: string })[];
