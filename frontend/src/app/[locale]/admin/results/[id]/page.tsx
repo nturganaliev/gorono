@@ -1,0 +1,142 @@
+"use client";
+
+import { useLocale, useTranslations } from "next-intl";
+import { useParams } from "next/navigation";
+import { useState } from "react";
+import { ErrorMessage, useAction } from "@/components/form";
+import { LoadState } from "@/components/load-state";
+import { AudienceFilter } from "@/components/results/audience-filter";
+import { DownloadButtons } from "@/components/results/download-buttons";
+import { PeopleAnswers } from "@/components/results/people-answers";
+import { QuestionResult } from "@/components/results/question-result";
+import { SurveyForm } from "@/components/survey/survey-form";
+import { Link } from "@/i18n/navigation";
+import { apiFetch } from "@/lib/api";
+import { formatDateTime } from "@/lib/format";
+import { query, type AnswerRow, type PersonAnswers, type Results } from "@/lib/results";
+import { anyText, languageFor } from "@/lib/survey";
+import { fullName } from "@/lib/types";
+import { useApi } from "@/lib/use-api";
+
+export default function AssignmentResultsPage() {
+  const t = useTranslations();
+  const locale = useLocale();
+  const { id } = useParams<{ id: string }>();
+  const path = `/admin/results/${id}`;
+  const [filter, setFilter] = useState<Record<string, string>>({});
+  const [person, setPerson] = useState<(PersonAnswers & { row: AnswerRow }) | null>(null);
+  const { data, error, reload } = useApi<Results>(`${path}${query(filter)}`);
+  // Only people who see individual answers can filter, so the filter must outlive a reload.
+  const [canFilter, setCanFilter] = useState(false);
+  if (data?.detailed && !canFilter) setCanFilter(true);
+  const { busy, error: openError, run } = useAction();
+
+  if (person) {
+    return (
+      <>
+        <button type="button" className="secondary" onClick={() => setPerson(null)}>
+          {t("Results.close")}
+        </button>
+        <p className="note">
+          {fullName(person.row)} · {formatDateTime(person.row.submitted_at)}
+        </p>
+        <SurveyForm
+          content={person.content}
+          language={languageFor(person.content, locale)}
+          answers={person.answers}
+        />
+      </>
+    );
+  }
+
+  return (
+    <>
+      <p>
+        <Link href="/admin/results">{t("Results.back")}</Link>
+      </p>
+      {data && <Heading results={data} />}
+      {canFilter && (
+        <AudienceFilter
+          onChange={({ school_id = "", role = "" }) => setFilter({ school_id, role })}
+        />
+      )}
+      {!data ? (
+        <LoadState error={error} reload={reload} />
+      ) : (
+        <>
+          <dl className="totals">
+            {(["recipients", "started", "submitted", "overdue"] as const).map((key) => (
+              <div key={key}>
+                <dt>{t(`Results.${key === "recipients" ? "received" : key}`)}</dt>
+                <dd>{data[key]}</dd>
+              </div>
+            ))}
+          </dl>
+          {data.hidden ? (
+            <p role="status">
+              {t(`Results.${data.hidden}`)}{" "}
+              {data.hidden === "NOT_CLOSED" && (
+                <Link href={`/admin/surveys/${data.survey_id}/assignments`}>
+                  {t("Results.toAssignments")}
+                </Link>
+              )}
+            </p>
+          ) : (
+            <>
+              <DownloadButtons results={data} filter={filter} />
+              <br />
+              {data.questions.map((question) => (
+                <QuestionResult key={question.id} question={question} />
+              ))}
+            </>
+          )}
+          {data.detailed && (
+            <section className="status">
+              <h2>{t("Results.people")}</h2>
+              <ErrorMessage error={openError} />
+              <PeopleAnswers
+                key={query(filter)}
+                path={path}
+                filter={filter}
+                busy={busy}
+                onOpen={(row) =>
+                  void run(async () => {
+                    const found = await apiFetch<PersonAnswers>(`${path}/answers/${row.id}`);
+                    setPerson({ ...found, row });
+                    window.scrollTo(0, 0);
+                  })
+                }
+              />
+            </section>
+          )}
+        </>
+      )}
+    </>
+  );
+}
+
+function Heading({ results }: { results: Results }) {
+  const t = useTranslations();
+  const locale = useLocale();
+  const access = results.detailed
+    ? "detailed"
+    : results.anonymity_mode === "ANONYMOUS"
+      ? "anonymous"
+      : "restricted";
+  return (
+    <>
+      <h1>{anyText(results.title, locale)}</h1>
+      <p className="lead">
+        {[
+          t("Surveys.version", { number: results.version_number }),
+          t(`AssignmentStatus.${results.status}`),
+          formatDateTime(results.opens_at),
+          results.due_at && t("My.due", { date: formatDateTime(results.due_at) }),
+        ]
+          .filter(Boolean)
+          .join(" · ")}
+      </p>
+      <p className="note">{t(`Results.${access}`)}</p>
+    </>
+  );
+}

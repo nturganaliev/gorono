@@ -32,7 +32,7 @@ const ACTIONS: Record<UserStatus, Action[]> = {
   SUSPENDED: ["unsuspend", "change"],
 };
 
-type Open = { user: User; action: "reject" | "suspend" | "change" };
+type Open = { user: User; action: "reject" | "suspend" | "change" | "grant" | "revoke" };
 
 export default function UsersPage() {
   const t = useTranslations();
@@ -53,6 +53,20 @@ export default function UsersPage() {
     await apiFetch(`/admin/users/${user.id}/${action}`, { method: "POST" });
     setOpen(null);
     users.reload();
+  }
+
+  async function setAnswersAccess(user: User, allowed: boolean) {
+    const path = `/admin/users/${user.id}/answers-access`;
+    await apiFetch(path, { method: "PUT", body: { allowed } });
+    setOpen(null);
+    users.reload();
+  }
+
+  /** Only someone who sees answers may let another administrator see them. */
+  function accessAction(user: User): "grant" | "revoke" | null {
+    if (!me?.membership?.can_view_answers || user.status !== "ACTIVE") return null;
+    if (user.membership?.role !== "GORONO_ADMIN") return null;
+    return user.membership.can_view_answers ? "revoke" : "grant";
   }
 
   function start(user: User, action: Action) {
@@ -119,6 +133,12 @@ export default function UsersPage() {
                       {schoolName(user.membership.school, locale)}
                     </>
                   )}
+                  {user.membership?.can_view_answers && (
+                    <>
+                      <br />
+                      {t("Users.seesAnswers")}
+                    </>
+                  )}
                 </td>
                 <td>{t(`UserStatus.${user.status}`)}</td>
                 <td>
@@ -138,6 +158,11 @@ export default function UsersPage() {
                           {t(`Users.${action}`)}
                         </button>
                       ))}
+                      <AccessButton
+                        action={accessAction(user)}
+                        name={fullName(user)}
+                        onClick={(action) => setOpen({ user, action })}
+                      />
                     </div>
                   )}
                 </td>
@@ -167,7 +192,37 @@ export default function UsersPage() {
           onConfirm={() => post(open.user, open.action as "reject" | "suspend")}
         />
       )}
+      {(open?.action === "grant" || open?.action === "revoke") && (
+        <ConfirmDialog
+          title={t(`Users.${open.action}Question`)}
+          text={t(`Users.${open.action}Text`, { name: fullName(open.user) })}
+          confirm={t(`Users.${open.action}`)}
+          onClose={() => setOpen(null)}
+          onConfirm={() => setAnswersAccess(open.user, open.action === "grant")}
+        />
+      )}
     </>
+  );
+}
+
+type AccessProps = {
+  action: "grant" | "revoke" | null;
+  name: string;
+  onClick: (action: "grant" | "revoke") => void;
+};
+
+function AccessButton({ action, name, onClick }: AccessProps) {
+  const t = useTranslations("Users");
+  if (!action) return null;
+  return (
+    <button
+      type="button"
+      className="secondary"
+      aria-label={`${t(action)}: ${name}`}
+      onClick={() => onClick(action)}
+    >
+      {t(action)}
+    </button>
   );
 }
 

@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, Query
 from sqlalchemy import select
 
 from app.api.deps import Admin, DbSession, gorono_admin
-from app.api.v1 import admin_assignments, surveys
+from app.api.v1 import admin_assignments, admin_results, surveys
 from app.core.errors import AppError
 from app.core.pagination import paginate
 from app.models import AuditEvent, School, User
@@ -19,12 +19,14 @@ from app.schemas.organization import (
     SchoolOut,
     UserOut,
 )
+from app.schemas.results import AnswersAccessInput
 from app.services import administration, audit
 
 # The router-level check covers every endpoint, including ones added later.
 router = APIRouter(prefix="/admin", tags=["admin"], dependencies=[Depends(gorono_admin)])
 router.include_router(surveys.router)
 router.include_router(admin_assignments.router)
+router.include_router(admin_results.router)
 
 PageLimit = Annotated[int, Query(ge=1, le=100)]
 
@@ -95,6 +97,15 @@ def change_membership(
     user_id: UUID, data: MembershipInput, session: DbSession, admin: Admin
 ) -> UserOut:
     return UserOut.model_validate(administration.change_membership(session, admin, user_id, data))
+
+
+@router.put("/users/{user_id}/answers-access")
+def set_answers_access(
+    user_id: UUID, data: AnswersAccessInput, session: DbSession, admin: Admin
+) -> UserOut:
+    return UserOut.model_validate(
+        administration.set_answers_access(session, admin, user_id, allowed=data.allowed)
+    )
 
 
 @router.get("/audit-events")

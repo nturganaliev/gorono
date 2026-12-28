@@ -14,6 +14,7 @@ dependencies = [
   "pyjwt>=2.10,<3",
   "sqlalchemy>=2.1,<2.2",
   "uvicorn>=0.58,<0.59",
+  "xlsxwriter>=3.2,<4",
 ]
 
 [dependency-groups]
@@ -46,7 +47,7 @@ plugins = ["pydantic.mypy"]
 files = ["app", "migrations", "tests"]
 
 [[tool.mypy.overrides]]
-module = ["celery.*"]
+module = ["celery.*", "xlsxwriter.*"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]

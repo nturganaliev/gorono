@@ -42,6 +42,8 @@
 - Tests proving no answer access.
 
 ## Phase 6 — Analytics and exports
+Статус: реализовано и проверено локально 2026-12-28.
+
 - Aggregates, filters, charts, CSV/XLSX.
 - Anonymous aggregation safeguards.
 
