@@ -198,7 +198,7 @@ def test_an_administrator_adds_administrators(world: World) -> None:
     data = person(None, role="GORONO_ADMIN")
     kept = data | {"email": "kept@example.org", "change_at_login": False}
     password = admin.post(f"{USERS}/with-password", json=kept).json()["password"]
-    client = world.login(kept["email"], password)
+    client = world.login("kept@example.org", password)
     assert client.get(USERS).json()["code"] == "second_step_setup_required"
     password = admin.post(f"{USERS}/with-password", json=data).json()["password"]
     client = world.login(data["email"], password)
