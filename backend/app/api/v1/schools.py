@@ -24,5 +24,5 @@ def list_active_schools(session: DbSession) -> list[SchoolChoice]:
 
 @router.get("/schools/locations")
 def list_school_locations(session: DbSession) -> list[SchoolPoint]:
-    """Public: the map stands on the main page. Schools without a known place are left out."""
+    """Public, like the list of schools. Schools without a known place are left out."""
     return administration.school_points(session)

@@ -8,13 +8,13 @@ import type { Overview } from "@/lib/progress";
 import type { School } from "@/lib/types";
 import { useApi } from "@/lib/use-api";
 
-/** For everyone, like the map on the main page; those who signed in find their school marked. */
+/** For everyone; those who signed in find their school marked. */
 export default function MapPage() {
   const t = useTranslations();
   const { user } = useAuth();
   if (user === undefined) return <p role="status">{t("App.loading")}</p>;
   if (user?.status === "ACTIVE" && user.membership?.role === "GORONO_ADMIN") return <AdminMap />;
-  return <SchoolMapSection heading="h1" own={user?.membership?.school} />;
+  return <SchoolMapSection own={user?.membership?.school} />;
 }
 
 function AdminMap() {
@@ -31,11 +31,5 @@ function AdminMap() {
       />
     );
   }
-  return (
-    <SchoolMapSection
-      heading="h1"
-      progress={overview.data.schools}
-      schoolsWithStaff={schools.data}
-    />
-  );
+  return <SchoolMapSection progress={overview.data.schools} schoolsWithStaff={schools.data} />;
 }

@@ -4,7 +4,6 @@ import { useTranslations } from "next-intl";
 import { MyAssignments } from "@/components/assignment/my-assignments";
 import { useAuth } from "@/components/auth-provider";
 import { Hero } from "@/components/hero";
-import { SchoolMapSection } from "@/components/school-map-section";
 import { Overview } from "@/components/progress/overview";
 import { Link } from "@/i18n/navigation";
 import type { User } from "@/lib/types";
@@ -15,21 +14,18 @@ export default function HomePage() {
   if (user === undefined) return <p role="status">{t("App.loading")}</p>;
   if (user) return <Profile user={user} />;
   return (
-    <>
-      <Hero>
-        <h1>{t("App.name")}</h1>
-        <p className="lead">{t("App.description")}</p>
-        <div className="actions">
-          <Link href="/login" className="button">
-            {t("Nav.login")}
-          </Link>
-          <Link href="/register" className="button secondary">
-            {t("Nav.register")}
-          </Link>
-        </div>
-      </Hero>
-      <SchoolMapSection />
-    </>
+    <Hero>
+      <h1>{t("App.name")}</h1>
+      <p className="lead">{t("App.description")}</p>
+      <div className="actions">
+        <Link href="/login" className="button">
+          {t("Nav.login")}
+        </Link>
+        <Link href="/register" className="button secondary">
+          {t("Nav.register")}
+        </Link>
+      </div>
+    </Hero>
   );
 }
 
