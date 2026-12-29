@@ -72,7 +72,7 @@ export function SiteHeader() {
               run(async () => {
                 await logout();
                 setOpen(false);
-                router.push("/login");
+                router.push("/");
               })
             }
           >
@@ -80,12 +80,12 @@ export function SiteHeader() {
           </button>
         )}
       </div>
-      {role && (
+      {user && (
         <nav className="sections" aria-label={t("Nav.label")} data-folds>
           {link(
             "/",
-            isAdmin ? "overview" : "surveys",
-            t(isAdmin ? "Nav.overview" : "Nav.mine"),
+            role && !isAdmin ? "surveys" : "overview",
+            t(isAdmin ? "Nav.overview" : role ? "Nav.mine" : "Nav.home"),
             pathname === "/",
           )}
           {isAdmin &&
@@ -94,7 +94,8 @@ export function SiteHeader() {
             )}
           {(role === "SCHOOL_DIRECTOR" || role === "SCHOOL_DEPUTY") &&
             link("/school", "schools", t("Nav.school"))}
-          {!isAdmin && <NotificationsLink />}
+          {link("/map", "map", t("Nav.map"))}
+          {role && !isAdmin && <NotificationsLink />}
         </nav>
       )}
     </header>

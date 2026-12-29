@@ -11,7 +11,7 @@ from app.models.auth import AuthSession, RecoveryCode, RefreshToken, UserToken
 from app.models.base import Base
 from app.models.governance import AuditEvent, EmailDelivery, SiteSettings
 from app.models.notification import Notification
-from app.models.organization import Place, School, SchoolMembership, User
+from app.models.organization import Place, School, SchoolLocation, SchoolMembership, User
 from app.models.survey import Survey, SurveyVersion
 
 __all__ = [
@@ -27,6 +27,7 @@ __all__ = [
     "RecoveryCode",
     "RefreshToken",
     "School",
+    "SchoolLocation",
     "SchoolMembership",
     "SiteSettings",
     "Survey",

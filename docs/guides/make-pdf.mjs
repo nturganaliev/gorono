@@ -1,4 +1,4 @@
-// Makes docs/guides/pdf from ru|ky/{school,admin}.md: one guide per role, only with what it sees.
+// Makes docs/guides/pdf from ru|ky/{school,admin,deploy}.md: one guide per role, only with what it sees.
 //   node docs/guides/make-pdf.mjs https://site.address
 // Needs Node 22+ and Edge or Chrome (BROWSER=path). Screenshots are in images/, sample people only.
 import { spawn } from "node:child_process";
@@ -20,6 +20,7 @@ const TITLES = {
     teacher: "Инструкция для преподавателя",
     organizer: "Инструкция для организатора внеклассной работы",
     specialist: "Инструкция для специалиста центра развития",
+    server: "Установка и обслуживание сервера",
   },
   ky: {
     admin: "Гороно администратору үчүн нускама",
@@ -28,6 +29,7 @@ const TITLES = {
     teacher: "Мугалим үчүн нускама",
     organizer: "Класстан тышкаркы иштердин уюштуруучусу үчүн нускама",
     specialist: "Өнүктүрүү борборунун адиси үчүн нускама",
+    server: "Серверге орнотуу жана тейлөө",
   },
 };
 const WORDS = {
@@ -41,12 +43,13 @@ const FILES = {
   teacher: "4-teacher",
   organizer: "5-organizer",
   specialist: "6-specialist",
+  server: "7-server",
 };
 
 /** [text in the common guide, text for this role]; every one must be found exactly once. */
 const REPLACED = {
   ru: {
-    school: ["## 5. Для директора и завуча", "## 5. Моя школа"],
+    school: ["## 6. Для директора и завуча", "## 6. Моя школа"],
     who: "Директор видит всех сотрудников своей школы, завуч — только преподавателей.",
     whoDirector: "В нём все сотрудники вашей школы.",
     whoDeputy: "В нём преподаватели вашей школы. Остальных сотрудников видит директор.",
@@ -59,10 +62,13 @@ const REPLACED = {
       "Заполните ФИО, должность, школу, email и пароль. Чтобы быстрее найти школу, сначала выберите область, район и село.",
     registerNoSchool: "Заполните ФИО, должность, email и пароль. Школу указывать не нужно.",
     own: "ФИО, email, школу и должность меняет только Гороно. Если вы перешли в другую школу или нашли ошибку, сообщите Гороно.",
+    pin: " Ваша школа отмечена красной булавкой.",
+    pinless: "Та же карта, но без булавки, есть",
+    pinlessNoSchool: "Та же карта есть",
     ownNoSchool: "ФИО, email и должность меняет только Гороно. Если нашли ошибку, сообщите Гороно.",
   },
   ky: {
-    school: ["## 5. Директор жана завуч үчүн", "## 5. Менин мектебим"],
+    school: ["## 6. Директор жана завуч үчүн", "## 6. Менин мектебим"],
     who: "Директор өз мектебинин бардык кызматкерлерин, завуч мугалимдерди гана көрөт.",
     whoDirector: "Анда мектебиңиздин бардык кызматкерлери бар.",
     whoDeputy: "Анда мектебиңиздин мугалимдери бар. Калган кызматкерлерди директор көрөт.",
@@ -76,6 +82,9 @@ const REPLACED = {
     registerNoSchool:
       "Аты-жөнүңүздү, кызматыңызды, email дарегиңизди жана сырсөздү жазыңыз. Мектепти көрсөтүүнүн кереги жок.",
     own: "Аты-жөнүн, emailди, мектепти жана кызматты Гороно гана өзгөртөт. Башка мектепке которулсаңыз же ката тапсаңыз, Гороного айтыңыз.",
+    pin: " Сиздин мектебиңиз кызыл төөнөгүч менен белгиленген.",
+    pinless: "Ушул эле карта, бирок төөнөгүчсүз, сайттын",
+    pinlessNoSchool: "Ушул эле карта сайттын",
     ownNoSchool:
       "Аты-жөнүн, emailди жана кызматты Гороно гана өзгөртөт. Ката тапсаңыз, Гороного айтыңыз.",
   },
@@ -87,11 +96,11 @@ function replace(text, from, to) {
 }
 
 function textFor(role, lang) {
-  const file = role === "admin" ? "admin.md" : "school.md";
+  const file = { admin: "admin.md", server: "deploy.md" }[role] ?? "school.md";
   let text = fs.readFileSync(path.join(here, lang, file), "utf8").replaceAll("\r\n", "\n");
   // The title and the line about the other language or the other roles are made anew.
   text = text.slice(text.indexOf("\n\n", text.indexOf("\n\n") + 2) + 2);
-  if (role === "admin") return text;
+  if (role === "admin" || role === "server") return text;
   const r = REPLACED[lang];
   const leads = role === "director" || role === "deputy";
   if (leads) {
@@ -99,9 +108,9 @@ function textFor(role, lang) {
     text = replace(text, r.who, role === "director" ? r.whoDirector : r.whoDeputy);
   } else {
     const start = text.indexOf(r.school[0]);
-    const end = text.indexOf("## 6. ");
+    const end = text.indexOf("## 7. ");
     if (start < 0 || end < start) throw new Error("No section for directors");
-    text = text.slice(0, start) + text.slice(end).replace("## 6. ", "## 5. ");
+    text = text.slice(0, start) + text.slice(end).replace("## 7. ", "## 6. ");
   }
   if (role === "director" || role === "specialist") {
     const row = text.split("\n").filter((line) => line.startsWith(r.row));
@@ -115,6 +124,8 @@ function textFor(role, lang) {
   if (role === "specialist") {
     text = replace(text, r.register, r.registerNoSchool);
     text = replace(text, r.own, r.ownNoSchool);
+    text = replace(text, r.pin, "");
+    text = replace(text, r.pinless, r.pinlessNoSchool);
   }
   return text;
 }
@@ -125,22 +136,26 @@ const shots = (role) =>
     ? {
         1.1: ["admin-settings", 1],
         2: ["admin-home", 1],
+        "2b": ["admin-map", 2],
         5.1: ["admin-add", 2, "tall"],
         5.5: ["admin-users", 1],
         6.2: ["admin-editor", 3],
         6.4: ["admin-assign", 2],
         7: ["admin-result3", 4],
       }
-    : {
-        1: ["login", 1],
-        ...(role === "specialist" ? {} : { 1.3: ["register", 1, "tall"] }),
-        2: [`${role}-home`, 1],
-        2.1: [`${role}-survey`, 1],
-        4: [`${role}-account`, 2],
-        ...(role === "director" || role === "deputy"
-          ? { 5: [`${role}-school`, 2], "5b": [`${role}-people`, 4] }
-          : {}),
-      };
+    : role === "server"
+      ? {}
+      : {
+          1: ["login", 1],
+          ...(role === "specialist" ? {} : { 1.3: ["register", 1, "tall"] }),
+          2: [`${role}-home`, 1],
+          2.1: [`${role}-survey`, 1],
+          4: [`${role}-map`, 2],
+          5: [`${role}-account`, 2],
+          ...(role === "director" || role === "deputy"
+            ? { 6: [`${role}-school`, 2], "6b": [`${role}-people`, 4] }
+            : {}),
+        };
 
 const escape = (s) => s.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 const inline = (s) =>
@@ -176,12 +191,28 @@ function table(lines) {
   return `<table><thead>${row(head, "th")}</thead><tbody>${rows.map((x) => row(x, "td")).join("")}</tbody></table>`;
 }
 
+/** One paragraph of the text can hold a sentence, a list, a table and commands together. */
 function block(lines) {
-  if (lines[0].startsWith("|")) return table(lines);
-  if (/^(\d+\.|-) /.test(lines[0])) return list(lines);
-  const at = lines.findIndex((line) => /^(\d+\.|-) /.test(line));
-  if (at > 0) return `<p>${inline(lines.slice(0, at).join(" "))}</p>${list(lines.slice(at))}`;
-  return `<p>${inline(lines.join(" "))}</p>`;
+  const kind = (line) =>
+    line.startsWith("|") ? table : /^(\s+- |\d+\. |- )/.test(line) ? list : sentence;
+  const sentence = (all) => `<p>${inline(all.join(" "))}</p>`;
+  const html = [];
+  for (let i = 0; i < lines.length;) {
+    let end = i + 1;
+    if (lines[i].startsWith("```")) {
+      while (!lines[end].startsWith("```")) end++;
+      // An option such as --first-name must not be split between two lines.
+      const code = escape(lines.slice(i + 1, end).join("\n"));
+      html.push(`<pre>${code.replace(/--[a-z][\w-]*/g, "<span>$&</span>")}</pre>`);
+      i = end + 1;
+      continue;
+    }
+    const make = kind(lines[i]);
+    while (end < lines.length && !lines[end].startsWith("```") && kind(lines[end]) === make) end++;
+    html.push(make(lines.slice(i, end)));
+    i = end;
+  }
+  return html.join("");
 }
 
 function page(role, lang) {
@@ -239,6 +270,10 @@ ol, ul { margin: 1.5mm 0; padding-left: 6mm } li { margin: .8mm 0; break-inside:
 table { width: 100%; margin: 3mm 0; border-collapse: collapse; font-size: 9.5pt }
 th, td { padding: 1.4mm 2.5mm; border: .25mm solid #c9d6de; text-align: left; vertical-align: top }
 th { background: #eef4f7 } tr { break-inside: avoid } thead { display: table-header-group }
+pre span { white-space: nowrap }
+pre { margin: 1.5mm 0; padding: 1.6mm 3mm; border-radius: 1.5mm; background: #eef4f7; break-inside: avoid;
+  font: 9pt/1.4 Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere }
+code { font: .92em Consolas, monospace; overflow-wrap: anywhere }
 figure { margin: 4mm auto; width: 98mm; break-inside: avoid }
 figure.tall { width: 82mm }
 img { display: block; width: 100%; border: .25mm solid #c9d6de; border-radius: 1.5mm }

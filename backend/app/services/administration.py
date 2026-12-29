@@ -20,6 +20,7 @@ from app.models import (
     RecoveryCode,
     RefreshToken,
     School,
+    SchoolLocation,
     SchoolMembership,
     SurveyResponse,
     User,
@@ -40,6 +41,7 @@ from app.schemas.organization import (
     MembershipInput,
     NewUserInput,
     SchoolInput,
+    SchoolPoint,
 )
 from app.services import accounts, assignments, audit, mail, second_step, sessions
 from app.workers.queue import enqueue_email
@@ -93,6 +95,30 @@ def update_school(session: Session, actor: User, school_id: UUID, data: SchoolIn
         )
         session.commit()
     return school
+
+
+def school_points(session: Session) -> list[SchoolPoint]:
+    """Active schools on the map: their own position, or the middle of their village or city."""
+    query = (
+        select(School.id, SchoolLocation, Place)
+        .outerjoin(SchoolLocation, SchoolLocation.code == School.code)
+        .outerjoin(Place, Place.id == School.place_id)
+        .where(School.is_active)
+        .order_by(School.name_ru, School.id)
+    )
+    points = []
+    for school_id, own, place in session.execute(query):
+        at = own or place
+        if at and at.latitude is not None and at.longitude is not None:
+            points.append(
+                SchoolPoint(
+                    school_id=school_id,
+                    latitude=at.latitude,
+                    longitude=at.longitude,
+                    exact=own is not None,
+                )
+            )
+    return points
 
 
 def staff_counts(session: Session) -> dict[UUID | None, int]:

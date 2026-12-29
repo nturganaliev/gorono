@@ -16,6 +16,8 @@ import HomePage from "./[locale]/page";
 import { AssignForm } from "@/components/assignment/assign-form";
 import { AuthProvider, innerPath } from "@/components/auth-provider";
 import { EntryGate } from "@/components/change-password";
+import SchoolMap from "@/components/school-map";
+import MapPage from "./[locale]/map/page";
 import type { Survey } from "@/lib/survey";
 import type { User, UserStatus } from "@/lib/types";
 
@@ -813,4 +815,69 @@ test("a village shortens the list of schools, and a new school gets its place", 
       expect.objectContaining({ code: "9", place_id: "Кок-Джар", address: "улица Мира, 1" }),
     ),
   );
+});
+
+test("signing out leads to the main page, not to the login page", async () => {
+  backend({
+    "POST /auth/refresh": session(person("active", "ACTIVE")),
+    "POST /auth/logout": [200, null],
+  });
+  show(
+    <>
+      <SiteHeader />
+      <AccountPage />
+    </>,
+  );
+  fireEvent.click(await screen.findByRole("button", { name: ru.Nav.logout }));
+  await vi.waitFor(() => expect(push).toHaveBeenCalledWith("/"));
+  await screen.findByRole("link", { name: ru.App.name });
+  expect(push.mock.calls.flat()).not.toContain("/login");
+});
+
+test("the map tells about the school that was chosen", async () => {
+  const school = { ...SCHOOL, address: "улица Мира, 1" };
+  backend({
+    "GET /places": [200, []],
+    "GET /schools": [200, [school, { ...school, id: "s2", name_ru: "Школа 2" }]],
+    "GET /schools/locations": [
+      200,
+      [{ school_id: "s1", latitude: 41.43, longitude: 76, exact: false }],
+    ],
+  });
+  show(
+    <SchoolMap
+      progress={[{ school: SCHOOL, recipients: 4, submitted: 1 }]}
+      schoolsWithStaff={[{ ...school, code: "1", is_active: true, staff_count: 7 }]}
+    />,
+  );
+  const list = await screen.findByLabelText<HTMLSelectElement>(ru.Map.school);
+  expect([...list.options].map((option) => option.text)).toEqual([ru.Map.choose, "Школа 1"]);
+  fireEvent.change(list, { target: { value: "s1" } });
+  const card = screen.getByRole("status");
+  expect(card.textContent).toContain("Школа 1улица Мира, 1Сотрудников: 7Ответы: 1 из 4 · 25%");
+  expect(card.textContent).toContain(ru.Map.approximate);
+  expect(screen.getByText(/неизвестно: 1/)).toBeTruthy();
+});
+
+test("the map marks the school of the person, and has a tab for everyone", async () => {
+  backend({
+    "POST /auth/refresh": session(person("active", "ACTIVE")),
+    "GET /places": [200, []],
+    "GET /schools": [200, [{ ...SCHOOL, address: "" }]],
+    "GET /schools/locations": [
+      200,
+      [{ school_id: "s1", latitude: 41.43, longitude: 76, exact: true }],
+    ],
+  });
+  show(
+    <>
+      <SiteHeader />
+      <MapPage />
+    </>,
+  );
+  expect((await screen.findByRole("link", { name: ru.Nav.map })).getAttribute("href")).toBe("/map");
+  const own = await screen.findByText(`${ru.Map.yours}:`, { exact: false });
+  expect(own.textContent).toBe("Ваша школа: Школа 1");
+  expect(document.querySelector(".map-pin")).toBeTruthy();
+  expect(requests.some(({ path }) => path.startsWith("/admin"))).toBe(false);
 });

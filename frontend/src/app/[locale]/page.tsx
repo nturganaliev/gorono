@@ -4,6 +4,7 @@ import { useTranslations } from "next-intl";
 import { MyAssignments } from "@/components/assignment/my-assignments";
 import { useAuth } from "@/components/auth-provider";
 import { Hero } from "@/components/hero";
+import { SchoolMapSection } from "@/components/school-map-section";
 import { Overview } from "@/components/progress/overview";
 import { Link } from "@/i18n/navigation";
 import type { User } from "@/lib/types";
@@ -27,6 +28,7 @@ export default function HomePage() {
           </Link>
         </div>
       </Hero>
+      <SchoolMapSection />
     </>
   );
 }

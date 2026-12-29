@@ -91,7 +91,9 @@ def world(migrated_url: str, monkeypatch: pytest.MonkeyPatch) -> Iterator[World]
     engine = get_engine()
     with engine.begin() as connection:
         tables = ", ".join(
-            table.name for table in Base.metadata.sorted_tables if table.name != "places"
+            table.name
+            for table in Base.metadata.sorted_tables
+            if table.name not in ("places", "school_locations")
         )
         # Places come with the migrations.
         connection.execute(text(f"TRUNCATE {tables}"))

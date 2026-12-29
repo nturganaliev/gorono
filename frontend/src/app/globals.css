@@ -850,6 +850,299 @@ fieldset .checkbox input {
   background: var(--soft);
 }
 
+/* The map of schools. */
+main > .status:first-child {
+  margin-top: 0;
+}
+
+.map-tools {
+  display: grid;
+  grid-template-columns: 1fr 2fr;
+  gap: 1rem;
+  margin-bottom: 1rem;
+}
+
+.map-tools .field {
+  margin: 0;
+  min-width: 0;
+}
+
+.map-tools select {
+  width: 100%;
+}
+
+.map-body {
+  position: relative;
+}
+
+.map-frame {
+  position: relative;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: linear-gradient(160deg, #fbfdfe, #e3edf3);
+  box-shadow: var(--shadow);
+  touch-action: pan-y;
+  user-select: none;
+}
+
+.map-frame[data-zoomed="true"] {
+  cursor: grab;
+  touch-action: none;
+}
+
+.map-frame[data-near="true"] {
+  cursor: pointer;
+}
+
+.map-frame[data-dragging="true"] {
+  cursor: grabbing;
+}
+
+.map-frame svg {
+  display: block;
+  width: 100%;
+}
+
+.map-drawing {
+  transition: transform 0.45s ease;
+}
+
+.map-frame[data-dragging="true"] .map-drawing {
+  transition: none;
+}
+
+.map path {
+  vector-effect: non-scaling-stroke;
+}
+
+.land {
+  fill: #d9e8d5;
+  stroke: #fff;
+  stroke-width: 2px;
+  stroke-linejoin: round;
+  transition: fill 0.15s;
+}
+
+.land:nth-of-type(even) {
+  fill: #e8eed6;
+}
+
+.land:hover {
+  fill: #cbe0c9;
+}
+
+.land[data-chosen="true"] {
+  fill: #f8e6b8;
+}
+
+.river {
+  fill: none;
+  stroke: #7db7d3;
+  stroke-width: 1.5px;
+  pointer-events: none;
+}
+
+.lake {
+  fill: #7db7d3;
+  pointer-events: none;
+}
+
+.dot {
+  color: var(--accent);
+  pointer-events: none;
+}
+
+.dot path {
+  fill: none;
+  stroke: currentcolor;
+  stroke-linecap: round;
+  stroke-width: 9px;
+}
+
+.dot .rim {
+  stroke: #fff;
+  stroke-width: 12px;
+}
+
+/* One colour, darker for more answers. */
+.map .high {
+  color: #0b3a50;
+}
+
+.map .middle {
+  color: #2b86a8;
+}
+
+.map .low {
+  color: #8fd0e6;
+}
+
+.map .none {
+  color: #fff;
+}
+
+.dot.low .rim,
+.dot.none .rim {
+  stroke: #45647a;
+  stroke-width: 11px;
+}
+
+.dot.active path {
+  stroke: var(--sun);
+  stroke-width: 16px;
+}
+
+.dot.active .rim {
+  stroke: var(--accent-dark);
+  stroke-width: 21px;
+}
+
+.map-name {
+  position: absolute;
+  padding: 0 0.25rem;
+  color: #2f4a3a;
+  font-size: clamp(0.625rem, 1.6vw, 0.9375rem);
+  font-weight: 600;
+  text-shadow:
+    0 0 3px #fff,
+    0 0 3px #fff,
+    0 0 6px #fff;
+  white-space: nowrap;
+  transform: translate(-50%, 0.75rem);
+  pointer-events: none;
+}
+
+.map-pin,
+.map-own svg {
+  fill: #d43d2a;
+  stroke: #fff;
+  stroke-width: 2px;
+}
+
+.map-pin circle,
+.map-own circle {
+  fill: #fff;
+  stroke: none;
+}
+
+/* The tip stands on the school. */
+.map-frame .map-pin {
+  position: absolute;
+  width: 2.25rem;
+  height: 3rem;
+  filter: drop-shadow(0 2px 3px rgb(12 63 86 / 45%));
+  transform: translate(-50%, -97%);
+  transition:
+    left 0.45s ease,
+    top 0.45s ease;
+}
+
+.map-frame[data-dragging="true"] .map-pin {
+  transition: none;
+}
+
+.map-own {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+.map-own svg {
+  flex: none;
+  width: 1.125rem;
+  height: 1.5rem;
+}
+
+.map-zoom {
+  position: absolute;
+  top: 0.75rem;
+  right: 0.75rem;
+  display: grid;
+  gap: 0.25rem;
+}
+
+.map-zoom button {
+  width: 2.75rem;
+  height: 2.75rem;
+  padding: 0;
+  font-size: 1.375rem;
+  line-height: 1;
+}
+
+.map-card {
+  position: absolute;
+  z-index: 1;
+  top: var(--top);
+  left: var(--left);
+  display: grid;
+  gap: 0.125rem;
+  width: max-content;
+  max-width: min(20rem, 60%);
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: #fff;
+  box-shadow: 0 6px 24px rgb(12 63 86 / 22%);
+  font-size: 0.9375rem;
+  transform: translate(var(--shift-x), var(--shift-y));
+  pointer-events: none;
+}
+
+.map-card small {
+  color: var(--muted);
+}
+
+.map-key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1.25rem;
+  margin: 0.75rem 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.875rem;
+}
+
+.map-key li {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+.key {
+  width: 0.75rem;
+  height: 0.75rem;
+  border: 1px solid #45647a;
+  border-radius: 50%;
+  background: currentcolor;
+}
+
+.map > p {
+  margin: 0.5rem 0 0;
+}
+
+/* No room beside the dots: the school is described under the map. */
+@media (max-width: 40rem) {
+  .map-tools {
+    grid-template-columns: 1fr;
+  }
+
+  .map-card {
+    position: static;
+    width: auto;
+    max-width: none;
+    margin-top: 0.75rem;
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .map-drawing,
+  .map-frame .map-pin {
+    transition: none;
+  }
+}
+
 @media (max-width: 40rem) {
   .shares li {
     grid-template-columns: 1fr 9.5rem;

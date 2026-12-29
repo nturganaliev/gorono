@@ -20,12 +20,15 @@ type Auth = {
   /** New details of the same signed-in person. */
   update: (user: User) => void;
   logout: () => Promise<void>;
+  /** The person pressed "Sign out", so no page asks to sign in again. */
+  leaving: boolean;
 };
 
 const AuthContext = createContext<Auth | null>(null);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>();
+  const [leaving, setLeaving] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -42,7 +45,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const auth = useMemo<Auth>(
     () => ({
       user,
+      leaving,
       accept(session) {
+        setLeaving(false);
         setAccessToken(session.access_token);
         setUser(session.user);
       },
@@ -50,10 +55,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       async logout() {
         await apiFetch("/auth/logout", { method: "POST" });
         setAccessToken(null);
+        setLeaving(true);
         setUser(null);
       },
     }),
-    [user],
+    [user, leaving],
   );
 
   return <AuthContext value={auth}>{children}</AuthContext>;
@@ -65,20 +71,21 @@ export function useAuth(): Auth {
   return auth;
 }
 
-/** The user, or nothing while the login is restored. Signed-out visitors go to the login page. */
+/** The user, or nothing while the login is restored. Visitors go to the login page. */
 export function useSignedInUser(): User | null | undefined {
-  const { user } = useAuth();
+  const { user, leaving } = useAuth();
   const router = useRouter();
   const pathname = usePathname();
   const wasSignedIn = useRef(false);
   useEffect(() => {
     if (user) wasSignedIn.current = true;
     if (user !== null) return;
-    // Back to this page after signing in, but not after "Sign out": the next person may differ.
+    if (leaving) return router.replace("/");
+    // Back to this page after signing in, but not when the login ran out: the next person may differ.
     const next =
       wasSignedIn.current || pathname === "/" ? "" : `?next=${encodeURIComponent(pathname)}`;
     router.replace(`/login${next}`);
-  }, [user, router, pathname]);
+  }, [user, leaving, router, pathname]);
   return user;
 }
 

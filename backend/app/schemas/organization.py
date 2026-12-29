@@ -37,6 +37,14 @@ class SchoolChoice(PublicSchool):
     address: str
 
 
+class SchoolPoint(Output):
+    school_id: UUID
+    latitude: float
+    longitude: float
+    # Otherwise it is only the middle of the village or city.
+    exact: bool
+
+
 class SchoolOut(SchoolChoice):
     code: str
     is_active: bool

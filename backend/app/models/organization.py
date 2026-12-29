@@ -14,7 +14,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from app.models.base import Entity, enum_type
+from app.models.base import Base, Entity, enum_type
 from app.models.enums import Locale, MembershipStatus, Role, UserStatus
 
 
@@ -27,6 +27,19 @@ class Place(Entity):
     parent_id: Mapped[UUID | None] = mapped_column(ForeignKey("places.id"))
     name_ru: Mapped[str] = mapped_column(String(100))
     name_ky: Mapped[str] = mapped_column(String(100))
+    # The middle of the village or city, where it is known.
+    latitude: Mapped[float | None]
+    longitude: Mapped[float | None]
+
+
+class SchoolLocation(Base):
+    """Where the school with this register code stands, also for schools not loaded yet."""
+
+    __tablename__ = "school_locations"
+
+    code: Mapped[str] = mapped_column(String(32), primary_key=True)
+    latitude: Mapped[float]
+    longitude: Mapped[float]
 
 
 class School(Entity):
