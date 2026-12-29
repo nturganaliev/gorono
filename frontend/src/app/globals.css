@@ -1121,6 +1121,15 @@ main > .status:first-child {
   margin: 0.5rem 0 0;
 }
 
+.map-source {
+  position: absolute;
+  right: 0.5rem;
+  bottom: 0.25rem;
+  color: var(--muted);
+  font-size: 0.6875rem;
+  text-decoration: none;
+}
+
 /* No room beside the dots: the school is described under the map. */
 @media (max-width: 40rem) {
   .map-tools {

@@ -856,7 +856,6 @@ test("the map tells about the school that was chosen", async () => {
   const card = screen.getByRole("status");
   expect(card.textContent).toContain("Школа 1улица Мира, 1Сотрудников: 7Ответы: 1 из 4 · 25%");
   expect(card.textContent).toContain(ru.Map.approximate);
-  expect(screen.getByText(/неизвестно: 1/)).toBeTruthy();
 });
 
 test("the map marks the school of the person, and has a tab for everyone", async () => {

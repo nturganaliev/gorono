@@ -209,7 +209,6 @@ export default function SchoolMap({ own, progress, schoolsWithStaff }: SchoolMap
     );
   const kind = (point: Point) => (progress ? level(rows.get(point.school.id)) : "plain");
   const dot = (point: Point) => `M${point.x.toFixed(2)} ${point.y.toFixed(2)}h0`;
-  const missing = schools.data.length - points.length;
 
   return (
     <div className="map">
@@ -254,7 +253,7 @@ export default function SchoolMap({ own, progress, schoolsWithStaff }: SchoolMap
           data-dragging={dragging}
           data-near={!!hovered}
           onPointerDown={(event) => {
-            if ((event.target as Element).closest("button")) return;
+            if ((event.target as Element).closest("button, a")) return;
             drag.current = { x: event.clientX, y: event.clientY, view, moved: false };
           }}
           onPointerMove={onPointerMove}
@@ -275,7 +274,7 @@ export default function SchoolMap({ own, progress, schoolsWithStaff }: SchoolMap
             const moved = drag.current?.moved;
             drag.current = null;
             const target = event.target as Element;
-            if (moved || target.closest("button")) return;
+            if (moved || target.closest("button, a")) return;
             const point = nearest(event);
             if (point) return setChosen(point.school.id);
             const id = target.getAttribute("data-district");
@@ -342,6 +341,15 @@ export default function SchoolMap({ own, progress, schoolsWithStaff }: SchoolMap
               {PIN}
             </svg>
           )}
+          {/* The licence of the drawing asks for this name: ADR 0012. */}
+          <a
+            className="map-source"
+            href="https://www.openstreetmap.org/copyright"
+            rel="noreferrer"
+            target="_blank"
+          >
+            © OpenStreetMap
+          </a>
           <div className="map-zoom">
             <button
               type="button"
@@ -415,15 +423,6 @@ export default function SchoolMap({ own, progress, schoolsWithStaff }: SchoolMap
           ))}
         </ul>
       )}
-      <p>
-        <small>
-          {t("shown", { count: points.length })}.{" "}
-          {missing > 0 && `${t("missing", { count: missing })} `}
-          <a href="https://www.openstreetmap.org/copyright" rel="noreferrer" target="_blank">
-            {t("source")}
-          </a>
-        </small>
-      </p>
     </div>
   );
 }
