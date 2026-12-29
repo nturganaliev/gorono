@@ -8,6 +8,7 @@ import { ErrorMessage, Field, Select, useAction } from "@/components/form";
 import { LoadState } from "@/components/load-state";
 import { Pager } from "@/components/pager";
 import { EditDialog, InviteDialog } from "@/components/users/dialogs";
+import { ResetDialog } from "@/components/users/reset-dialog";
 import { Pill } from "@/components/pill";
 import { Link } from "@/i18n/navigation";
 import { apiFetch } from "@/lib/api";
@@ -70,12 +71,10 @@ export default function UsersPage() {
     setFilter({ ...filter, ...values });
   }
 
-  async function post(user: User, action: Exclude<Action, "change">) {
-    const path = action === "resetPassword" ? "password-reset" : action;
+  async function post(user: User, action: Exclude<Action, "change" | "resetPassword">) {
     if (action === "delete") await apiFetch(`/admin/users/${user.id}`, { method: "DELETE" });
-    else await apiFetch(`/admin/users/${user.id}/${path}`, { method: "POST" });
+    else await apiFetch(`/admin/users/${user.id}/${action}`, { method: "POST" });
     if (action === "invite") setNotice(t("Users.invitationSent", { email: user.email }));
-    else if (action === "resetPassword") setNotice(t("Users.resetSent", { email: user.email }));
     else setNotice(null);
     setOpen(null);
     users.reload();
@@ -262,18 +261,23 @@ export default function UsersPage() {
           }}
         />
       )}
-      {(open?.action === "reject" ||
-        open?.action === "suspend" ||
-        open?.action === "delete" ||
-        open?.action === "resetPassword") && (
+      {open?.action === "resetPassword" && (
+        <ResetDialog
+          user={open.user}
+          onClose={() => setOpen(null)}
+          onLinkSent={() => {
+            setNotice(t("Users.resetSent", { email: open.user.email }));
+            setOpen(null);
+          }}
+        />
+      )}
+      {(open?.action === "reject" || open?.action === "suspend" || open?.action === "delete") && (
         <ConfirmDialog
           title={t(`Users.${open.action}Question`)}
           text={t(`Users.${open.action}Text`, { name: fullName(open.user) })}
           confirm={t(`Users.${open.action}`)}
           onClose={() => setOpen(null)}
-          onConfirm={() =>
-            post(open.user, open.action as "reject" | "suspend" | "delete" | "resetPassword")
-          }
+          onConfirm={() => post(open.user, open.action as "reject" | "suspend" | "delete")}
         />
       )}
       {(open?.action === "grant" || open?.action === "revoke") && (

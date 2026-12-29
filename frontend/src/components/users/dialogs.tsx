@@ -5,17 +5,10 @@ import { useState } from "react";
 import { Dialog } from "@/components/dialog";
 import { Field, Form, Select } from "@/components/form";
 import { LoadState } from "@/components/load-state";
+import { SchoolPicker } from "@/components/place-select";
 import { LANGUAGE_NAMES, routing } from "@/i18n/routing";
 import { apiFetch } from "@/lib/api";
-import {
-  hasSchool,
-  RESPONDENT_ROLES,
-  ROLES,
-  schoolName,
-  type Role,
-  type School,
-  type User,
-} from "@/lib/types";
+import { hasSchool, RESPONDENT_ROLES, ROLES, type Role, type School, type User } from "@/lib/types";
 import { useApi } from "@/lib/use-api";
 
 type EditProps = { user: User; onClose: () => void; onSaved: (user: User) => void };
@@ -102,7 +95,6 @@ type RoleAndSchoolProps = {
 
 function RoleAndSchool({ roles, schools, role, setRole, currentId }: RoleAndSchoolProps) {
   const t = useTranslations();
-  const locale = useLocale();
   return (
     <>
       <Select
@@ -117,18 +109,10 @@ function RoleAndSchool({ roles, schools, role, setRole, currentId }: RoleAndScho
         ))}
       </Select>
       {hasSchool(role) && (
-        <Select name="school_id" label={t("Fields.school")} defaultValue={currentId ?? ""} required>
-          <option value="" disabled>
-            {t("Fields.choose")}
-          </option>
-          {schools
-            .filter((school) => school.is_active || school.id === currentId)
-            .map((school) => (
-              <option key={school.id} value={school.id}>
-                {schoolName(school, locale)}
-              </option>
-            ))}
-        </Select>
+        <SchoolPicker
+          schools={schools.filter((school) => school.is_active || school.id === currentId)}
+          currentId={currentId}
+        />
       )}
     </>
   );

@@ -59,7 +59,8 @@ services:
   pebble:
     image: ghcr.io/letsencrypt/pebble:2.10.3
     command: ["-config", "/pebble.json", "-strict"]
-    environment: {PEBBLE_VA_NOSLEEP: "1"}
+    # By default it refuses 5% of requests at random, and certbot retries each only once.
+    environment: {PEBBLE_VA_NOSLEEP: "1", PEBBLE_WFE_NONCEREJECT: "0"}
     volumes: ["./pebble.json:/pebble.json:ro"]
     networks: [public]
   web:

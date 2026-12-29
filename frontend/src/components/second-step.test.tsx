@@ -26,6 +26,7 @@ const admin = (mfa_enabled: boolean): User => ({
   mfa_enabled,
   is_invited: false,
   can_be_deleted: false,
+  must_change_password: false,
   membership: { role: "GORONO_ADMIN", school: null, can_view_answers: true },
 });
 const session = (enabled: boolean) => ({ access_token: "t", user: admin(enabled) });

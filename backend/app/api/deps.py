@@ -36,6 +36,8 @@ def active_user(user: SignedInUser) -> User:
         or membership.status != MembershipStatus.ACTIVE
     ):
         raise AppError(403, "account_not_active", "The account is not approved")
+    if user.must_change_password:
+        raise AppError(403, "password_change_required", "Choose your own password first")
     return user
 
 

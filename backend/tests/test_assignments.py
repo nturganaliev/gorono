@@ -13,6 +13,7 @@ from app.models import AnonymousResponse, AssignmentRecipient, SurveyResponse, U
 from app.models.enums import Role, UserStatus
 from app.schemas.assignment import AnswersInput
 from app.schemas.survey import SurveyContent
+from app.services import notifications
 from app.services.responses import check
 from tests.test_surveys import SURVEYS, Json, content, question, survey
 from tests.world import API, World
@@ -370,3 +371,73 @@ def test_answers_are_checked_against_the_questions() -> None:
         {str(uuid4()): "x"},
     ):
         assert codes(good | bad) == ["invalid"], bad
+
+
+@pytest.mark.parametrize("mode", ["ANONYMOUS", "IDENTIFIED"])
+def test_a_survey_nobody_answered_goes_back_to_a_draft(world: World, mode: str) -> None:
+    admin, school = world.admin(), world.school()
+    world.user("t@example.org", Role.TEACHER, school)
+    item = question()
+    id_ = publish(admin, content(item), anonymity_mode=mode)
+    path = f"{SURVEYS}/{id_}"
+    given = assign(admin, id_, roles=["TEACHER"])
+    notifications.run_scheduled(world.session)
+    teacher = world.login("t@example.org")
+    assert len(teacher.get(MINE).json()) == len(teacher.get(f"{API}/notifications").json()) == 1
+    assert teacher.post(f"{path}/unpublish").status_code == 403
+    assert admin.get(SURVEYS).json()[0]["can_unpublish"] is True
+
+    withdrawn = admin.post(f"{path}/unpublish")
+    assert withdrawn.status_code == 200, withdrawn.text
+    body = withdrawn.json()
+    assert (body["status"], body["versions"], body["has_unpublished_changes"]) == (
+        "DRAFT",
+        [],
+        True,
+    )
+    assert body["content"]["sections"][0]["questions"][0]["id"] == item["id"]
+    assert teacher.get(MINE).json() == teacher.get(f"{API}/notifications").json() == []
+    late = {"attempt": 1, "answers": {item["id"]: "да"}}
+    assert teacher.post(f"{MINE}/{given['id']}/submit", json=late).status_code == 404
+    event = world.audit()[-1]
+    assert (event.action, event.details) == ("survey.unpublished", {"assignments": 1})
+    assert admin.get(f"{API}/admin/audit-events").status_code == 200
+    assert admin.post(f"{path}/unpublish").json()["code"] == "survey_not_published"
+
+    # Published again it starts anew; one answer, and it stays for good.
+    assert (
+        admin.post(f"{path}/publish", json={"revision": 1}).json()["versions"][0]["version_number"]
+        == 1
+    )
+    given = assign(admin, id_, roles=["TEACHER"])
+    assert teacher.post(f"{MINE}/{given['id']}/submit", json=late).status_code == 204
+    assert admin.get(SURVEYS).json()[0]["can_unpublish"] is False
+    refused = admin.post(f"{path}/unpublish")
+    assert (refused.status_code, refused.json()["code"]) == (409, "survey_has_answers")
+    for statement in ("DELETE FROM survey_versions", "DELETE FROM survey_assignments"):
+        world.session.rollback()
+        with pytest.raises(DBAPIError, match="violates foreign key"):
+            world.session.execute(text(statement))
+    world.session.rollback()
+    assert len(teacher.get(MINE).json()) == 1
+
+
+def test_a_started_answer_keeps_the_survey_published(world: World) -> None:
+    admin, school = world.admin(), world.school()
+    world.user("t@example.org", Role.TEACHER, school)
+    item = question()
+    id_ = publish(admin, content(item))
+    given = assign(admin, id_, roles=["TEACHER"])
+    draft = {"attempt": 1, "answers": {item["id"]: "д"}}
+    teacher = world.login("t@example.org")
+    assert teacher.put(f"{MINE}/{given['id']}/draft", json=draft).status_code == 204
+    assert admin.get(SURVEYS).json()[0]["can_unpublish"] is False
+    assert admin.post(f"{SURVEYS}/{id_}/unpublish").json()["code"] == "survey_has_answers"
+
+
+def test_an_unassigned_or_archived_survey_can_be_returned_and_deleted(world: World) -> None:
+    admin = world.admin()
+    path = f"{SURVEYS}/{publish(admin)}"
+    admin.post(f"{path}/archive")
+    assert admin.post(f"{path}/unpublish").json()["status"] == "DRAFT"
+    assert admin.delete(path).status_code == 204

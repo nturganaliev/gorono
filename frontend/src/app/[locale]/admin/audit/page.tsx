@@ -60,7 +60,11 @@ export default function AuditPage() {
                   {(locale === "ky" ? event.subject_name_ky : event.subject_name_ru) ??
                     // What was deleted has no name any more; a survey left its code.
                     (event.details.code as string | undefined) ??
-                    (event.action.startsWith("user.") ? t("Audit.deletedUser") : "")}
+                    (event.action.startsWith("user.")
+                      ? t("Audit.deletedUser")
+                      : event.action.startsWith("assignment.")
+                        ? t("Audit.deletedAssignment")
+                        : "")}
                 </td>
                 <td data-label={t("Audit.actor")}>{event.actor_name ?? t("Audit.system")}</td>
               </tr>

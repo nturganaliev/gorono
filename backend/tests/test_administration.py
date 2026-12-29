@@ -36,7 +36,7 @@ def test_every_admin_endpoint_is_closed_to_everyone_else(world: World) -> None:
         if path.startswith(f"{API}/admin/")
         for method in methods
     ]
-    assert len(endpoints) == 44
+    assert len(endpoints) == 46
     for template, method in endpoints:
         path = template.format(
             user_id=victim.id,
@@ -327,3 +327,62 @@ def test_only_a_school_never_used_can_be_deleted(world: World) -> None:
     event = world.audit()[-1]
     assert (event.action, event.details) == ("school.deleted", {"code": SCHOOL["code"]})
     assert admin.get(f"{API}/admin/audit-events").status_code == 200
+
+
+@pytest.mark.parametrize("change", [True, False])
+def test_a_temporary_password_replaces_the_old_one(world: World, change: bool) -> None:
+    admin, school = world.admin(), world.school()
+    teacher = world.user("t@example.org", Role.TEACHER, school)
+    old = world.login("t@example.org")
+    path = f"{API}/admin/users/{teacher.id}/temporary-password"
+    answer = admin.post(path, json={"change_at_login": change})
+    assert (answer.status_code, answer.headers["cache-control"]) == (200, "no-store")
+    password = answer.json()["password"]
+    assert old.get(f"{API}/auth/me").status_code == 401
+    wrong = {"email": "t@example.org", "password": PASSWORD}
+    assert world.client().post(f"{API}/auth/login", json=wrong).status_code == 401
+    event = world.audit()[-1]
+    assert (event.action, event.details) == (
+        "user.temporary_password_set",
+        {"change_at_login": change},
+    )
+
+    client = world.login("t@example.org", password)
+    assert client.get(f"{API}/auth/me").json()["must_change_password"] is change
+    work = client.get(f"{API}/assignments")
+    if not change:
+        assert work.status_code == 200
+        return
+    assert (work.status_code, work.json()["code"]) == (403, "password_change_required")
+    path = f"{API}/auth/password/change"
+    same = client.post(path, json={"current_password": password, "password": password})
+    assert (same.status_code, same.json()["code"]) == (422, "password_same")
+    own = {"current_password": password, "password": "my own password"}
+    changed = client.post(path, json=own).json()
+    assert changed["user"]["must_change_password"] is False
+    assert world.login("t@example.org", "my own password").get(f"{API}/assignments").is_success
+
+
+def test_who_cannot_get_a_temporary_password(world: World) -> None:
+    admin, school = world.admin(), world.school()
+    other = world.user("other@example.org", Role.GORONO_ADMIN)
+    blocked = world.user("b@example.org", school=school, status=UserStatus.SUSPENDED)
+    me = admin.get(f"{API}/auth/me").json()["id"]
+    for user_id, code in (
+        (other.id, "administrator_password"),
+        (blocked.id, "wrong_status"),
+        (me, "own_account"),
+    ):
+        answer = admin.post(f"{API}/admin/users/{user_id}/temporary-password", json={})
+        assert (answer.status_code, answer.json()["code"]) == (409, code)
+
+
+def test_a_link_also_ends_a_temporary_password(world: World) -> None:
+    admin, school = world.admin(), world.school()
+    teacher = world.user("t@example.org", Role.TEACHER, school)
+    path = f"{API}/admin/users/{teacher.id}"
+    assert admin.post(f"{path}/temporary-password", json={}).is_success
+    admin.post(f"{path}/password-reset")
+    own = {"token": link_token(world.deliver()), "password": "my own password"}
+    assert world.client().post(f"{API}/auth/password/reset", json=own).status_code == 204
+    assert world.login("t@example.org", "my own password").get(f"{API}/assignments").is_success

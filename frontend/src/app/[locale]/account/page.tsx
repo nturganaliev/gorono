@@ -3,11 +3,12 @@
 import { useLocale, useTranslations } from "next-intl";
 import { useState } from "react";
 import { useAuth, useSignedInUser } from "@/components/auth-provider";
-import { Field, Form, NewPasswordField, Select } from "@/components/form";
+import { ChangePassword } from "@/components/change-password";
+import { Form, Select } from "@/components/form";
 import { Link, useRouter } from "@/i18n/navigation";
 import { LANGUAGE_NAMES, routing } from "@/i18n/routing";
 import { apiFetch } from "@/lib/api";
-import { fullName, schoolName, type Session, type User } from "@/lib/types";
+import { fullName, schoolName, type User } from "@/lib/types";
 
 export default function AccountPage() {
   const t = useTranslations();
@@ -84,7 +85,6 @@ function Language({ user }: { user: User }) {
 
 function Password() {
   const t = useTranslations();
-  const { accept } = useAuth();
   const [changes, setChanges] = useState(0);
   return (
     <section className="status narrow">
@@ -92,24 +92,7 @@ function Password() {
       <p>{t("Account.passwordText")}</p>
       {changes > 0 && <p role="status">{t("Account.passwordChanged")}</p>}
       {/* The key empties the fields after a change. */}
-      <Form
-        key={changes}
-        submit={t("Account.changePassword")}
-        onSubmit={async (body) => {
-          accept(await apiFetch<Session>("/auth/password/change", { method: "POST", body }));
-          setChanges(changes + 1);
-        }}
-      >
-        <Field
-          name="current_password"
-          type="password"
-          autoComplete="current-password"
-          label={t("Account.current")}
-          maxLength={128}
-          required
-        />
-        <NewPasswordField label={t("Fields.newPassword")} />
-      </Form>
+      <ChangePassword key={changes} onDone={() => setChanges(changes + 1)} />
     </section>
   );
 }

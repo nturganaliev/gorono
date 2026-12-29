@@ -1,12 +1,14 @@
 "use client";
 
 import { useLocale, useTranslations } from "next-intl";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { apiFetch } from "@/lib/api";
+import { isWithin, placeLine } from "@/lib/places";
 import { endOfDay, startOfDay } from "@/lib/format";
 import type { Survey } from "@/lib/survey";
 import {
   fullName,
+  hasSchool,
   RESPONDENT_ROLES,
   schoolName,
   type Page,
@@ -14,6 +16,7 @@ import {
   type School,
   type User,
 } from "@/lib/types";
+import { PlaceSelect, usePlaces } from "../place-select";
 import { Dialog } from "../dialog";
 import { ErrorMessage, Field, Form, useAction } from "../form";
 
@@ -21,6 +24,8 @@ type Props = { survey: Survey; schools: School[]; onCreated: () => void };
 
 const toggle = <T,>(items: T[], item: T) =>
   items.includes(item) ? items.filter((value) => value !== item) : [...items, item];
+
+const SCHOOL_ROLES = RESPONDENT_ROLES.filter(hasSchool);
 
 export function AssignForm({ survey, schools, onCreated }: Props) {
   const t = useTranslations("Assign");
@@ -30,8 +35,18 @@ export function AssignForm({ survey, schools, onCreated }: Props) {
   const [roles, setRoles] = useState<RespondentRole[]>([]);
   const [schoolIds, setSchoolIds] = useState<string[]>([]);
   const [people, setPeople] = useState<User[]>([]);
+  const places = usePlaces();
+  const [place, setPlace] = useState("");
   const [unlimited, setUnlimited] = useState(false);
   const [confirm, setConfirm] = useState<{ body: object; count: number } | null>(null);
+  // School 2 comes before school 10.
+  const open = schools
+    .filter((school) => school.is_active)
+    .sort((a, b) =>
+      schoolName(a, locale).localeCompare(schoolName(b, locale), locale, { numeric: true }),
+    );
+  // To the API no school means all of them: later ones too, and specialists, who have no school.
+  const everySchool = open.length > 1 && schoolIds.length === open.length;
   const permanent = survey.kind === "PERMANENT";
   const chosen = roles.length + schoolIds.length + people.length > 0;
   // What will be assigned is the latest published version, whatever the draft says now.
@@ -40,46 +55,41 @@ export function AssignForm({ survey, schools, onCreated }: Props) {
   return (
     <section className="panel">
       <h2>{t("new")}</h2>
-      <fieldset>
-        <legend>{t("roles")}</legend>
-        <small>{t("rolesHint")}</small>
-        {RESPONDENT_ROLES.map((role) => (
-          <label className="checkbox" key={role}>
-            <input
-              type="checkbox"
-              checked={roles.includes(role)}
-              onChange={() => setRoles(toggle(roles, role))}
-            />
-            {roleName(role)}
-          </label>
-        ))}
-      </fieldset>
-      <fieldset>
-        <legend>{t("schools")}</legend>
-        <small>{t("schoolsHint")}</small>
-        <div className="choices">
-          {schools
-            .filter((school) => school.is_active)
-            .map((school) => (
-              <label className="checkbox" key={school.id}>
-                <input
-                  type="checkbox"
-                  checked={schoolIds.includes(school.id)}
-                  onChange={() => setSchoolIds(toggle(schoolIds, school.id))}
-                />
-                {schoolName(school, locale)}
-              </label>
-            ))}
-        </div>
-      </fieldset>
+      <Choices
+        title={t("roles")}
+        hint={t("rolesHint")}
+        options={RESPONDENT_ROLES.map((role) => ({ id: role, name: roleName(role) }))}
+        chosen={roles}
+        onChange={setRoles}
+      />
+      <Choices
+        title={t("schools")}
+        hint={t("schoolsHint")}
+        options={open
+          .filter((school) => isWithin(places, school, place))
+          .map((school) => ({
+            id: school.id,
+            name: schoolName(school, locale),
+            note: placeLine(places, school, locale),
+          }))}
+        chosen={schoolIds}
+        onChange={setSchoolIds}
+      >
+        {open.some((school) => school.place_id) && (
+          <div className="filters">
+            <PlaceSelect places={places} value={place} onChange={setPlace} filter />
+          </div>
+        )}
+        {schoolIds.length > 0 && <p role="status">{t("chosen", { count: schoolIds.length })}</p>}
+      </Choices>
       <PeoplePicker people={people} onChange={setPeople} />
       <Form
         submit={t("submit")}
         onSubmit={async (values) => {
           const audience = {
             survey_id: survey.id,
-            roles,
-            school_ids: schoolIds,
+            roles: everySchool && !roles.length ? SCHOOL_ROLES : roles,
+            school_ids: everySchool ? [] : schoolIds,
             user_ids: people.map((person) => person.id),
           };
           const { recipients } = await apiFetch<{ recipients: number }>(
@@ -148,6 +158,66 @@ export function AssignForm({ survey, schools, onCreated }: Props) {
   );
 }
 
+type ChoicesProps<T> = {
+  title: string;
+  hint: string;
+  options: { id: T; name: string; note?: string }[];
+  chosen: T[];
+  onChange: (chosen: T[]) => void;
+  /** Shortens `options`; what is already chosen stays chosen. */
+  children?: ReactNode;
+};
+
+function Choices<T extends string>({
+  title,
+  hint,
+  options,
+  chosen,
+  onChange,
+  children,
+}: ChoicesProps<T>) {
+  const t = useTranslations("Assign");
+  const ids = options.map((option) => option.id);
+  const ticked = ids.filter((id) => chosen.includes(id)).length;
+  const all = ids.length > 0 && ticked === ids.length;
+  const others = chosen.filter((id) => !ids.includes(id));
+  return (
+    <fieldset>
+      <legend>{title}</legend>
+      <small>{hint}</small>
+      {children}
+      {options.length > 1 && (
+        <label className="checkbox">
+          <input
+            type="checkbox"
+            checked={all}
+            ref={(box) => {
+              if (box) box.indeterminate = ticked > 0 && !all;
+            }}
+            onChange={() => onChange(all ? others : [...others, ...ids])}
+          />
+          <strong>{t("selectAll")}</strong>
+        </label>
+      )}
+      <div className="choices">
+        {options.map(({ id, name, note }) => (
+          <label className="checkbox" key={id}>
+            <input
+              type="checkbox"
+              checked={chosen.includes(id)}
+              onChange={() => onChange(toggle(chosen, id))}
+            />
+            <span>
+              {name}
+              {note && <small>{note}</small>}
+            </span>
+          </label>
+        ))}
+      </div>
+    </fieldset>
+  );
+}
+
 type PeopleProps = { people: User[]; onChange: (people: User[]) => void };
 
 function PeoplePicker({ people, onChange }: PeopleProps) {
@@ -177,7 +247,15 @@ function PeoplePicker({ people, onChange }: PeopleProps) {
       <legend>{t("people")}</legend>
       <small>{t("peopleHint")}</small>
       {people.length > 0 && (
-        <ul>{people.map((user) => row(user, "remove", people.filter((p) => p !== user)))}</ul>
+        <ul>
+          {people.map((user) =>
+            row(
+              user,
+              "remove",
+              people.filter((p) => p !== user),
+            ),
+          )}
+        </ul>
       )}
       <form
         className="filters"

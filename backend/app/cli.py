@@ -3,6 +3,7 @@
 python -m app.cli create-admin: make the first Gorono administrator.
 python -m app.cli grant-answers: let an administrator see individual answers.
 python -m app.cli reset-second-step: for an administrator who lost the phone and the codes.
+python -m app.cli load-schools < FILE: add the schools of Naryn oblast from an Excel file.
 python -m app.cli status: say what needs attention; fails if anything does.
 """
 
@@ -16,7 +17,7 @@ from sqlalchemy.orm import Session
 from app.core.database import get_engine
 from app.core.errors import AppError
 from app.schemas.common import Email, Name, NewPassword
-from app.services import second_step
+from app.services import school_import, second_step
 from app.services.administration import bootstrap_admin, restore_answers_access
 from app.services.monitor import problems
 
@@ -47,6 +48,7 @@ def main() -> None:
     create.add_argument("--first-name", required=True)
     commands.add_parser("grant-answers").add_argument("--email", required=True)
     commands.add_parser("reset-second-step").add_argument("--email", required=True)
+    commands.add_parser("load-schools")
     commands.add_parser("status")
     args = parser.parse_args()
     if args.command == "status":
@@ -61,6 +63,13 @@ def main() -> None:
             with Session(get_engine()) as session:
                 restore_answers_access(session, args.email.lower())
             print("Access granted")
+            return
+        if args.command == "load-schools":
+            with Session(get_engine()) as session:
+                loaded = school_import.load(session, sys.stdin.buffer.read())
+            print(f"Added: {loaded.added}. Already here: {loaded.known}")
+            for village in loaded.unknown_villages:
+                print(f"Village not in the list, only the district is set: {village}")
             return
         if args.command == "reset-second-step":
             with Session(get_engine()) as session:

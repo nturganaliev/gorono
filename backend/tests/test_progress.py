@@ -329,6 +329,7 @@ def test_the_schedule_runs_by_day() -> None:
 
 def test_overview_shows_what_needs_attention(world: World) -> None:
     admin, (one, _) = world.admin(), two_schools(world)
+    person(world, "new", Role.TEACHER, world.school("s3"), UserStatus.PENDING_APPROVAL)
     person(world, "waiting", Role.TEACHER, one, UserStatus.PENDING_APPROVAL)
     item = question()
     teachers = assign(admin, publish(admin, content(item)), roles=["TEACHER"])
@@ -342,8 +343,8 @@ def test_overview_shows_what_needs_attention(world: World) -> None:
 
     found = admin.get(f"{API}/admin/overview")
     body = found.json()
-    assert (body["waiting"], body["invited"]) == (1, 0)
-    assert (body["active_schools"], body["staff"]) == (2, 8)
+    assert (body["waiting"], body["invited"]) == (2, 0)
+    assert (body["active_schools"], body["staffed_schools"], body["staff"]) == (3, 2, 8)
     assert {s["id"]: (s["submitted"], s["recipients"]) for s in body["surveys"]} == {
         teachers["id"]: (1, 2),
         directors["id"]: (2, 2),

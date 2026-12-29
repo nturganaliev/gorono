@@ -1,11 +1,32 @@
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import BigInteger, CheckConstraint, ForeignKey, Index, String, false, func, text
+from sqlalchemy import (
+    BigInteger,
+    CheckConstraint,
+    ForeignKey,
+    Index,
+    String,
+    UniqueConstraint,
+    false,
+    func,
+    text,
+)
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.models.base import Entity, enum_type
 from app.models.enums import Locale, MembershipStatus, Role, UserStatus
+
+
+class Place(Entity):
+    """An oblast; a district or city in it; a village in a district."""
+
+    __tablename__ = "places"
+    __table_args__ = (UniqueConstraint("parent_id", "name_ru"),)
+
+    parent_id: Mapped[UUID | None] = mapped_column(ForeignKey("places.id"))
+    name_ru: Mapped[str] = mapped_column(String(100))
+    name_ky: Mapped[str] = mapped_column(String(100))
 
 
 class School(Entity):
@@ -15,6 +36,8 @@ class School(Entity):
     name_ru: Mapped[str] = mapped_column(String(255))
     name_ky: Mapped[str] = mapped_column(String(255))
     address: Mapped[str] = mapped_column(String(500), default="")
+    # The village, or the city or district if the village is not known.
+    place_id: Mapped[UUID | None] = mapped_column(ForeignKey("places.id"))
     is_active: Mapped[bool] = mapped_column(default=True)
     updated_at: Mapped[datetime] = mapped_column(server_default=func.now(), onupdate=func.now())
 
@@ -68,6 +91,8 @@ class User(Entity):
     preferred_locale: Mapped[Locale] = mapped_column(enum_type(Locale, "preferred_locale"))
     status: Mapped[UserStatus] = mapped_column(enum_type(UserStatus, "status"))
     email_verified_at: Mapped[datetime | None]
+    # Somebody else knows the password: nothing works until the person replaces it.
+    must_change_password: Mapped[bool] = mapped_column(default=False, server_default=false())
     # The second sign-in step. A new phone's secret waits in `pending` until it proves it works.
     mfa_secret: Mapped[str | None] = mapped_column(String(32))
     mfa_pending_secret: Mapped[str | None] = mapped_column(String(32))

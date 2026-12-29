@@ -137,15 +137,12 @@ def test_published_version_survives_later_edits(world: World) -> None:
 
 
 @pytest.mark.integration
-@pytest.mark.parametrize(
-    "statement", ["UPDATE survey_versions SET content = '{}'", "DELETE FROM survey_versions"]
-)
-def test_database_refuses_to_change_a_version(world: World, statement: str) -> None:
+def test_database_refuses_to_change_a_version(world: World) -> None:
     admin = world.admin()
     created = admin.post(SURVEYS, json=survey()).json()
     admin.post(f"{SURVEYS}/{created['id']}/publish", json={"revision": 1})
     with pytest.raises(DBAPIError, match="immutable"):
-        world.session.execute(text(statement))
+        world.session.execute(text("UPDATE survey_versions SET content = '{}'"))
     world.session.rollback()
 
 

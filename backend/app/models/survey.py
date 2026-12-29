@@ -11,7 +11,10 @@ from app.models.enums import AnonymityMode, SurveyKind, SurveyStatus
 
 
 class SurveyVersion(Entity):
-    """What respondents see. A database trigger refuses any UPDATE or DELETE."""
+    """What respondents see. A database trigger refuses any UPDATE.
+
+    Foreign keys refuse a DELETE once there are answers.
+    """
 
     __tablename__ = "survey_versions"
     __table_args__ = (UniqueConstraint("survey_id", "version_number"),)

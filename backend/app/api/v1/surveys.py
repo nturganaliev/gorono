@@ -27,10 +27,12 @@ router = APIRouter(prefix="/surveys", tags=["surveys"])
 @router.get("")
 def list_surveys(session: DbSession) -> list[SurveyListItem]:
     query = select(Survey).order_by(Survey.updated_at.desc(), Survey.id)
+    answered = surveys.answered(session)
     return [
         SurveyListItem(
             **SurveySummary.model_validate(survey).__dict__,
             title=Line.model_validate(survey.draft["title"]),
+            can_unpublish=bool(survey.versions) and survey.id not in answered,
         )
         for survey in session.scalars(query)
     ]
@@ -71,6 +73,11 @@ def publish_survey(
     survey_id: UUID, data: RevisionInput, session: DbSession, admin: Admin
 ) -> SurveyOut:
     return SurveyOut.model_validate(surveys.publish(session, admin, survey_id, data.revision))
+
+
+@router.post("/{survey_id}/unpublish")
+def unpublish_survey(survey_id: UUID, session: DbSession, admin: Admin) -> SurveyOut:
+    return SurveyOut.model_validate(surveys.unpublish(session, admin, survey_id))
 
 
 @router.post("/{survey_id}/archive")

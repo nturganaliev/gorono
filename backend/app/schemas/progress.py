@@ -36,6 +36,7 @@ class Overview(BaseModel):
     """How the work is going and what needs an administrator's attention."""
 
     active_schools: int
+    staffed_schools: int  # of them, with at least one of the staff below
     staff: int  # everyone approved but administrators
 
     waiting: int  # for approval

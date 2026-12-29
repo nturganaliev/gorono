@@ -44,6 +44,14 @@ export function Overview() {
     waiting: data.waiting,
     invited: data.invited,
   };
+  const notes: Partial<Record<keyof typeof ICONS, string>> = {
+    activeSchools: t("Overview.activeSchoolsNote", { count: data.staffed_schools }),
+    staff: t("Overview.staffNote"),
+    answered: sum("recipients")
+      ? t("Overview.answeredNote", { done: sum("submitted"), total: sum("recipients") })
+      : undefined,
+    invited: t("Overview.invitedNote"),
+  };
   return (
     <>
       <h1>{t("Overview.title")}</h1>
@@ -55,6 +63,7 @@ export function Overview() {
               {t(`Overview.${key}`)}
             </dt>
             <dd>{totals[key]}</dd>
+            {notes[key] && <dd className="detail">{notes[key]}</dd>}
           </div>
         ))}
       </dl>
