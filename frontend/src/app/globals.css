@@ -955,7 +955,7 @@ fieldset .checkbox input {
 }
 
 /* On a tablet the names of all the sections, longer in Kyrgyz, fit without the icons. */
-@media (min-width: 48.01rem) and (max-width: 66rem) {
+@media (min-width: 48.01rem) and (max-width: 75rem) {
   .sections {
     margin-inline: -0.5rem;
   }

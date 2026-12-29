@@ -18,3 +18,6 @@ coverage/
 .ruff_cache/
 *.tsbuildinfo
 next-env.d.ts
+
+# Made by docs/guides/make-pdf.mjs
+docs/guides/pdf/
