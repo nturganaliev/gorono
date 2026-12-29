@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen, within } from "@testing-library/rea
 import { NextIntlClientProvider } from "next-intl";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { SiteHeader } from "@/components/site-header";
 import { InviteDialog } from "@/components/users/dialogs";
 import ru from "../../messages/ru.json";
 import LoginPage from "./[locale]/login/page";
@@ -564,6 +565,13 @@ test("anyone can be deleted, after a question that says what is lost", async () 
   await vi.waitFor(() =>
     expect(requests.find((r) => r.method === "DELETE")?.path).toBe("/admin/users/active"),
   );
+});
+
+test("the header shows whose account it is", async () => {
+  backend({ "POST /auth/refresh": session(person("active", "ACTIVE")) });
+  show(<SiteHeader />);
+  const own = await screen.findByRole("link", { name: "active Имя" });
+  expect(own.getAttribute("href")).toBe("/account");
 });
 
 test("an administrator corrects their own name", async () => {

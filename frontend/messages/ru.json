@@ -302,7 +302,6 @@
     "second_step_invalid": "Код неверный или уже использован. Дождитесь нового и попробуйте ещё раз.",
     "second_step_setup_required": "Сначала настройте второй шаг входа.",
     "email_taken": "Человек с таким email уже есть.",
-    "invitation_pending": "Сначала человек должен принять приглашение.",
     "administrator_email": "Email администратора изменить нельзя.",
     "current_password_wrong": "Текущий пароль неверный.",
     "file_unreadable": "Файл не читается. Нужна таблица Excel в формате .xlsx.",

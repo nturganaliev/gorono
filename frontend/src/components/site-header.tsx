@@ -17,6 +17,7 @@ export function SiteHeader() {
   const [open, setOpen] = useState(false);
   const pathname = usePathname();
   const role = user?.status === "ACTIVE" ? user.membership?.role : undefined;
+  const name = user && `${user.last_name} ${user.first_name}`;
   const isAdmin = role === "GORONO_ADMIN";
 
   const link = (
@@ -51,7 +52,18 @@ export function SiteHeader() {
       )}
       <div className="tools" data-folds={!!user}>
         <LanguageSwitcher />
-        {user && link("/account", "account", t("Nav.account"))}
+        {user && (
+          <Link
+            href="/account"
+            className="own"
+            title={user.email}
+            aria-label={`${t("Nav.account")}: ${name}`}
+            aria-current={pathname.startsWith("/account") ? "page" : undefined}
+          >
+            <Icon name="account" />
+            <span>{name}</span>
+          </Link>
+        )}
         {user && (
           <button
             type="button"

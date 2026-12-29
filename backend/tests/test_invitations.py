@@ -80,12 +80,8 @@ def test_an_invited_person_can_enter_with_a_temporary_password(world: World) -> 
     assert (entered["is_invited"], entered["can_be_deleted"]) == (False, False)
     assert admin.get(f"{API}/admin/overview").json()["invited"] == 0
 
-    # The address itself is still not proved.
+    # They may become an administrator without opening any letter.
     admin_role = {"role": "GORONO_ADMIN"}
-    refused = admin.put(f"{path}/membership", json=admin_role)
-    assert (refused.status_code, refused.json()["code"]) == (409, "invitation_pending")
-    assert admin.post(f"{path}/password-reset").is_success
-    assert choose_password(world, link_token(world.deliver())) == 204
     assert admin.put(f"{path}/membership", json=admin_role).status_code == 200
 
 
@@ -130,14 +126,14 @@ def test_an_unconfirmed_registration_loses_its_password(world: World) -> None:
     assert world.client().post(f"{API}/auth/verify-email", json=data).status_code == 400
 
 
-def test_an_existing_account_becomes_administrator_only_after_accepting(world: World) -> None:
+def test_an_invited_person_becomes_administrator_before_accepting(world: World) -> None:
     school, admin = world.school(), world.admin()
     user_id = admin.post(USERS, json=person(school.id)).json()["id"]
     path = f"{USERS}/{user_id}/membership"
-    answer = admin.put(path, json={"role": "GORONO_ADMIN"})
-    assert (answer.status_code, answer.json()["code"]) == (409, "invitation_pending")
-    assert choose_password(world, link_token(world.deliver())) == 204
     assert admin.put(path, json={"role": "GORONO_ADMIN"}).status_code == 200
+    assert choose_password(world, link_token(world.deliver())) == 204
+    me = world.login(EMAIL).get(f"{API}/auth/me").json()
+    assert (me["membership"]["role"], me["needs_second_step"]) == ("GORONO_ADMIN", True)
 
 
 def test_the_school_must_be_open_and_match_the_role(world: World) -> None:

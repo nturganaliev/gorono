@@ -89,6 +89,7 @@ export function EditDialog({ user, onClose, onSaved }: EditProps) {
             disabled={isAdmin}
             required
           />
+          {role === "GORONO_ADMIN" && !isAdmin && <p role="alert">{t("Users.newAdminNote")}</p>}
           <fieldset>
             <legend>{t("Settings.secondStep")}</legend>
             <label className="checkbox">

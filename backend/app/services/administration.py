@@ -446,9 +446,6 @@ def change_membership(session: Session, actor: User, user_id: UUID, data: Member
     _require(user, *CORRECTABLE)
     if (old.role, old.school_id) == (data.role, data.school_id):
         return user
-    # Entering with a temporary password does not prove that the address is theirs.
-    if data.role == Role.GORONO_ADMIN and not user.email_verified_at:
-        raise AppError(409, "invitation_pending", "They must accept the invitation first")
     _require_active_school(session, data.school_id)
     status = old.status
     old.status = MembershipStatus.ENDED

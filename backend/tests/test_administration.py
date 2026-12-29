@@ -452,9 +452,8 @@ def test_an_administrator_lets_in_someone_whose_letter_never_came(world: World) 
         assert world.client().post(f"{API}/auth/verify-email", json=data).status_code == 400
     password = admin.post(f"{path}/temporary-password", json={}).json()["password"]
     assert world.login("fixed@example.org", password).get(f"{API}/auth/me").status_code == 200
-    # Entering does not prove the address, so the account cannot become an administrator.
     role = {"role": "GORONO_ADMIN"}
-    assert admin.put(f"{path}/membership", json=role).json()["code"] == "invitation_pending"
+    assert admin.put(f"{path}/membership", json=role).status_code == 200
 
 
 @pytest.mark.parametrize("status", [UserStatus.EMAIL_UNVERIFIED, UserStatus.PENDING_APPROVAL])
