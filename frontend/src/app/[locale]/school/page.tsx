@@ -18,7 +18,6 @@ export default function SchoolPage() {
   return (
     <>
       <h1>{t("School.title")}</h1>
-      <p className="lead">{t("School.privacy")}</p>
       <h2>{t("School.surveys")}</h2>
       <Surveys />
       <section className="status">

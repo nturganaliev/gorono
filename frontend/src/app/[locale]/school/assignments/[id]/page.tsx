@@ -36,11 +36,9 @@ export default function SchoolAssignmentPage() {
               .filter(Boolean)
               .join(" · ")}
           </p>
-          <p className="note">
-            {data.anonymity_mode === "ANONYMOUS"
-              ? t("School.privacyAnonymous")
-              : t("School.privacy")}
-          </p>
+          {data.anonymity_mode === "ANONYMOUS" && (
+            <p className="note">{t("School.privacyAnonymous")}</p>
+          )}
           {data.can_remind && <RemindButton path={path} />}
           <PeopleTable people={data.people} />
         </>
