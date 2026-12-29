@@ -899,6 +899,39 @@ test("the map marks the school of the person, and has a tab for everyone", async
   expect(requests.some(({ path }) => path.startsWith("/admin"))).toBe(false);
 });
 
+test("the texts of the site are divided by where they stand", async () => {
+  const letters = {
+    ru: { "Mail.RESET.subject": "Новый пароль — Гороно", "Mail.RESET.body": "Ссылка: {link}" },
+    ky: { "Mail.RESET.subject": "Жаңы сырсөз — Гороно", "Mail.RESET.body": "Шилтеме: {link}" },
+  };
+  const changed = { ru: { "Nav.logout": "Выход" }, ky: {} };
+  backend({ "GET /admin/texts": [200, { changed, letters }] });
+  show(<TextsPage />);
+  const cell = (text: string) => screen.queryByText(text, { selector: "td" });
+  const { groups, parts } = ru.Texts;
+  await screen.findByRole("rowheader", { name: parts.logo });
+  expect(cell(ru.App.place)).toBeTruthy();
+  expect(cell(ru.Schools.add)).toBeNull();
+
+  fireEvent.click(screen.getByRole("button", { name: groups.schools }));
+  screen.getByRole("rowheader", { name: ru.Schools.title });
+  expect(cell(ru.Schools.add)).toBeTruthy();
+  expect(cell(ru.App.place)).toBeNull();
+
+  fireEvent.click(screen.getByRole("button", { name: groups.letters }));
+  screen.getByRole("rowheader", { name: "Новый пароль — Гороно" });
+
+  // What was changed says where it stands, and so does what was found.
+  fireEvent.click(screen.getByRole("button", { name: `${groups.changed} 1` }));
+  screen.getByRole("rowheader", { name: `${groups.menu} → ${parts.menu}` });
+  expect(cell("Выход")).toBeTruthy();
+  fireEvent.change(screen.getByLabelText(ru.Texts.search), {
+    target: { value: "шилтеме: {link}" },
+  });
+  screen.getByRole("rowheader", { name: `${groups.letters} → Новый пароль — Гороно` });
+  screen.getByText("Найдено: 1");
+});
+
 test("an administrator changes a text of the site", async () => {
   const letters = { ru: { "Mail.due": "До {due}." }, ky: { "Mail.due": "Мөөнөтү {due}." } };
   backend({

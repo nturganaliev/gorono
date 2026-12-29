@@ -610,8 +610,63 @@ dl:not(.totals),
   stroke-width: 3;
 }
 
+/* The parts of the site whose texts can be changed. */
+.text-groups {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(11.5rem, 1fr));
+  gap: 0.625rem;
+  margin: 1.25rem 0 2rem;
+}
+
+.text-groups button {
+  display: flex;
+  gap: 0.625rem;
+  align-items: center;
+  min-height: 3rem;
+  padding: 0.375rem 0.75rem;
+  border: 1px solid var(--line);
+  color: var(--ink);
+  background: #fff;
+  font-size: 0.9375rem;
+  line-height: 1.25;
+  text-align: left;
+}
+
+.text-groups .icon {
+  flex: none;
+  color: var(--accent);
+}
+
+.text-groups small {
+  margin-left: auto;
+}
+
+.text-groups button:hover:enabled {
+  background: var(--soft);
+}
+
+.text-groups [aria-pressed="true"],
+.text-groups [aria-pressed="true"]:hover:enabled {
+  border-color: var(--accent);
+  color: #fff;
+  background: var(--accent);
+}
+
+.text-groups [aria-pressed="true"] .icon {
+  color: inherit;
+}
+
+.site-texts .part th {
+  padding-block: 0.75rem;
+  color: var(--navy);
+  background: var(--soft);
+  font-size: 1rem;
+  font-weight: 600;
+  text-align: left;
+}
+
 .site-texts td {
-  width: 38%;
+  width: 46%;
   white-space: pre-line;
 }
 
@@ -1775,6 +1830,26 @@ main > .status:first-child {
 
   .site-texts td {
     width: auto;
+  }
+
+  .site-texts .part {
+    padding: 0;
+  }
+
+  .site-texts .part th {
+    display: block;
+    padding-inline: 1rem;
+  }
+
+  .text-groups {
+    grid-template-columns: 1fr 1fr;
+    gap: 0.5rem;
+  }
+
+  .text-groups button {
+    gap: 0.5rem;
+    padding: 0.375rem 0.5rem;
+    font-size: 0.875rem;
   }
 
   .drop-list {

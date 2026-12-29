@@ -1,9 +1,9 @@
 "use client";
 
 import { useLocale, useTranslations } from "next-intl";
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { Dialog } from "@/components/dialog";
-import { Field, Form, Select } from "@/components/form";
+import { Field, Form } from "@/components/form";
 import { Icon } from "@/components/icon";
 import { LoadState } from "@/components/load-state";
 import { Pager } from "@/components/pager";
@@ -12,6 +12,7 @@ import { useRouter } from "@/i18n/navigation";
 import { ApiError, apiFetch } from "@/lib/api";
 import { usePaged } from "@/lib/paging";
 import type { Language } from "@/lib/survey";
+import { GROUPS, placeOf, type GroupId, type Place } from "@/lib/text-groups";
 import { fits, flatten, places, type Texts } from "@/lib/texts";
 import { useApi } from "@/lib/use-api";
 import ky from "../../../../../../messages/ky.json";
@@ -19,7 +20,12 @@ import ru from "../../../../../../messages/ru.json";
 
 type Both = Record<Language, Texts>;
 type Answer = { changed: Both; letters: Both };
-type Row = { key: string; original: Record<Language, string>; now: Record<Language, string> };
+type Row = {
+  key: string;
+  place: Place;
+  original: Record<Language, string>;
+  now: Record<Language, string>;
+};
 
 const LANGUAGES: Language[] = ["ru", "ky"];
 const PAGES: Both = {
@@ -27,18 +33,22 @@ const PAGES: Both = {
   ky: Object.fromEntries(flatten(ky)),
 };
 const isLetter = (key: string) => key.startsWith("Mail.");
+/** "Mail.RESET.body" → "Mail.RESET.subject" */
+const letterSubject = (key: string) => key.replace(/\.[^.]+$/, ".subject");
 const isChanged = ({ original, now }: Row) => now.ru !== original.ru || now.ky !== original.ky;
 
 function toRows({ changed, letters }: Answer): Row[] {
   const originals = { ru: { ...PAGES.ru, ...letters.ru }, ky: { ...PAGES.ky, ...letters.ky } };
-  return Object.keys(originals.ru).map((key) => {
+  const rows = Object.keys(originals.ru).map((key) => {
     const original = { ru: originals.ru[key]!, ky: originals.ky[key]! };
     return {
       key,
+      place: placeOf(key),
       original,
       now: { ru: changed.ru[key] ?? original.ru, ky: changed.ky[key] ?? original.ky },
     };
   });
+  return rows.sort((a, b) => a.place.order - b.place.order);
 }
 
 export default function TextsPage() {
@@ -48,22 +58,29 @@ export default function TextsPage() {
   const loaded = useApi<Answer>("/admin/texts");
   const [saved, setSaved] = useState<Answer | null>(null);
   const [search, setSearch] = useState("");
-  const [show, setShow] = useState("all");
+  const [tab, setTab] = useState<GroupId | "changed">("menu");
   const [editing, setEditing] = useState<Row | null>(null);
   const data = saved ?? loaded.data;
 
   const wanted = search.trim().toLocaleLowerCase();
-  const rows = (data ? toRows(data) : []).filter(
-    (row) =>
-      (show === "all" || (show === "letters" ? isLetter(row.key) : isChanged(row))) &&
-      LANGUAGES.some((language) => row.now[language].toLocaleLowerCase().includes(wanted)),
+  const all = data ? toRows(data) : [];
+  const changedCount = all.filter(isChanged).length;
+  // The search looks in every part of the site at once.
+  const rows = all.filter((row) =>
+    wanted
+      ? LANGUAGES.some((language) => row.now[language].toLocaleLowerCase().includes(wanted))
+      : tab === "changed"
+        ? isChanged(row)
+        : row.place.group.id === tab,
   );
   const paged = usePaged(rows);
+  const isMixed = !!wanted || tab === "changed";
 
-  /** The heading of the page or window where the text stands. */
-  function place(key: string) {
-    if (isLetter(key)) return t("Texts.letter");
-    return PAGES[locale][`${key.split(".")[0]}.title`] ?? t("Texts.common");
+  /** What stands over the texts of one page, window or letter. */
+  function heading({ key, place }: Row) {
+    const letter = isLetter(key) && all.find((row) => row.key === letterSubject(key));
+    const part = letter ? letter.now[locale] : t(place.part.title);
+    return isMixed ? `${t(`Texts.groups.${place.group.id}`)} → ${part}` : part;
   }
 
   return (
@@ -80,60 +97,82 @@ export default function TextsPage() {
             paged.pager.go(1);
           }}
         />
-        <Select
-          label={t("Texts.show")}
-          value={show}
-          onChange={(event) => {
-            setShow(event.currentTarget.value);
-            paged.pager.go(1);
-          }}
-        >
-          <option value="all">{t("Texts.all")}</option>
-          <option value="changed">{t("Texts.changedOnly")}</option>
-          <option value="letters">{t("Texts.letters")}</option>
-        </Select>
+      </div>
+      <div className="text-groups" role="group" aria-label={t("Texts.tabs")}>
+        {[...GROUPS, { id: "changed", icon: "edit" } as const].map(({ id, icon }) => (
+          <button
+            key={id}
+            type="button"
+            aria-pressed={!wanted && tab === id}
+            onClick={() => {
+              setTab(id);
+              setSearch("");
+              paged.pager.go(1);
+            }}
+          >
+            <Icon name={icon} />
+            <span>{t(`Texts.groups.${id}`)}</span>{" "}
+            {id === "changed" && changedCount > 0 && <small>{changedCount}</small>}
+          </button>
+        ))}
       </div>
       {!data && <LoadState error={loaded.error} reload={loaded.reload} />}
-      {data && rows.length === 0 && <p role="status">{t("Texts.nothing")}</p>}
+      {data && (
+        <h2>{wanted ? t("Texts.found", { count: rows.length }) : t(`Texts.groups.${tab}`)}</h2>
+      )}
+      {data && rows.length === 0 && (
+        <p role="status">{t(wanted ? "Texts.nothing" : "Texts.noneChanged")}</p>
+      )}
       {rows.length > 0 && (
         <table className="site-texts">
           <thead>
             <tr>
               <th scope="col">Русский</th>
               <th scope="col">Кыргызча</th>
-              <th scope="col">{t("Texts.place")}</th>
               <th scope="col">
                 <span className="hidden">{t("Users.actions")}</span>
               </th>
             </tr>
           </thead>
           <tbody>
-            {paged.rows.map((row) => (
-              <tr key={row.key}>
-                <td lang="ru">{row.now.ru}</td>
-                <td lang="ky">{row.now.ky}</td>
-                <td data-label={t("Texts.place")}>
-                  {place(row.key)}
-                  {isChanged(row) && (
-                    <div>
-                      <Pill state="PUBLISHED">{t("Texts.changed")}</Pill>
-                    </div>
+            {paged.rows.map((row, index) => {
+              const title = heading(row);
+              const before = paged.rows[index - 1];
+              return (
+                <Fragment key={row.key}>
+                  {(!before || heading(before) !== title) && (
+                    <tr className="part">
+                      <th scope="rowgroup" colSpan={3}>
+                        {title}
+                      </th>
+                    </tr>
                   )}
-                </td>
-                <td>
-                  <div className="row-actions">
-                    <button
-                      type="button"
-                      aria-label={`${t("Texts.edit")}: ${row.now[locale]}`}
-                      title={t("Texts.edit")}
-                      onClick={() => setEditing(row)}
-                    >
-                      <Icon name="edit" />
-                    </button>
-                  </div>
-                </td>
-              </tr>
-            ))}
+                  <tr>
+                    <td lang="ru">
+                      {row.now.ru}
+                      {isChanged(row) && (
+                        <div lang={locale}>
+                          <Pill state="PUBLISHED">{t("Texts.changed")}</Pill>
+                        </div>
+                      )}
+                    </td>
+                    <td lang="ky">{row.now.ky}</td>
+                    <td>
+                      <div className="row-actions">
+                        <button
+                          type="button"
+                          aria-label={`${t("Texts.edit")}: ${row.now[locale]}`}
+                          title={t("Texts.edit")}
+                          onClick={() => setEditing(row)}
+                        >
+                          <Icon name="edit" />
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                </Fragment>
+              );
+            })}
           </tbody>
         </table>
       )}
