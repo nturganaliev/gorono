@@ -224,7 +224,9 @@ function Surveys({ data }: { data: Data }) {
                       <Menu label={`${t("Overview.more")}: ${title}`} button={<Icon name="more" />}>
                         <Link href={survey}>{t("Overview.openSurvey")}</Link>
                         <Link href={`${survey}/assignments`}>{t("Assign.title")}</Link>
-                        <Link href={`/admin/results/${row.survey_id}`}>{t("Nav.results")}</Link>
+                        {row.state === "ACTIVE" && (
+                          <Link href={`/admin/results/${row.id}`}>{t("Nav.results")}</Link>
+                        )}
                       </Menu>
                     </div>
                   </td>

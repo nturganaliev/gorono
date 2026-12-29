@@ -1839,6 +1839,12 @@ main > .status:first-child {
     content: attr(data-label) ": ";
   }
 
+  /* The button is on the left here, so its list starts there too. */
+  td[data-label] > .drop > .drop-list {
+    right: auto;
+    left: 0;
+  }
+
   .bars tr {
     padding: 0.375rem 0;
     border: 0;

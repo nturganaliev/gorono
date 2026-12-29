@@ -16,6 +16,9 @@ export type ResultsSummary = {
   started: number;
   submitted: number;
   overdue: number;
+  /** Whether this administrator may see and download answers with names. */
+  detailed: boolean;
+  hidden: "NOT_CLOSED" | "TOO_FEW" | null;
 };
 
 export type QuestionResults = {
@@ -28,8 +31,6 @@ export type QuestionResults = {
 };
 
 export type Results = ResultsSummary & {
-  detailed: boolean;
-  hidden: "NOT_CLOSED" | "TOO_FEW" | null;
   responses: number;
   questions: QuestionResults[];
 };

@@ -137,7 +137,8 @@ const shots = (role) =>
         5.5: ["admin-users", 1],
         6.2: ["admin-editor", 3],
         6.4: ["admin-assign", 2],
-        7: ["admin-result3", 4],
+        7: ["admin-result3", 3],
+        "7b": ["admin-results", 4],
       }
     : role === "server"
       ? {}

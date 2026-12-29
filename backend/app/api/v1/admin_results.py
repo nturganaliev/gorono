@@ -39,11 +39,12 @@ Filter = Annotated[Audience, Depends(audience)]
 @router.get("")
 def list_results(
     session: DbSession,
+    admin: Admin,
     audience: Filter,
     opened_from: AwareDatetime | None = None,
     opened_to: AwareDatetime | None = None,
 ) -> list[ResultsSummary]:
-    return results.overview(session, audience, opened_from, opened_to)
+    return results.overview(session, admin, audience, opened_from, opened_to)
 
 
 @router.get("/{assignment_id}")

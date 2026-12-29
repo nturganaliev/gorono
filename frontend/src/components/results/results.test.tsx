@@ -3,6 +3,7 @@ import { NextIntlClientProvider } from "next-intl";
 import type { ReactNode } from "react";
 import { afterEach, expect, test, vi } from "vitest";
 import ru from "../../../messages/ru.json";
+import ResultsPage from "@/app/[locale]/admin/results/page";
 import AssignmentResultsPage from "@/app/[locale]/admin/results/[id]/page";
 import { query, type Results } from "@/lib/results";
 import { QuestionResult } from "./question-result";
@@ -72,7 +73,9 @@ test("filtering applies to the totals, the people and the downloads", async () =
   });
   fireEvent.change(await screen.findByLabelText("Должность"), { target: { value: "TEACHER" } });
   fireEvent.click(screen.getByRole("button", { name: ru.Results.apply }));
-  await vi.waitFor(() => expect(requests).toContain("/admin/results/a/answers?role=TEACHER&page=1&limit=20"));
+  await vi.waitFor(() =>
+    expect(requests).toContain("/admin/results/a/answers?role=TEACHER&page=1&limit=20"),
+  );
   vi.stubGlobal("URL", Object.assign(URL, { createObjectURL: () => "blob:x" }));
   fireEvent.click(await screen.findByRole("button", { name: ru.Results.answersXlsx }));
   const path = "/admin/results/a/export?role=TEACHER&kind=answers&format=xlsx&locale=ru";
@@ -104,4 +107,23 @@ test("written answers say when the list is cut", () => {
 test("only values that are set go into the address", () => {
   expect(query({ a: "", b: null, c: "1+1" })).toBe("?c=1%2B1");
   expect(query({})).toBe("");
+});
+
+test("the Excel report is downloaded from the list, when there is one", async () => {
+  const named = { ...base, id: "n", code: "named", detailed: true, hidden: null };
+  const closed = { ...base, id: "c", code: "closed", hidden: null };
+  const requests = show(<ResultsPage />, {
+    "/admin/results": [base, named, closed],
+    "/admin/schools": [],
+  });
+  vi.stubGlobal("URL", Object.assign(URL, { createObjectURL: () => "blob:x" }));
+  await screen.findByText(ru.Results.NOT_CLOSED_short);
+  expect(screen.queryByRole("button", { name: "Excel: p6" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Excel: named" }));
+  fireEvent.click(screen.getByText(ru.Results.answersXlsx));
+  const file = (id: string, kind: string) =>
+    `/admin/results/${id}/export?kind=${kind}&format=xlsx&locale=ru`;
+  await vi.waitFor(() => expect(requests).toContain(file("n", "answers")));
+  fireEvent.click(screen.getByRole("button", { name: "Excel: closed" }));
+  await vi.waitFor(() => expect(requests).toContain(file("c", "summary")));
 });

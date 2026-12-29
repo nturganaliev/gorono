@@ -461,6 +461,9 @@ test("an administrator starts with the overview", async () => {
   const link = screen.getByRole("link", { name: "Весна" });
   expect(link.getAttribute("href")).toBe("/admin/surveys/su1/assignments/as1");
   expect(link.closest("tr")!.textContent).toContain("Преподаватель1 школаАктивный01.12.2026");
+  fireEvent.click(screen.getByRole("button", { name: `${ru.Overview.more}: Весна` }));
+  const results = screen.getByText(ru.Nav.results).closest("a");
+  expect(results?.getAttribute("href")).toBe("/admin/results/as1");
   const ready = screen.getByRole("link", { name: "Лето" });
   expect(ready.closest("tr")!.textContent).toContain(ru.Overview.ready);
   expect(ready.getAttribute("href")).toBe("/admin/surveys/su2/assignments");

@@ -7,7 +7,7 @@ from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import select
+from sqlalchemy import select, text
 
 from app import cli
 from app.models import School, SurveyResponse
@@ -273,3 +273,21 @@ def test_access_to_answers_is_given_by_someone_who_has_it(
     monkeypatch.setattr(sys, "argv", ["cli", "grant-answers", "--email", "t@example.org"])
     with pytest.raises(SystemExit):
         cli.main()
+
+
+def test_the_list_says_what_can_be_downloaded(world: World) -> None:
+    holder, plain = world.admin(answers=True), world.admin("plain@example.org")
+    given, *_ = named_survey(world, holder)
+
+    def state(client: TestClient) -> tuple[bool, str | None]:
+        [row] = client.get(RESULTS).json()
+        return row["detailed"], row["hidden"]
+
+    assert state(holder) == (True, None)
+    assert state(plain) == (False, "NOT_CLOSED")
+    assert export(plain, given, "summary", "xlsx").status_code == 409
+    world.session.execute(text("UPDATE survey_assignments SET status = 'CLOSED'"))
+    world.session.commit()
+    assert state(plain) == (False, None)
+    assert export(plain, given, "summary", "xlsx").status_code == 200
+    assert export(plain, given, "answers", "xlsx").status_code == 403
