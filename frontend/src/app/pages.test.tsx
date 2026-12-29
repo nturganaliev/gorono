@@ -585,10 +585,6 @@ test("the header shows whose account it is", async () => {
   show(<SiteHeader />);
   const own = await screen.findByRole("link", { name: "active ИмяПреподаватель" });
   expect(own.getAttribute("href")).toBe("/account");
-  fireEvent.click(screen.getByRole("button", { name: ru.Nav.account }));
-  screen.getByText("active@example.org", { exact: false });
-  fireEvent.pointerDown(document.body);
-  expect(screen.queryByText("active@example.org", { exact: false })).toBeNull();
 });
 
 test("an administrator corrects their own name", async () => {

@@ -9,7 +9,6 @@ import { useAction } from "./form";
 import { Icon, type IconName } from "./icon";
 import { LanguageSwitcher } from "./language-switcher";
 import { Logo } from "./logo";
-import { Menu } from "./menu";
 import { NotificationsLink } from "./notifications-link";
 
 type Item = { href: string; text: string };
@@ -24,23 +23,6 @@ export function SiteHeader() {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const role = user?.status === "ACTIVE" ? user.membership?.role : undefined;
-
-  const signOut = (
-    <button
-      type="button"
-      disabled={busy}
-      onClick={() =>
-        run(async () => {
-          await logout();
-          setOpen(false);
-          router.push("/");
-        })
-      }
-    >
-      <Icon name="logout" />
-      {t("Nav.logout")}
-    </button>
-  );
 
   return (
     <>
@@ -63,29 +45,6 @@ export function SiteHeader() {
         <div className="tools">
           <LanguageSwitcher />
           {role && <NotificationsLink isAdmin={role === "GORONO_ADMIN"} />}
-          {user && (
-            <Menu
-              label={t("Nav.account")}
-              className="own"
-              button={
-                <>
-                  <span className="avatar">{`${user.first_name[0]}${user.last_name[0]}`}</span>
-                  <Icon name="chevron" />
-                </>
-              }
-            >
-              <p>
-                <strong>{`${user.last_name} ${user.first_name}`}</strong>
-                <br />
-                {user.email}
-              </p>
-              <Link href="/account">
-                <Icon name="account" />
-                {t("Nav.account")}
-              </Link>
-              {signOut}
-            </Menu>
-          )}
         </div>
       </header>
       {user && (
@@ -106,14 +65,27 @@ export function SiteHeader() {
             </Link>
             <Sections role={role} />
             <div className="side-own">
-              <Link href="/account">
+              <Link href="/account" title={t("Nav.account")}>
                 <Icon name="account" />
                 <span>
                   {`${user.last_name} ${user.first_name}`}
                   {role && <small>{t(`Roles.${role}`)}</small>}
                 </span>
               </Link>
-              {signOut}
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() =>
+                  run(async () => {
+                    await logout();
+                    setOpen(false);
+                    router.push("/");
+                  })
+                }
+              >
+                <Icon name="logout" />
+                {t("Nav.logout")}
+              </button>
             </div>
           </div>
         </aside>

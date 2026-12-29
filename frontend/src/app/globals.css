@@ -153,42 +153,9 @@ body:has(.side) {
   font-size: 0.75rem;
 }
 
-.avatar {
-  display: grid;
-  width: 2.375rem;
-  height: 2.375rem;
-  border-radius: 50%;
-  color: #fff;
-  background: var(--accent);
-  font-size: 0.875rem;
-  font-weight: 600;
-  place-items: center;
-}
-
 /* A button with a list under it. */
 .drop {
   position: relative;
-}
-
-.drop .own {
-  display: flex;
-  gap: 0.25rem;
-  align-items: center;
-  padding: 0.125rem 0.25rem;
-  border: 0;
-  border-radius: 2rem;
-  color: var(--navy);
-  background: transparent;
-}
-
-.drop .own:hover:enabled {
-  background: var(--soft);
-}
-
-.own .icon {
-  width: 1rem;
-  height: 1rem;
-  transform: rotate(90deg);
 }
 
 .drop-list {
@@ -205,19 +172,6 @@ body:has(.side) {
   border-radius: var(--radius);
   background: #fff;
   box-shadow: 0 8px 28px rgb(20 48 92 / 18%);
-}
-
-.drop-list p {
-  margin: 0;
-  padding: 0.5rem 0.75rem 0.75rem;
-  color: var(--muted);
-  font-size: 0.875rem;
-  overflow-wrap: anywhere;
-}
-
-.drop-list strong {
-  color: var(--ink);
-  font-size: 1rem;
 }
 
 .drop-list a,
@@ -1794,11 +1748,6 @@ main > .status:first-child {
   header {
     gap: 0.25rem;
     padding: 0.25rem 0.75rem;
-  }
-
-  .brand[data-folds="true"] .logo,
-  .own .icon {
-    display: none;
   }
 
   .hero > div {
