@@ -3,9 +3,11 @@ import sys
 from uuid import uuid4
 
 import pytest
+from httpx2 import Response
 
 from app import cli
 from app.main import create_app
+from app.models import Place, School, User
 from app.models.enums import Role, UserStatus
 from tests.test_assignments import MINE, assign, publish
 from tests.test_surveys import content, question
@@ -201,6 +203,78 @@ def test_user_search_filters_and_pages(world: World) -> None:
     assert empty == {"items": [], "total": 0, "page": 1}
     for bad in ({"page": 0}, {"limit": 101}):
         assert admin.get(f"{API}/admin/users", params=bad).status_code == 422
+
+
+def test_users_are_found_by_the_place_of_their_school(world: World) -> None:
+    def place(name: str, parent: Place | None = None) -> Place:
+        found = Place(name_ru=name, name_ky=name, parent_id=parent.id if parent else None)
+        world.session.add(found)
+        world.session.commit()
+        return found
+
+    oblast = place("Тестовая область")
+    district, city = place("Тестовый район", oblast), place("Тестовый город", oblast)
+    village = place("Тестовое село", district)
+    for code, at in {"v": village, "d": district, "c": city, "none": None}.items():
+        school = world.school(code)
+        school.place_id = at.id if at else None
+        world.user(f"{code}@example.org", school=school)
+    admin = world.admin()
+
+    def found(at: Place, **params: str) -> set[str]:
+        params |= {"place_id": str(at.id)}
+        items = admin.get(f"{API}/admin/users", params=params).json()["items"]
+        return {item["email"].split("@")[0] for item in items}
+
+    assert found(oblast) == {"v", "d", "c"}
+    assert found(district) == {"v", "d"}
+    assert found(village) == {"v"}
+    assert found(district, role="SCHOOL_DIRECTOR") == set()
+
+
+def test_a_school_has_one_director(world: World) -> None:
+    one, two = world.school("s1"), world.school("s2")
+    head = world.user("head@example.org", Role.SCHOOL_DIRECTOR, one)
+    teacher = world.user("t@example.org", Role.TEACHER, one)
+    waiting = world.user("w@example.org", Role.SCHOOL_DIRECTOR, one, UserStatus.PENDING_APPROVAL)
+    admin = world.admin()
+    base = f"{API}/admin/users"
+
+    def become(user: User, role: str, school: School) -> Response:
+        body = {"role": role, "school_id": str(school.id)}
+        return admin.put(f"{base}/{user.id}/membership", json=body)
+
+    new = {
+        "last_name": "Новая",
+        "first_name": "Анна",
+        "email": "new@example.org",
+        "role": "SCHOOL_DIRECTOR",
+        "school_id": str(one.id),
+        "locale": "ru",
+    }
+
+    def refused() -> None:
+        for response in (
+            become(teacher, "SCHOOL_DIRECTOR", one),
+            admin.post(f"{base}/{waiting.id}/approve"),
+            admin.post(base, json=new),
+            admin.post(f"{base}/with-password", json={**new, "change_at_login": True}),
+        ):
+            assert response.status_code == 409, response.text
+            assert response.json()["code"] == "director_taken"
+            assert response.json()["details"] == {"name": "Иванова Айгуль"}
+
+    refused()
+    # A blocked director still holds the position.
+    assert admin.post(f"{base}/{head.id}/suspend").status_code == 200
+    refused()
+    assert admin.post(f"{base}/{head.id}/unsuspend").status_code == 200
+
+    # Another school is free, and so is this one once its director has another position.
+    assert become(teacher, "SCHOOL_DIRECTOR", two).status_code == 200
+    assert become(head, "TEACHER", one).status_code == 200
+    assert admin.post(f"{base}/{waiting.id}/approve").status_code == 200
+    assert become(head, "SCHOOL_DIRECTOR", one).json()["code"] == "director_taken"
 
 
 def test_cli_creates_only_the_first_admin(

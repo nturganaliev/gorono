@@ -29,8 +29,10 @@ MEDIA_TYPES = {
 }
 
 
-def audience(school_id: UUID | None = None, role: Role | None = None) -> Audience:
-    return Audience(school_id, role)
+def audience(
+    school_id: UUID | None = None, role: Role | None = None, place_id: UUID | None = None
+) -> Audience:
+    return Audience(school_id, role, place_id)
 
 
 Filter = Annotated[Audience, Depends(audience)]

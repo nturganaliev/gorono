@@ -105,9 +105,10 @@ def list_users(
     status: UserStatus | None = None,
     role: Role | None = None,
     school_id: UUID | None = None,
+    place_id: UUID | None = None,
     q: Annotated[str | None, Query(max_length=100)] = None,
 ) -> Page[UserOut]:
-    query = users.search(status=status, role=role, school_id=school_id, text=q)
+    query = users.search(status=status, role=role, school_id=school_id, place_id=place_id, text=q)
     rows, total, page = paginate(session, query, User, pages)
     return Page(items=[UserOut.model_validate(row) for row in rows], total=total, page=page)
 

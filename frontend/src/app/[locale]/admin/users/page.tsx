@@ -11,6 +11,7 @@ import { Pager } from "@/components/pager";
 import { EditDialog, InviteDialog } from "@/components/users/dialogs";
 import { getsInvitation, ResetDialog } from "@/components/users/reset-dialog";
 import { Pill } from "@/components/pill";
+import { SchoolFilter } from "@/components/place-select";
 import { Link } from "@/i18n/navigation";
 import { apiFetch } from "@/lib/api";
 import { query } from "@/lib/results";
@@ -46,7 +47,7 @@ type Open = {
   action: Exclude<Action, "unsuspend"> | "grant" | "revoke";
 };
 
-const FILTERS = { status: "", role: "", school_id: "", q: "" };
+const FILTERS = { place_id: "", school_id: "", role: "", status: "", q: "" };
 
 /** The bell and the overview open those who wait for approval, also from this very page. */
 export default function UsersPage() {
@@ -127,20 +128,12 @@ function Users({ status }: { status: string }) {
           change({ q: String(new FormData(event.currentTarget).get("q")).trim() });
         }}
       >
-        <Field name="q" type="search" label={t("Users.search")} maxLength={100} />
-        <Select
-          name="status"
-          label={t("Users.status")}
-          value={filter.status}
-          onChange={(event) => change({ status: event.currentTarget.value })}
-        >
-          <option value="">{t("Users.all")}</option>
-          {USER_STATUSES.map((status) => (
-            <option key={status} value={status}>
-              {t(`UserStatus.${status}`)}
-            </option>
-          ))}
-        </Select>
+        <SchoolFilter
+          schools={schools.data ?? []}
+          place={filter.place_id}
+          school={filter.school_id}
+          onChange={change}
+        />
         <Select
           label={t("Fields.role")}
           value={filter.role}
@@ -154,17 +147,19 @@ function Users({ status }: { status: string }) {
           ))}
         </Select>
         <Select
-          label={t("Fields.school")}
-          value={filter.school_id}
-          onChange={(event) => change({ school_id: event.currentTarget.value })}
+          name="status"
+          label={t("Users.status")}
+          value={filter.status}
+          onChange={(event) => change({ status: event.currentTarget.value })}
         >
-          <option value="">{t("Results.anySchool")}</option>
-          {schools.data?.map((school) => (
-            <option key={school.id} value={school.id}>
-              {schoolName(school, locale)}
+          <option value="">{t("Users.all")}</option>
+          {USER_STATUSES.map((status) => (
+            <option key={status} value={status}>
+              {t(`UserStatus.${status}`)}
             </option>
           ))}
         </Select>
+        <Field name="q" type="search" label={t("Users.search")} maxLength={100} />
         <button type="submit">{t("Users.find")}</button>
       </form>
       <ErrorMessage error={error} />

@@ -30,6 +30,7 @@ from app.models import (
     User,
 )
 from app.models.enums import AnonymityMode, AssignmentStatus, Role
+from app.repositories import schools
 from app.schemas.common import Page
 from app.schemas.organization import PublicSchool
 from app.schemas.results import (
@@ -52,14 +53,15 @@ StoredAnswers = dict[str, Any]
 
 @dataclass(frozen=True)
 class Audience:
-    """School and role as they were when the survey was assigned."""
+    """School and role as they were when the survey was assigned. The place is the school's."""
 
     school_id: UUID | None = None
     role: Role | None = None
+    place_id: UUID | None = None
 
     @property
     def is_narrowed(self) -> bool:
-        return bool(self.school_id or self.role)
+        return bool(self.school_id or self.role or self.place_id)
 
     def conditions(self) -> list[ColumnElement[bool]]:
         found = []
@@ -67,6 +69,8 @@ class Audience:
             found.append(AssignmentRecipient.school_id == self.school_id)
         if self.role:
             found.append(AssignmentRecipient.role == self.role)
+        if self.place_id:
+            found.append(AssignmentRecipient.school_id.in_(schools.ids_within(self.place_id)))
         return found
 
 

@@ -733,6 +733,62 @@ test("a published survey without answers returns to drafts after a confirmation"
   await vi.waitFor(() => expect(requests.some((r) => r.path === path)).toBe(true));
 });
 
+test("a second director of a school is refused, and the first one is named", async () => {
+  const waiting = person("wait", "PENDING_APPROVAL");
+  backend({
+    "GET /admin/users": [200, { items: [waiting], total: 1, page: 1 }],
+    "GET /admin/schools": [200, []],
+    [`POST /admin/users/${waiting.id}/approve`]: [
+      409,
+      { code: "director_taken", details: { name: "Абдиева Элмира" } },
+    ],
+  });
+  show(<UsersPage />);
+  fireEvent.click(await screen.findByText(ru.Users.approve));
+  const alert = await screen.findByRole("alert");
+  expect(alert.textContent).toBe(ru.Errors.director_taken.replace("{name}", "Абдиева Элмира"));
+});
+
+test("users are narrowed by place, then school, position and status", async () => {
+  const place = (id: string, parent_id: string | null) => ({
+    id,
+    parent_id,
+    name_ru: id,
+    name_ky: id,
+  });
+  const places = [place("Область", null), place("Район", "Область"), place("Город", "Область")];
+  const schools = [
+    { ...SCHOOL, place_id: "Район" },
+    { ...SCHOOL, id: "s2", name_ru: "Школа 2", place_id: "Город" },
+  ];
+  backend({
+    "GET /places": [200, [...places, place("Село", "Район")]],
+    "GET /admin/schools": [200, schools],
+    "GET /admin/users": [200, { items: [], total: 0, page: 1 }],
+  });
+  show(<UsersPage />);
+  await screen.findByLabelText(ru.Places.district);
+  const asked = () => requests.filter((r) => r.path.startsWith("/admin/users")).at(-1)!.path;
+  type(ru.Places.district, "Район");
+  await vi.waitFor(() =>
+    expect(new URLSearchParams(asked().split("?")[1]).get("place_id")).toBe("Район"),
+  );
+  const labels = [...document.querySelectorAll(".filters label")].map((label) => label.textContent);
+  expect(labels).toEqual([
+    ru.Places.district,
+    ru.Places.village,
+    ru.Fields.school,
+    ru.Fields.role,
+    ru.Users.status,
+    ru.Users.search,
+  ]);
+  type(ru.Fields.school, "s1");
+  await vi.waitFor(() => expect(asked()).toContain("school_id=s1"));
+  // A school of another place does not stay chosen.
+  type(ru.Places.district, "Город");
+  await vi.waitFor(() => expect(asked()).not.toContain("school_id"));
+});
+
 test("a village shortens the list of schools, and a new school gets its place", async () => {
   const place = (id: string, parent_id: string | null) => ({
     id,

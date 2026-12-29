@@ -134,7 +134,7 @@ const shots = (role) =>
         "2b": ["admin-map", 4],
         "2c": ["admin-texts", 3],
         5.1: ["admin-add", 2, "tall"],
-        5.5: ["admin-users", 1],
+        5.4: ["admin-users", 1],
         6.2: ["admin-editor", 3],
         6.4: ["admin-assign", 2],
         7: ["admin-result3", 3],

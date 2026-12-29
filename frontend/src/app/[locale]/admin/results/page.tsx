@@ -22,8 +22,14 @@ export default function ResultsPage() {
     <>
       <h1>{t("Results.title")}</h1>
       <AudienceFilter
-        onChange={({ school_id = "", role = "", from = "", to = "" }) =>
-          setFilter({ school_id, role, opened_from: startOfDay(from), opened_to: endOfDay(to) })
+        onChange={({ place_id = "", school_id = "", role = "", from = "", to = "" }) =>
+          setFilter({
+            place_id,
+            school_id,
+            role,
+            opened_from: startOfDay(from),
+            opened_to: endOfDay(to),
+          })
         }
       >
         <Field name="from" type="date" label={t("Results.from")} />
@@ -39,7 +45,8 @@ function List({ filter }: { filter: Record<string, string | null> }) {
   const locale = useLocale();
   const { data, error, reload } = useApi<ResultsSummary[]>(`/admin/results${query(filter)}`);
   const paged = usePaged(data ?? []);
-  const audience = { school_id: filter.school_id ?? "", role: filter.role ?? "" };
+  const { place_id = "", school_id = "", role = "" } = filter;
+  const audience = { place_id: place_id ?? "", school_id: school_id ?? "", role: role ?? "" };
   if (!data) return <LoadState error={error} reload={reload} />;
   if (data.length === 0) return <p role="status">{t("Results.empty")}</p>;
   return (

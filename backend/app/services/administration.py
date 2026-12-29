@@ -216,6 +216,20 @@ def _require_active_school(session: Session, school_id: UUID | None) -> None:
             raise AppError(409, "school_unavailable", "The school is archived or missing")
 
 
+def _require_no_director(
+    session: Session, role: Role, school_id: UUID | None, user: User | None = None
+) -> None:
+    """One director per school. The audience lock keeps two from being made at once."""
+    if role != Role.SCHOOL_DIRECTOR or not school_id:
+        return
+    for director in users.directors(session, school_id):
+        if user is None or director.id != user.id:
+            name = " ".join(filter(None, [director.last_name, director.first_name]))
+            raise AppError(
+                409, "director_taken", "The school already has a director", details={"name": name}
+            )
+
+
 WAITING = (UserStatus.EMAIL_UNVERIFIED, UserStatus.PENDING_APPROVAL)
 
 
@@ -232,6 +246,7 @@ def _let_in(session: Session, actor: User, user: User, membership: SchoolMembers
     """Also before the email is confirmed: the letter may never come, and the administrator
     knows the person."""
     _require_active_school(session, membership.school_id)
+    _require_no_director(session, membership.role, membership.school_id, user)
     accounts.spend_tokens(session, user, TokenPurpose.VERIFY_EMAIL)
     user.status = UserStatus.ACTIVE
     membership.status = MembershipStatus.ACTIVE
@@ -290,6 +305,7 @@ def _invite(
     session: Session, actor: User, data: NewUserInput, password_hash: str, by: str = "email"
 ) -> User:
     _require_active_school(session, data.school_id)
+    _require_no_director(session, data.role, data.school_id)
     taken = AppError(409, "email_taken", "This email is already registered")
     user = users.by_email(session, data.email, lock=True)
     if user is None:
@@ -474,10 +490,12 @@ def change_membership(session: Session, actor: User, user_id: UUID, data: Member
         return user
     _require_active_school(session, data.school_id)
     status = old.status
+    approved = status == MembershipStatus.ACTIVE
+    if approved:  # the others are checked when they are approved
+        _require_no_director(session, data.role, data.school_id, user)
     old.status = MembershipStatus.ENDED
     old.ended_at = now()
     session.flush()  # free the one-current-membership index first
-    approved = status == MembershipStatus.ACTIVE
     new = SchoolMembership(
         user_id=user.id,
         school_id=data.school_id,
