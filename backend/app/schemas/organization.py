@@ -37,11 +37,19 @@ class SchoolChoice(PublicSchool):
     address: str
 
 
+class SchoolPoint(Output):
+    school_id: UUID
+    latitude: float
+    longitude: float
+    # Otherwise it is only the middle of the village or city.
+    exact: bool
+
+
 class SchoolOut(SchoolChoice):
     code: str
     is_active: bool
     created_at: datetime
-    can_be_deleted: bool = False  # known only in the list
+    staff_count: int = 0  # known only in the list
 
 
 class SchoolInput(Input):
@@ -70,10 +78,15 @@ class UserOut(Output):
     status: UserStatus
     created_at: datetime
     mfa_enabled: bool
+    second_step_on: bool
     must_change_password: bool
     is_invited: bool
     can_be_deleted: bool
     membership: MembershipOut | None
+
+
+class SecondStepInput(Input):
+    on: bool
 
 
 class TemporaryPasswordInput(Input):
@@ -101,27 +114,38 @@ class MembershipInput(Input):
         return self
 
 
-class InvitationInput(Input):
-    """No administrators: a mistyped address would hand a stranger everything."""
-
+class NewUserInput(Input):
     email: Email
     last_name: Name
     first_name: Name
     middle_name: OptionalName = ""
-    role: RespondentRole
+    role: Role
     school_id: UUID | None = None
     locale: Locale
 
     @model_validator(mode="after")
-    def school_matches_role(self) -> "InvitationInput":
+    def school_matches_role(self) -> "NewUserInput":
         check_school(self.role, self.school_id)
         return self
 
 
-class DetailsInput(Input):
+class InvitationInput(NewUserInput):
+    """From a file: no administrators, one wrong line would hand a stranger everything."""
+
+    role: RespondentRole
+
+
+class PasswordedInput(NewUserInput):
+    change_at_login: bool = True
+
+
+class NameInput(Input):
     last_name: Name
     first_name: Name
     middle_name: OptionalName = ""
+
+
+class DetailsInput(NameInput):
     email: Email
 
 

@@ -13,6 +13,11 @@ from app.schemas.organization import PublicSchool
 from app.schemas.survey import Line, QuestionType, SurveyContent
 
 
+class Hidden(StrEnum):
+    NOT_CLOSED = "NOT_CLOSED"
+    TOO_FEW = "TOO_FEW"
+
+
 class ResultsSummary(BaseModel):
     id: UUID
     survey_id: UUID
@@ -27,11 +32,9 @@ class ResultsSummary(BaseModel):
     started: int
     submitted: int
     overdue: int
-
-
-class Hidden(StrEnum):
-    NOT_CLOSED = "NOT_CLOSED"
-    TOO_FEW = "TOO_FEW"
+    # Whether this reader may see who answered what, and may narrow by school and role.
+    detailed: bool
+    hidden: Hidden | None
 
 
 class OptionCount(BaseModel):
@@ -50,9 +53,6 @@ class QuestionResults(BaseModel):
 
 
 class Results(ResultsSummary):
-    # Whether this reader may see who answered what, and may narrow by school and role.
-    detailed: bool
-    hidden: Hidden | None
     responses: int
     questions: list[QuestionResults]
 

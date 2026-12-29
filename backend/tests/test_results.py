@@ -7,10 +7,10 @@ from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import select
+from sqlalchemy import select, text
 
 from app import cli
-from app.models import School, SurveyResponse
+from app.models import Place, School, SurveyResponse
 from app.models.enums import Role
 from app.services import results
 from app.services.export import to_csv, to_xlsx
@@ -273,3 +273,48 @@ def test_access_to_answers_is_given_by_someone_who_has_it(
     monkeypatch.setattr(sys, "argv", ["cli", "grant-answers", "--email", "t@example.org"])
     with pytest.raises(SystemExit):
         cli.main()
+
+
+def test_the_list_says_what_can_be_downloaded(world: World) -> None:
+    holder, plain = world.admin(answers=True), world.admin("plain@example.org")
+    given, *_ = named_survey(world, holder)
+
+    def state(client: TestClient) -> tuple[bool, str | None]:
+        [row] = client.get(RESULTS).json()
+        return row["detailed"], row["hidden"]
+
+    assert state(holder) == (True, None)
+    assert state(plain) == (False, "NOT_CLOSED")
+    assert export(plain, given, "summary", "xlsx").status_code == 409
+    world.session.execute(text("UPDATE survey_assignments SET status = 'CLOSED'"))
+    world.session.commit()
+    assert state(plain) == (False, None)
+    assert export(plain, given, "summary", "xlsx").status_code == 200
+    assert export(plain, given, "answers", "xlsx").status_code == 403
+
+
+def test_a_place_narrows_results_only_for_those_who_see_answers(world: World) -> None:
+    holder, plain = world.admin(answers=True), world.admin("plain@example.org")
+    given, _, _, _, two = named_survey(world, holder)
+    place = Place(name_ru="Тестовый город", name_ky="Тест шаары")
+    world.session.add(place)
+    world.session.flush()
+    world.session.execute(
+        text("UPDATE schools SET place_id = :place WHERE id = :school"),
+        {"place": place.id, "school": two.id},
+    )
+    world.session.commit()
+
+    def same(path: str) -> bool:
+        by_place = holder.get(path, params={"place_id": str(place.id)}).json()
+        return bool(by_place == holder.get(path, params={"school_id": str(two.id)}).json())
+
+    own = f"{RESULTS}/{given['id']}"
+    assert same(RESULTS) and same(own) and same(f"{own}/answers")
+    assert holder.get(RESULTS, params={"place_id": str(place.id)}).json()[0]["recipients"] == 2
+    # Otherwise one place could be subtracted from the whole.
+    world.session.execute(text("UPDATE survey_assignments SET status = 'CLOSED'"))
+    world.session.commit()
+    narrowed = {"place_id": str(place.id), "kind": "summary", "format": "xlsx"}
+    for path in (own, f"{own}/export"):
+        assert plain.get(path, params=narrowed).status_code == 403

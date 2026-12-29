@@ -28,8 +28,18 @@ class AssignmentProgress(Counts):
     can_remind: bool
 
 
-class OpenSurvey(AssignmentProgress):
+class CurrentSurvey(AssignmentProgress):
     survey_id: UUID
+    opens_at: datetime
+    schools: int  # how many of them have recipients
+    roles: list[Role]
+
+
+class ReadySurvey(BaseModel):
+    """Published, but nobody has received it yet."""
+
+    survey_id: UUID
+    title: Line
 
 
 class Overview(BaseModel):
@@ -41,7 +51,9 @@ class Overview(BaseModel):
 
     waiting: int  # for approval
     invited: int  # and not signed in yet
-    surveys: list[OpenSurvey]
+    surveys: list[CurrentSurvey]
+    planned: list[CurrentSurvey]  # not open yet
+    ready: list[ReadySurvey]
     # Over the open surveys together, the furthest behind first.
     schools: list[SchoolProgress]
 

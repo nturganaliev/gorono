@@ -6,6 +6,7 @@ import { apiFetch } from "@/lib/api";
 import type { Session } from "@/lib/types";
 import { useAuth } from "./auth-provider";
 import { Field, Form, NewPasswordField } from "./form";
+import { SecondStep } from "./second-step";
 
 export function ChangePassword({ onDone }: { onDone?: () => void }) {
   const t = useTranslations();
@@ -31,10 +32,11 @@ export function ChangePassword({ onDone }: { onDone?: () => void }) {
   );
 }
 
-/** Whoever signed in with a temporary password sees only this. The backend insists on it too. */
-export function PasswordGate({ children }: { children: ReactNode }) {
+/** What must be done before anything else. The backend insists on it too. */
+export function EntryGate({ children }: { children: ReactNode }) {
   const t = useTranslations("Account");
   const { user } = useAuth();
+  if (user?.needs_second_step && !user.must_change_password) return <SecondStep user={user} />;
   if (!user?.must_change_password) return children;
   return (
     <div className="narrow">

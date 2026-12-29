@@ -23,6 +23,13 @@ export default function AuditPage() {
     return t.has(key) ? t(key as "Actions.user_approved") : event.action;
   }
 
+  /** The text itself says more than who changed it. */
+  function changedText({ details }: AuditEvent) {
+    const key = String(details.key) as Parameters<typeof t.has>[0];
+    if (key.startsWith("Mail.")) return t("Texts.letter");
+    return t.has(key) ? `«${t.raw(key)}»` : null;
+  }
+
   function roles({ from_role, to_role }: AuditEvent["details"]) {
     if (!from_role || !to_role || from_role === to_role) return null;
     return `${t(`Roles.${from_role as Role}`)} → ${t(`Roles.${to_role as Role}`)}`;
@@ -57,7 +64,8 @@ export default function AuditPage() {
                   )}
                 </td>
                 <td data-label={t("Audit.subject")}>
-                  {(locale === "ky" ? event.subject_name_ky : event.subject_name_ru) ??
+                  {(event.action === "site.text_changed" ? changedText(event) : null) ??
+                    (locale === "ky" ? event.subject_name_ky : event.subject_name_ru) ??
                     // What was deleted has no name any more; a survey left its code.
                     (event.details.code as string | undefined) ??
                     (event.action.startsWith("user.")

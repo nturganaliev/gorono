@@ -57,7 +57,9 @@ export default function AssignmentResultsPage() {
       {data && <Heading results={data} />}
       {canFilter && (
         <AudienceFilter
-          onChange={({ school_id = "", role = "" }) => setFilter({ school_id, role })}
+          onChange={({ place_id = "", school_id = "", role = "" }) =>
+            setFilter({ place_id, school_id, role })
+          }
         />
       )}
       {!data ? (

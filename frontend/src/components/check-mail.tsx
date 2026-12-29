@@ -2,10 +2,19 @@
 
 import { useTranslations } from "next-intl";
 import { useState } from "react";
+import { Link } from "@/i18n/navigation";
 import { apiFetch } from "@/lib/api";
+import { HomeLink } from "./auth-links";
 import { ErrorMessage, useAction } from "./form";
 
-export function CheckMail({ email, path }: { email: string; path: string }) {
+type Props = {
+  email: string;
+  path: string;
+  /** Given by the login page itself, where a link to it would change nothing. */
+  onLogin?: () => void;
+};
+
+export function CheckMail({ email, path, onLogin }: Props) {
   const t = useTranslations("CheckMail");
   const [resent, setResent] = useState(false);
   const { busy, error, run } = useAction();
@@ -30,7 +39,11 @@ export function CheckMail({ email, path }: { email: string; path: string }) {
         }
       >
         {t("resend")}
-      </button>
+      </button>{" "}
+      <Link href="/login" className="button" onClick={onLogin}>
+        {t("toLogin")}
+      </Link>
+      <HomeLink />
     </div>
   );
 }

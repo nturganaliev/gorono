@@ -12,7 +12,14 @@ from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.core.security import new_token, now
-from app.models import AssignmentRecipient, EmailDelivery, SurveyAssignment, User, UserToken
+from app.models import (
+    AssignmentRecipient,
+    EmailDelivery,
+    SiteText,
+    SurveyAssignment,
+    User,
+    UserToken,
+)
 from app.models.enums import (
     AssignmentStatus,
     EmailStatus,
@@ -21,6 +28,9 @@ from app.models.enums import (
     TokenPurpose,
     UserStatus,
 )
+
+# Marks the texts of letters among the texts administrators may change.
+PREFIX = "Mail."
 
 TEXTS: dict[EmailTemplate, dict[Locale, tuple[str, str]]] = {
     EmailTemplate.VERIFY_EMAIL: {
@@ -233,6 +243,7 @@ def _compose(session: Session, user: User, template: EmailTemplate) -> EmailMess
         link = f"{base}/login"
 
     return _message(
+        session,
         user,
         template,
         link=link,
@@ -261,8 +272,9 @@ def _compose_survey(
     due = ""
     if assignment.due_at:
         local = assignment.due_at.astimezone(ZoneInfo(settings.timezone))
-        due = DUE[locale].format(due=f"{local:%d.%m.%Y, %H:%M}")
+        due = " " + _text(session, f"{PREFIX}due", locale).format(due=f"{local:%d.%m.%Y, %H:%M}")
     return _message(
+        session,
         user,
         template,
         link=f"{settings.app_base_url}/{locale.value}/assignments/{assignment_id}",
@@ -271,12 +283,28 @@ def _compose_survey(
     )
 
 
-def _message(user: User, template: EmailTemplate, **values: object) -> EmailMessage:
-    subject, body = TEXTS[template][user.preferred_locale]
+def originals(locale: Locale) -> dict[str, str]:
+    """What the letters say until an administrator changes it, by the key of the text."""
+    found = {f"{PREFIX}due": DUE[locale].strip()}
+    for template, texts in TEXTS.items():
+        subject, body = texts[locale]
+        found |= {f"{PREFIX}{template}.subject": subject, f"{PREFIX}{template}.body": body}
+    return found
+
+
+def _text(session: Session, key: str, locale: Locale) -> str:
+    changed = session.get(SiteText, (key, locale))
+    return changed.text if changed else originals(locale)[key]
+
+
+def _message(
+    session: Session, user: User, template: EmailTemplate, **values: object
+) -> EmailMessage:
+    locale, key = user.preferred_locale, f"{PREFIX}{template}"
     message = EmailMessage()
-    message["Subject"] = subject
+    message["Subject"] = _text(session, f"{key}.subject", locale)
     message["To"] = user.email
-    message.set_content(body.format(**values))
+    message.set_content(_text(session, f"{key}.body", locale).format(**values))
     return message
 
 

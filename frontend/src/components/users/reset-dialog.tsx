@@ -7,33 +7,33 @@ import { Form } from "@/components/form";
 import { apiFetch } from "@/lib/api";
 import { fullName, type User } from "@/lib/types";
 
+export type Way = "password" | "link";
+
 type Props = { user: User; onClose: () => void; onLinkSent: () => void };
+
+/** Has never shown that they read this mailbox, so the link is an invitation. */
+export const getsInvitation = (user: User) => user.is_invited || user.status === "EMAIL_UNVERIFIED";
 
 /** A password to pass on, or a link by email. Another administrator can only get the link. */
 export function ResetDialog({ user, onClose, onLinkSent }: Props) {
   const t = useTranslations();
   const isAdmin = user.membership?.role === "GORONO_ADMIN";
-  const [way, setWay] = useState<"password" | "link">(isAdmin ? "link" : "password");
+  const [way, setWay] = useState<Way>(isAdmin ? "link" : "password");
   const [change, setChange] = useState(true);
   const [password, setPassword] = useState<string>();
   const name = fullName(user);
+  const invited = getsInvitation(user);
+  const waiting = user.status !== "ACTIVE";
 
   if (password) {
     return (
-      <Dialog title={t("Users.temporaryTitle")} onClose={onClose}>
-        <p>{t(change ? "Users.temporaryReady" : "Users.temporaryReadyKept", { name })}</p>
-        <Message
-          text={t("Users.temporaryMessage", {
-            site: window.location.origin,
-            email: user.email,
-            password,
-          })}
-        />
-        <p>{t("Users.temporaryOnce")}</p>
-        <button type="button" className="secondary" onClick={onClose}>
-          {t("Common.close")}
-        </button>
-      </Dialog>
+      <PasswordShown
+        name={name}
+        email={user.email}
+        password={password}
+        change={change}
+        onClose={onClose}
+      />
     );
   }
 
@@ -44,7 +44,7 @@ export function ResetDialog({ user, onClose, onLinkSent }: Props) {
         onSubmit={async () => {
           const path = `/admin/users/${user.id}`;
           if (way === "link") {
-            await apiFetch(`${path}/${user.is_invited ? "invite" : "password-reset"}`, {
+            await apiFetch(`${path}/${invited ? "invite" : "password-reset"}`, {
               method: "POST",
             });
             onLinkSent();
@@ -65,41 +65,89 @@ export function ResetDialog({ user, onClose, onLinkSent }: Props) {
         <p>
           <strong>{name}</strong>
         </p>
+        {waiting && <p>{t("Users.resetLetsIn")}</p>}
         {isAdmin ? (
           <p>{t("Users.resetAdminNote")}</p>
         ) : (
-          <fieldset>
-            <legend>{t("Users.resetWay")}</legend>
-            {(["password", "link"] as const).map((value) => (
-              <label className="checkbox" key={value}>
-                <input
-                  type="radio"
-                  name="way"
-                  checked={way === value}
-                  onChange={() => setWay(value)}
-                />
-                {t(value === "link" && user.is_invited ? "Users.invite" : `Users.way_${value}`)}
-              </label>
-            ))}
-          </fieldset>
+          <WayField
+            way={way}
+            setWay={setWay}
+            linkText={user.is_invited ? "invite" : invited ? "sendInvitation" : "way_link"}
+          />
         )}
         {way === "password" ? (
           <>
-            <label className="checkbox">
-              <input
-                type="checkbox"
-                checked={change}
-                onChange={(event) => setChange(event.currentTarget.checked)}
-              />
-              {t("Users.changeAtLogin")}
-            </label>
-            {!change && <p role="alert">{t("Users.keptWarning")}</p>}
-            <p>{t(user.is_invited ? "Users.temporaryInvited" : "Users.temporaryText")}</p>
+            <ChangeField change={change} setChange={setChange} />
+            {!waiting && <p>{t(invited ? "Users.temporaryInvited" : "Users.temporaryText")}</p>}
           </>
         ) : (
-          <p>{t(user.is_invited ? "Users.inviteText" : "Users.resetPasswordText", { name })}</p>
+          <p>{t(invited ? "Users.inviteText" : "Users.resetPasswordText", { name })}</p>
         )}
       </Form>
+    </Dialog>
+  );
+}
+
+type WayProps = {
+  way: Way;
+  setWay: (way: Way) => void;
+  linkText: "invite" | "way_link" | "sendInvitation";
+};
+
+export function WayField({ way, setWay, linkText }: WayProps) {
+  const t = useTranslations("Users");
+  return (
+    <fieldset>
+      <legend>{t("resetWay")}</legend>
+      {(["password", "link"] as const).map((value) => (
+        <label className="checkbox" key={value}>
+          <input type="radio" name="way" checked={way === value} onChange={() => setWay(value)} />
+          {t(value === "link" ? linkText : "way_password")}
+        </label>
+      ))}
+    </fieldset>
+  );
+}
+
+type ChangeProps = { change: boolean; setChange: (change: boolean) => void };
+
+export function ChangeField({ change, setChange }: ChangeProps) {
+  const t = useTranslations("Users");
+  return (
+    <>
+      <label className="checkbox">
+        <input
+          type="checkbox"
+          checked={change}
+          onChange={(event) => setChange(event.currentTarget.checked)}
+        />
+        {t("changeAtLogin")}
+      </label>
+      {!change && <p role="alert">{t("keptWarning")}</p>}
+    </>
+  );
+}
+
+type ShownProps = {
+  name: string;
+  email: string;
+  password: string;
+  change: boolean;
+  onClose: () => void;
+};
+
+export function PasswordShown({ name, email, password, change, onClose }: ShownProps) {
+  const t = useTranslations();
+  return (
+    <Dialog title={t("Users.temporaryTitle")} onClose={onClose}>
+      <p>{t(change ? "Users.temporaryReady" : "Users.temporaryReadyKept", { name })}</p>
+      <Message
+        text={t("Users.temporaryMessage", { site: window.location.origin, email, password })}
+      />
+      <p>{t("Users.temporaryOnce")}</p>
+      <button type="button" className="secondary" onClick={onClose}>
+        {t("Common.close")}
+      </button>
     </Dialog>
   );
 }

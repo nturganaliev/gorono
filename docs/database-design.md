@@ -3,6 +3,8 @@
 Точные типы и ограничения уточняются в миграциях.
 
 ## Таблицы
+- `places`: область, районы, сёла и их координаты; `school_locations`: код ОКПО → координаты (ADR 0012).
+- `site_texts`: key, locale, text — тексты сайта и писем, которые изменил администратор; нет строки — исходный текст (ADR 0013).
 - `schools`: id, code, name_ru, name_ky, address, is_active, timestamps.
 - `users`: id, email unique, password_hash, names, preferred_locale, status, email_verified_at, timestamps.
 - `school_memberships`: id, user_id, school_id (NULL только у GORONO_ADMIN и DEVELOPMENT_SPECIALIST), role, status (PENDING/ACTIVE/REJECTED/ENDED), can_view_answers (только GORONO_ADMIN, ADR 0007), approved_by, approved_at, ended_at. Смена роли или школы завершает строку и создаёт новую.

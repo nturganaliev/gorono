@@ -67,6 +67,62 @@ export function FullAddress({ children }: { children: string }) {
 
 type SchoolProps = { schools: SchoolChoice[]; currentId?: string };
 
+const byName = (schools: SchoolChoice[], locale: string) =>
+  [...schools].sort((a, b) =>
+    schoolName(a, locale).localeCompare(schoolName(b, locale), locale, { numeric: true }),
+  );
+
+/** Many schools share a name, so the place stands next to it. */
+function schoolLabel(places: Place[], school: SchoolChoice, locale: string) {
+  const last = pathTo(places, school.place_id).at(-1);
+  const name = schoolName(school, locale);
+  return last ? `${name} (${placeName(last, locale)})` : name;
+}
+
+type FilterProps = {
+  schools: SchoolChoice[];
+  place: string;
+  school: string;
+  onChange: (chosen: { place_id: string; school_id: string }) => void;
+};
+
+/** Narrows a list by place and then by school. A place alone means all its schools. */
+export function SchoolFilter({ schools, place, school, onChange }: FilterProps) {
+  const t = useTranslations();
+  const locale = useLocale();
+  const places = usePlaces();
+  return (
+    <>
+      {schools.some((item) => item.place_id) && (
+        <PlaceSelect
+          places={places}
+          value={place}
+          onChange={(id) => {
+            const stays = schools.some((item) => item.id === school && isWithin(places, item, id));
+            onChange({ place_id: id, school_id: stays ? school : "" });
+          }}
+          filter
+        />
+      )}
+      <Select
+        label={t("Fields.school")}
+        value={school}
+        onChange={(event) => onChange({ place_id: place, school_id: event.currentTarget.value })}
+      >
+        <option value="">{t("Results.anySchool")}</option>
+        {byName(
+          schools.filter((item) => isWithin(places, item, place)),
+          locale,
+        ).map((item) => (
+          <option key={item.id} value={item.id}>
+            {schoolLabel(places, item, locale)}
+          </option>
+        ))}
+      </Select>
+    </>
+  );
+}
+
 /** The place only shortens the list of schools; it is not sent. */
 export function SchoolPicker({ schools, currentId }: SchoolProps) {
   const t = useTranslations("Fields");
@@ -75,9 +131,7 @@ export function SchoolPicker({ schools, currentId }: SchoolProps) {
   const [place, setPlace] = useState("");
   const [chosen, setChosen] = useState(currentId ?? "");
   const within = (id: string) => schools.filter((school) => isWithin(places, school, id));
-  const shown = within(place).sort((a, b) =>
-    schoolName(a, locale).localeCompare(schoolName(b, locale), locale, { numeric: true }),
-  );
+  const shown = byName(within(place), locale);
   const school = shown.find((item) => item.id === chosen);
 
   function choosePlace(id: string) {
@@ -87,12 +141,6 @@ export function SchoolPicker({ schools, currentId }: SchoolProps) {
     if (id && first && !others.length) setChosen(first.id);
   }
 
-  const label = (school: SchoolChoice) => {
-    const last = pathTo(places, school.place_id).at(-1);
-    return last
-      ? `${schoolName(school, locale)} (${placeName(last, locale)})`
-      : schoolName(school, locale);
-  };
   return (
     <>
       {schools.some((school) => school.place_id) && (
@@ -110,7 +158,7 @@ export function SchoolPicker({ schools, currentId }: SchoolProps) {
         </option>
         {shown.map((school) => (
           <option key={school.id} value={school.id}>
-            {label(school)}
+            {schoolLabel(places, school, locale)}
           </option>
         ))}
       </Select>

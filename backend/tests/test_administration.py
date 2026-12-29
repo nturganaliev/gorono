@@ -3,10 +3,14 @@ import sys
 from uuid import uuid4
 
 import pytest
+from httpx2 import Response
 
 from app import cli
 from app.main import create_app
+from app.models import Place, School, User
 from app.models.enums import Role, UserStatus
+from tests.test_assignments import MINE, assign, publish
+from tests.test_surveys import content, question
 from tests.world import API, PASSWORD, World, link_token
 
 pytestmark = pytest.mark.integration
@@ -36,7 +40,7 @@ def test_every_admin_endpoint_is_closed_to_everyone_else(world: World) -> None:
         if path.startswith(f"{API}/admin/")
         for method in methods
     ]
-    assert len(endpoints) == 46
+    assert len(endpoints) == 52
     for template, method in endpoints:
         path = template.format(
             user_id=victim.id,
@@ -102,8 +106,8 @@ def test_reject_then_correct_the_mistake(world: World) -> None:
     assert admin.post(f"{path}/approve").json()["status"] == "ACTIVE"
 
 
-@pytest.mark.parametrize("status", [UserStatus.EMAIL_UNVERIFIED, UserStatus.SUSPENDED])
-def test_approval_needs_a_verified_waiting_user(world: World, status: UserStatus) -> None:
+@pytest.mark.parametrize("status", [UserStatus.ACTIVE, UserStatus.SUSPENDED])
+def test_approval_needs_a_waiting_user(world: World, status: UserStatus) -> None:
     user = world.user("a@example.org", school=world.school(), status=status)
     response = world.admin().post(f"{API}/admin/users/{user.id}/approve")
     assert (response.status_code, response.json()["code"]) == (409, "wrong_status")
@@ -199,6 +203,78 @@ def test_user_search_filters_and_pages(world: World) -> None:
     assert empty == {"items": [], "total": 0, "page": 1}
     for bad in ({"page": 0}, {"limit": 101}):
         assert admin.get(f"{API}/admin/users", params=bad).status_code == 422
+
+
+def test_users_are_found_by_the_place_of_their_school(world: World) -> None:
+    def place(name: str, parent: Place | None = None) -> Place:
+        found = Place(name_ru=name, name_ky=name, parent_id=parent.id if parent else None)
+        world.session.add(found)
+        world.session.commit()
+        return found
+
+    oblast = place("Тестовая область")
+    district, city = place("Тестовый район", oblast), place("Тестовый город", oblast)
+    village = place("Тестовое село", district)
+    for code, at in {"v": village, "d": district, "c": city, "none": None}.items():
+        school = world.school(code)
+        school.place_id = at.id if at else None
+        world.user(f"{code}@example.org", school=school)
+    admin = world.admin()
+
+    def found(at: Place, **params: str) -> set[str]:
+        params |= {"place_id": str(at.id)}
+        items = admin.get(f"{API}/admin/users", params=params).json()["items"]
+        return {item["email"].split("@")[0] for item in items}
+
+    assert found(oblast) == {"v", "d", "c"}
+    assert found(district) == {"v", "d"}
+    assert found(village) == {"v"}
+    assert found(district, role="SCHOOL_DIRECTOR") == set()
+
+
+def test_a_school_has_one_director(world: World) -> None:
+    one, two = world.school("s1"), world.school("s2")
+    head = world.user("head@example.org", Role.SCHOOL_DIRECTOR, one)
+    teacher = world.user("t@example.org", Role.TEACHER, one)
+    waiting = world.user("w@example.org", Role.SCHOOL_DIRECTOR, one, UserStatus.PENDING_APPROVAL)
+    admin = world.admin()
+    base = f"{API}/admin/users"
+
+    def become(user: User, role: str, school: School) -> Response:
+        body = {"role": role, "school_id": str(school.id)}
+        return admin.put(f"{base}/{user.id}/membership", json=body)
+
+    new = {
+        "last_name": "Новая",
+        "first_name": "Анна",
+        "email": "new@example.org",
+        "role": "SCHOOL_DIRECTOR",
+        "school_id": str(one.id),
+        "locale": "ru",
+    }
+
+    def refused() -> None:
+        for response in (
+            become(teacher, "SCHOOL_DIRECTOR", one),
+            admin.post(f"{base}/{waiting.id}/approve"),
+            admin.post(base, json=new),
+            admin.post(f"{base}/with-password", json={**new, "change_at_login": True}),
+        ):
+            assert response.status_code == 409, response.text
+            assert response.json()["code"] == "director_taken"
+            assert response.json()["details"] == {"name": "Иванова Айгуль"}
+
+    refused()
+    # A blocked director still holds the position.
+    assert admin.post(f"{base}/{head.id}/suspend").status_code == 200
+    refused()
+    assert admin.post(f"{base}/{head.id}/unsuspend").status_code == 200
+
+    # Another school is free, and so is this one once its director has another position.
+    assert become(teacher, "SCHOOL_DIRECTOR", two).status_code == 200
+    assert become(head, "TEACHER", one).status_code == 200
+    assert admin.post(f"{base}/{waiting.id}/approve").status_code == 200
+    assert become(head, "SCHOOL_DIRECTOR", one).json()["code"] == "director_taken"
 
 
 def test_cli_creates_only_the_first_admin(
@@ -306,27 +382,69 @@ def test_which_details_cannot_be_corrected(world: World) -> None:
     assert correct(own, "mine@example.org") == (409, "own_account")
 
 
-def test_only_a_school_never_used_can_be_deleted(world: World) -> None:
-    admin, used = world.admin(), world.school()
-    path = f"{API}/admin/schools"
-    mistake = admin.post(path, json=SCHOOL).json()["id"]
-    assert {s["id"]: s["can_be_deleted"] for s in admin.get(path).json()} == {
-        str(used.id): True,
-        mistake: True,
-    }
-    world.user("t@example.org", school=used)
-    assert {s["id"]: s["can_be_deleted"] for s in admin.get(path).json()} == {
-        str(used.id): False,
-        mistake: True,
-    }
-    refused = admin.delete(f"{path}/{used.id}")
-    assert (refused.status_code, refused.json()["code"]) == (409, "school_in_use")
-    assert admin.delete(f"{path}/{mistake}").status_code == 204
-    assert admin.delete(f"{path}/{mistake}").status_code == 404
-    assert [s["id"] for s in admin.get(path).json()] == [str(used.id)]
+def test_only_an_administrator_corrects_their_own_name(world: World) -> None:
+    admin = world.admin()
+    path = f"{API}/auth/me/name"
+    data = {"last_name": "Асанова", "first_name": "Айгүл", "middle_name": ""}
+    saved = admin.put(path, json=data | {"role": "TEACHER"})
+    assert saved.status_code == 422  # nothing but the name
+    saved = admin.put(path, json=data)
+    assert (saved.status_code, saved.json()["last_name"]) == (200, "Асанова")
     event = world.audit()[-1]
-    assert (event.action, event.details) == ("school.deleted", {"code": SCHOOL["code"]})
+    assert event.action == "user.details_changed"
+    assert "Асанова" not in str(event.details)
+    world.user("t@example.org", Role.TEACHER, world.school())
+    assert world.login("t@example.org").put(path, json=data).status_code == 403
+
+
+def test_deleting_a_school_takes_its_people_and_answers(world: World) -> None:
+    admin, school, other = world.admin(), world.school(), world.school("s2")
+    teacher = world.user("t@example.org", Role.TEACHER, school)
+    moved = world.user("moved@example.org", Role.TEACHER, school)
+    item = question()
+    survey = publish(admin, content(item), code="named")
+    here = assign(admin, survey, school_ids=[str(school.id)], roles=["TEACHER"])
+    for email in ("t@example.org", "moved@example.org"):
+        body = {"attempt": 1, "answers": {item["id"]: "Хорошо"}}
+        sent = world.login(email).post(f"{MINE}/{here['id']}/submit", json=body)
+        assert sent.status_code == 204, sent.text
+    data = {"role": "TEACHER", "school_id": str(other.id)}
+    assert admin.put(f"{API}/admin/users/{moved.id}/membership", json=data).is_success
+
+    path = f"{API}/admin/schools"
+    assert {s["id"]: s["staff_count"] for s in admin.get(path).json()} == {
+        str(school.id): 1,
+        str(other.id): 1,
+    }
+    client = world.login("t@example.org")
+    assert admin.delete(f"{path}/{school.id}").status_code == 204
+    assert admin.delete(f"{path}/{school.id}").status_code == 404
+    assert client.get(f"{API}/auth/me").status_code == 401
+    assert admin.get(f"{API}/admin/users/{teacher.id}").status_code == 404
+    event = world.audit()[-1]
+    assert (event.action, event.details) == ("school.deleted", {"code": "s1", "people": 1})
     assert admin.get(f"{API}/admin/audit-events").status_code == 200
+
+    # Whoever had moved away stays, with the answer.
+    left = admin.get(f"{API}/admin/assignments?survey_id={survey}").json()[0]
+    assert (left["recipients"], left["submitted"]) == (1, 1)
+    # The survey was for this school only, and does not go to all schools now.
+    world.user("new@example.org", Role.TEACHER, other, status=UserStatus.PENDING_APPROVAL)
+    new = admin.get(f"{API}/admin/users?q=new@").json()["items"][0]["id"]
+    assert admin.post(f"{API}/admin/users/{new}/approve").is_success
+    left = admin.get(f"{API}/admin/assignments?survey_id={survey}").json()[0]
+    assert left["recipients"] == 1
+
+
+def test_an_administrator_with_a_past_can_be_deleted(world: World) -> None:
+    admin, other = world.admin(), world.admin("other@example.org")
+    survey = publish(other, code="theirs")
+    other_id = other.get(f"{API}/auth/me").json()["id"]
+    assert admin.delete(f"{API}/admin/users/{other_id}").status_code == 204
+    assert other.get(f"{API}/auth/me").status_code == 401
+    assert admin.get(f"{API}/admin/surveys/{survey}").status_code == 200
+    log = admin.get(f"{API}/admin/audit-events").json()["items"]
+    assert any(e["actor_user_id"] == other_id and e["actor_name"] is None for e in log)
 
 
 @pytest.mark.parametrize("change", [True, False])
@@ -386,3 +504,50 @@ def test_a_link_also_ends_a_temporary_password(world: World) -> None:
     own = {"token": link_token(world.deliver()), "password": "my own password"}
     assert world.client().post(f"{API}/auth/password/reset", json=own).status_code == 204
     assert world.login("t@example.org", "my own password").get(f"{API}/assignments").is_success
+
+
+def test_an_administrator_lets_in_someone_whose_letter_never_came(world: World) -> None:
+    admin = world.admin()
+    world.register(world.school())
+    token = link_token(world.deliver())
+    user_id = admin.get(f"{API}/admin/users?q=new@").json()["items"][0]["id"]
+    path = f"{API}/admin/users/{user_id}"
+
+    moved = {"last_name": "Аманов", "first_name": "Бек", "email": "fixed@example.org"}
+    assert admin.put(f"{path}/details", json=moved).status_code == 200
+    message = world.deliver()
+    assert message["To"] == "fixed@example.org"
+    assert "verify-email" in message.get_content()
+
+    assert admin.post(f"{path}/approve").json()["status"] == "ACTIVE"
+    assert world.audit()[-1].details["email_confirmed"] is False
+    for old in (token, link_token(message)):
+        data = {"token": old, "password": PASSWORD}
+        assert world.client().post(f"{API}/auth/verify-email", json=data).status_code == 400
+    password = admin.post(f"{path}/temporary-password", json={}).json()["password"]
+    assert world.login("fixed@example.org", password).get(f"{API}/auth/me").status_code == 200
+    role = {"role": "GORONO_ADMIN"}
+    assert admin.put(f"{path}/membership", json=role).status_code == 200
+
+
+@pytest.mark.parametrize("status", [UserStatus.EMAIL_UNVERIFIED, UserStatus.PENDING_APPROVAL])
+def test_a_new_password_lets_in_someone_who_waits(world: World, status: UserStatus) -> None:
+    admin, school = world.admin(), world.school()
+    for email in ("a@example.org", "b@example.org"):
+        world.user(email, Role.TEACHER, school, status=status)
+    ids = {u["email"]: u["id"] for u in admin.get(f"{API}/admin/users").json()["items"]}
+
+    path = f"{API}/admin/users/{ids['a@example.org']}"
+    password = admin.post(f"{path}/temporary-password", json={}).json()["password"]
+    me = world.login("a@example.org", password).get(f"{API}/auth/me").json()
+    assert (me["status"], me["membership"]["status"]) == ("ACTIVE", "ACTIVE")
+    actions = [event.action for event in world.audit()][-2:]
+    assert sorted(actions) == ["user.approved", "user.temporary_password_set"]
+
+    # The link: an invitation until the mailbox has been confirmed.
+    path = f"{API}/admin/users/{ids['b@example.org']}"
+    way = "invite" if status == UserStatus.EMAIL_UNVERIFIED else "password-reset"
+    assert admin.post(f"{path}/{way}").is_success
+    own = {"token": link_token(world.deliver()), "password": "my own password"}
+    assert world.client().post(f"{API}/auth/password/reset", json=own).status_code == 204
+    assert world.login("b@example.org", "my own password").get(f"{API}/auth/me").is_success

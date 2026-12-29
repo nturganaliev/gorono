@@ -8,18 +8,11 @@ import { Field, Form } from "@/components/form";
 import { LoadState } from "@/components/load-state";
 import { Pager } from "@/components/pager";
 import { Pill } from "@/components/pill";
-import { SettingsFields } from "@/components/survey/settings-fields";
+import { CreateDialog } from "@/components/survey/create-dialog";
 import { Link, useRouter } from "@/i18n/navigation";
 import { apiFetch } from "@/lib/api";
 import { usePaged } from "@/lib/paging";
-import {
-  anyText,
-  emptyText,
-  newSection,
-  type Survey,
-  type SurveySettings,
-  type SurveySummary,
-} from "@/lib/survey";
+import { anyText, type Survey, type SurveySummary } from "@/lib/survey";
 import { useApi } from "@/lib/use-api";
 
 export default function SurveysPage() {
@@ -183,47 +176,6 @@ function CopyDialog({ survey, onClose }: CopyProps) {
         }
       >
         <Field name="code" label={t("Surveys.newCode")} maxLength={32} required />
-      </Form>
-    </Dialog>
-  );
-}
-
-function CreateDialog({ onClose }: { onClose: () => void }) {
-  const t = useTranslations();
-  const locale = useLocale();
-  const router = useRouter();
-  const [settings, setSettings] = useState<SurveySettings>({
-    code: "",
-    kind: "PERIODIC",
-    anonymity_mode: "IDENTIFIED",
-  });
-
-  return (
-    <Dialog title={t("Surveys.add")} onClose={onClose}>
-      <Form
-        submit={t("Surveys.create")}
-        onSubmit={async ({ title = "" }) => {
-          const survey = await apiFetch<Survey>("/admin/surveys", {
-            method: "POST",
-            body: {
-              ...settings,
-              content: {
-                languages: [locale],
-                title: { ...emptyText(), [locale]: title },
-                sections: [newSection()],
-              },
-            },
-          });
-          router.push(`/admin/surveys/${survey.id}`);
-        }}
-        actions={
-          <button type="button" className="secondary" onClick={onClose}>
-            {t("Common.cancel")}
-          </button>
-        }
-      >
-        <Field name="title" label={t("Surveys.name")} maxLength={1000} required />
-        <SettingsFields value={settings} onChange={setSettings} />
       </Form>
     </Dialog>
   );

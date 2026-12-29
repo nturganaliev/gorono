@@ -101,16 +101,14 @@ export default function SchoolsPage() {
                     >
                       {t("Schools.edit")}
                     </button>
-                    {school.can_be_deleted && (
-                      <button
-                        type="button"
-                        className="secondary small"
-                        aria-label={`${t("Schools.delete")}: ${schoolName(school, locale)}`}
-                        onClick={() => setDeleting(school)}
-                      >
-                        {t("Schools.delete")}
-                      </button>
-                    )}
+                    <button
+                      type="button"
+                      className="secondary small"
+                      aria-label={`${t("Schools.delete")}: ${schoolName(school, locale)}`}
+                      onClick={() => setDeleting(school)}
+                    >
+                      {t("Schools.delete")}
+                    </button>
                   </div>
                 </td>
               </tr>
@@ -122,7 +120,10 @@ export default function SchoolsPage() {
       {deleting && (
         <ConfirmDialog
           title={t("Schools.deleteQuestion")}
-          text={t("Schools.deleteText", { name: schoolName(deleting, locale) })}
+          text={t("Schools.deleteText", {
+            name: schoolName(deleting, locale),
+            count: deleting.staff_count,
+          })}
           confirm={t("Schools.delete")}
           onClose={() => setDeleting(null)}
           onConfirm={async () => {

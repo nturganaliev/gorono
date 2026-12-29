@@ -5,6 +5,7 @@ import { useState } from "react";
 import { Field } from "@/components/form";
 import { LoadState } from "@/components/load-state";
 import { AudienceFilter } from "@/components/results/audience-filter";
+import { ExcelButton } from "@/components/results/excel-button";
 import { Pager } from "@/components/pager";
 import { Pill } from "@/components/pill";
 import { Link } from "@/i18n/navigation";
@@ -16,15 +17,19 @@ import { useApi } from "@/lib/use-api";
 
 export default function ResultsPage() {
   const t = useTranslations();
-  const [filter, setFilter] = useState("");
+  const [filter, setFilter] = useState<Record<string, string | null>>({});
   return (
     <>
       <h1>{t("Results.title")}</h1>
       <AudienceFilter
-        onChange={({ school_id = "", role = "", from = "", to = "" }) =>
-          setFilter(
-            query({ school_id, role, opened_from: startOfDay(from), opened_to: endOfDay(to) }),
-          )
+        onChange={({ place_id = "", school_id = "", role = "", from = "", to = "" }) =>
+          setFilter({
+            place_id,
+            school_id,
+            role,
+            opened_from: startOfDay(from),
+            opened_to: endOfDay(to),
+          })
         }
       >
         <Field name="from" type="date" label={t("Results.from")} />
@@ -35,11 +40,13 @@ export default function ResultsPage() {
   );
 }
 
-function List({ filter }: { filter: string }) {
+function List({ filter }: { filter: Record<string, string | null> }) {
   const t = useTranslations();
   const locale = useLocale();
-  const { data, error, reload } = useApi<ResultsSummary[]>(`/admin/results${filter}`);
+  const { data, error, reload } = useApi<ResultsSummary[]>(`/admin/results${query(filter)}`);
   const paged = usePaged(data ?? []);
+  const { place_id = "", school_id = "", role = "" } = filter;
+  const audience = { place_id: place_id ?? "", school_id: school_id ?? "", role: role ?? "" };
   if (!data) return <LoadState error={error} reload={reload} />;
   if (data.length === 0) return <p role="status">{t("Results.empty")}</p>;
   return (
@@ -53,6 +60,7 @@ function List({ filter }: { filter: string }) {
             <th scope="col">{t("Results.started")}</th>
             <th scope="col">{t("Results.overdue")}</th>
             <th scope="col">{t("Users.status")}</th>
+            <th scope="col">{t("Results.download")}</th>
           </tr>
         </thead>
         <tbody>
@@ -72,6 +80,9 @@ function List({ filter }: { filter: string }) {
               <td data-label={t("Results.overdue")}>{item.overdue}</td>
               <td>
                 <Pill state={item.status}>{t(`AssignmentStatus.${item.status}`)}</Pill>
+              </td>
+              <td data-label={t("Results.download")}>
+                <ExcelButton results={item} filter={audience} />
               </td>
             </tr>
           ))}

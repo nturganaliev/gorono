@@ -12,6 +12,7 @@ from app.core.pagination import PageParams, paginate
 from app.models import AuditEvent, School, User
 from app.models.enums import Locale, Role, UserStatus
 from app.repositories import users
+from app.schemas.auth import SecondStepRequiredInput, SiteSettingsOut
 from app.schemas.common import Page
 from app.schemas.organization import (
     AuditEventOut,
@@ -19,17 +20,20 @@ from app.schemas.organization import (
     Imported,
     ImportInput,
     ImportRow,
-    InvitationInput,
     MembershipInput,
+    NewUserInput,
+    PasswordedInput,
     SchoolInput,
     SchoolOut,
+    SecondStepInput,
     TemporaryPassword,
     TemporaryPasswordInput,
     UserOut,
 )
 from app.schemas.progress import Overview
 from app.schemas.results import AnswersAccessInput, ExportFormat
-from app.services import administration, audit, progress, staff_import
+from app.schemas.texts import TextInput, TextsOut
+from app.services import administration, audit, progress, second_step, staff_import, texts
 
 # The router-level check covers every endpoint, including ones added later.
 router = APIRouter(prefix="/admin", tags=["admin"], dependencies=[Depends(gorono_admin)])
@@ -43,14 +47,36 @@ def overview(session: DbSession) -> Overview:
     return progress.overview(session)
 
 
+@router.get("/settings")
+def site_settings(session: DbSession) -> SiteSettingsOut:
+    return SiteSettingsOut(second_step_required=second_step.is_required(session))
+
+
+@router.put("/settings/second-step")
+def require_second_step(
+    data: SecondStepRequiredInput, session: DbSession, admin: Admin
+) -> SiteSettingsOut:
+    second_step.set_required(session, admin, data.required, data.code)
+    return site_settings(session)
+
+
+@router.get("/texts")
+def site_texts(session: DbSession) -> TextsOut:
+    return texts.everything(session)
+
+
+@router.put("/texts")
+def change_text(data: TextInput, session: DbSession, admin: Admin) -> TextsOut:
+    texts.change(session, admin, data)
+    return texts.everything(session)
+
+
 @router.get("/schools")
 def list_schools(session: DbSession) -> list[SchoolOut]:
     query = select(School).order_by(School.is_active.desc(), School.name_ru)
-    used = administration.used_schools(session)
+    staff = administration.staff_counts(session)
     return [
-        SchoolOut.model_validate(school).model_copy(
-            update={"can_be_deleted": school.id not in used}
-        )
+        SchoolOut.model_validate(school).model_copy(update={"staff_count": staff.get(school.id, 0)})
         for school in session.scalars(query)
     ]
 
@@ -79,16 +105,28 @@ def list_users(
     status: UserStatus | None = None,
     role: Role | None = None,
     school_id: UUID | None = None,
+    place_id: UUID | None = None,
     q: Annotated[str | None, Query(max_length=100)] = None,
 ) -> Page[UserOut]:
-    query = users.search(status=status, role=role, school_id=school_id, text=q)
+    query = users.search(status=status, role=role, school_id=school_id, place_id=place_id, text=q)
     rows, total, page = paginate(session, query, User, pages)
     return Page(items=[UserOut.model_validate(row) for row in rows], total=total, page=page)
 
 
 @router.post("/users", status_code=201)
-def invite(data: InvitationInput, session: DbSession, admin: Admin) -> UserOut:
+def invite(data: NewUserInput, session: DbSession, admin: Admin) -> UserOut:
     return UserOut.model_validate(administration.invite(session, admin, data))
+
+
+@router.post("/users/with-password", status_code=201)
+def add_with_password(
+    data: PasswordedInput, session: DbSession, admin: Admin, response: Response
+) -> TemporaryPassword:
+    response.headers["Cache-Control"] = "no-store"
+    password = administration.add_with_password(
+        session, admin, data, change_at_login=data.change_at_login
+    )
+    return TemporaryPassword(password=password)
 
 
 @router.get("/users/import/template", response_class=Response)
@@ -120,6 +158,15 @@ def resend_invitation(user_id: UUID, session: DbSession, admin: Admin) -> UserOu
 @router.post("/users/{user_id}/password-reset")
 def send_password_reset(user_id: UUID, session: DbSession, admin: Admin) -> UserOut:
     return UserOut.model_validate(administration.send_password_reset(session, admin, user_id))
+
+
+@router.put("/users/{user_id}/second-step")
+def set_second_step(
+    user_id: UUID, data: SecondStepInput, session: DbSession, admin: Admin
+) -> UserOut:
+    return UserOut.model_validate(
+        administration.set_second_step(session, admin, user_id, on=data.on)
+    )
 
 
 @router.post("/users/{user_id}/temporary-password")

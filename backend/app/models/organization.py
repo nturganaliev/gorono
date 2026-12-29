@@ -14,7 +14,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from app.models.base import Entity, enum_type
+from app.models.base import Base, Entity, enum_type
 from app.models.enums import Locale, MembershipStatus, Role, UserStatus
 
 
@@ -27,6 +27,19 @@ class Place(Entity):
     parent_id: Mapped[UUID | None] = mapped_column(ForeignKey("places.id"))
     name_ru: Mapped[str] = mapped_column(String(100))
     name_ky: Mapped[str] = mapped_column(String(100))
+    # The middle of the village or city, where it is known.
+    latitude: Mapped[float | None]
+    longitude: Mapped[float | None]
+
+
+class SchoolLocation(Base):
+    """Where the school with this register code stands, also for schools not loaded yet."""
+
+    __tablename__ = "school_locations"
+
+    code: Mapped[str] = mapped_column(String(32), primary_key=True)
+    latitude: Mapped[float]
+    longitude: Mapped[float]
 
 
 class School(Entity):
@@ -69,7 +82,7 @@ class SchoolMembership(Entity):
     status: Mapped[MembershipStatus] = mapped_column(enum_type(MembershipStatus, "status"))
     # Individual answers of surveys that are not anonymous. Ends with the role, as the row does.
     can_view_answers: Mapped[bool] = mapped_column(default=False, server_default=false())
-    approved_by: Mapped[UUID | None] = mapped_column(ForeignKey("users.id"))
+    approved_by: Mapped[UUID | None]
     approved_at: Mapped[datetime | None]
     ended_at: Mapped[datetime | None]
 
@@ -99,6 +112,8 @@ class User(Entity):
     mfa_secret: Mapped[str | None] = mapped_column(String(32))
     mfa_pending_secret: Mapped[str | None] = mapped_column(String(32))
     mfa_last_step: Mapped[int] = mapped_column(BigInteger, server_default="0", default=0)
+    # Asked of this person whatever the role: their own choice or an administrator's.
+    second_step_on: Mapped[bool] = mapped_column(default=False, server_default=false())
     updated_at: Mapped[datetime] = mapped_column(server_default=func.now(), onupdate=func.now())
 
     # The one row that is not ENDED; the partial unique index guarantees at most one.

@@ -26,7 +26,7 @@ class SurveyVersion(Entity):
         enum_type(AnonymityMode, "anonymity_mode")
     )
     content: Mapped[dict[str, Any]] = mapped_column(JSONB)
-    published_by: Mapped[UUID] = mapped_column(ForeignKey("users.id"))
+    published_by: Mapped[UUID]
 
 
 class Survey(Entity):
@@ -46,7 +46,7 @@ class Survey(Entity):
     # Grows on every save, so two editors cannot silently overwrite each other.
     revision: Mapped[int] = mapped_column(default=1)
     published_revision: Mapped[int | None]
-    created_by: Mapped[UUID] = mapped_column(ForeignKey("users.id"))
+    created_by: Mapped[UUID]
     updated_at: Mapped[datetime] = mapped_column(server_default=func.now(), onupdate=func.now())
 
     versions: Mapped[list[SurveyVersion]] = relationship(

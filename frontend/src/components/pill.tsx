@@ -16,6 +16,7 @@ const TONES: Record<string, "ok" | "warn" | "bad" | "info"> = {
   missed: "bad",
   DRAFT: "info",
   INVITED: "info",
+  planned: "info",
   new: "info",
   again: "info",
 };

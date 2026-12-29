@@ -79,14 +79,9 @@ def test_an_invited_person_can_enter_with_a_temporary_password(world: World) -> 
     entered = admin.get(path).json()
     assert (entered["is_invited"], entered["can_be_deleted"]) == (False, False)
     assert admin.get(f"{API}/admin/overview").json()["invited"] == 0
-    assert admin.delete(path).status_code == 409
 
-    # The address itself is still not proved.
+    # They may become an administrator without opening any letter.
     admin_role = {"role": "GORONO_ADMIN"}
-    refused = admin.put(f"{path}/membership", json=admin_role)
-    assert (refused.status_code, refused.json()["code"]) == (409, "invitation_pending")
-    assert admin.post(f"{path}/password-reset").is_success
-    assert choose_password(world, link_token(world.deliver())) == 204
     assert admin.put(f"{path}/membership", json=admin_role).status_code == 200
 
 
@@ -131,16 +126,14 @@ def test_an_unconfirmed_registration_loses_its_password(world: World) -> None:
     assert world.client().post(f"{API}/auth/verify-email", json=data).status_code == 400
 
 
-def test_nobody_becomes_administrator_before_accepting(world: World) -> None:
+def test_an_invited_person_becomes_administrator_before_accepting(world: World) -> None:
     school, admin = world.school(), world.admin()
-    answer = admin.post(USERS, json=person(None, role="GORONO_ADMIN"))
-    assert answer.status_code == 422
     user_id = admin.post(USERS, json=person(school.id)).json()["id"]
     path = f"{USERS}/{user_id}/membership"
-    answer = admin.put(path, json={"role": "GORONO_ADMIN"})
-    assert (answer.status_code, answer.json()["code"]) == (409, "invitation_pending")
-    assert choose_password(world, link_token(world.deliver())) == 204
     assert admin.put(path, json={"role": "GORONO_ADMIN"}).status_code == 200
+    assert choose_password(world, link_token(world.deliver())) == 204
+    me = world.login(EMAIL).get(f"{API}/auth/me").json()
+    assert (me["membership"]["role"], me["needs_second_step"]) == ("GORONO_ADMIN", True)
 
 
 def test_the_school_must_be_open_and_match_the_role(world: World) -> None:
@@ -151,28 +144,73 @@ def test_the_school_must_be_open_and_match_the_role(world: World) -> None:
     assert admin.post(USERS, json=specialist).status_code == 201
 
 
-def test_only_an_account_nobody_entered_can_be_deleted(world: World) -> None:
+def test_deleting_a_person_is_for_good(world: World) -> None:
     school, admin = world.school(), world.admin()
     first = assign(admin, publish(admin, code="open"), roles=["TEACHER"])
     teacher = person(school.id, role="TEACHER")
-    invited = admin.post(USERS, json=teacher).json()
-    assert invited["can_be_deleted"] is True
-    path = f"{USERS}/{invited['id']}"
-    assert recipients(world, first) == {"new"}  # asked, but has not answered
+    path = f"{USERS}/{admin.post(USERS, json=teacher).json()['id']}"
+    assert recipients(world, first) == {"new"}
+    # Even when the survey has ended.
+    closed = {"status": "CLOSED", "due_at": None}
+    assert admin.put(f"{API}/admin/assignments/{first['id']}", json=closed).is_success
     assert admin.delete(path).status_code == 204
     assert admin.get(path).status_code == 404
     assert recipients(world, first) == set()
     event = world.audit()[-1]
     assert (event.action, event.details) == ("user.deleted", {"role": "TEACHER"})
-
-    # The address is free again. A survey that has ended keeps everybody who was asked.
-    path = f"{USERS}/{admin.post(USERS, json=teacher).json()['id']}"
-    closed = {"status": "CLOSED", "due_at": None}
-    assert admin.put(f"{API}/admin/assignments/{first['id']}", json=closed).is_success
-    refused = admin.delete(path)
-    assert (refused.status_code, refused.json()["code"]) == (409, "user_has_history")
+    assert admin.post(USERS, json=teacher).status_code == 201  # the address is free again
 
     entered = world.user("t@example.org", Role.TEACHER, school)
-    assert admin.delete(f"{USERS}/{entered.id}").status_code == 409
+    client = world.login("t@example.org")
+    assert admin.delete(f"{USERS}/{entered.id}").status_code == 204
+    assert client.get(f"{API}/auth/me").status_code == 401
     me = admin.get(f"{API}/auth/me").json()["id"]
     assert admin.delete(f"{USERS}/{me}").json()["code"] == "own_account"
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("change", [True, False])
+def test_a_person_is_added_with_a_password_and_no_letter(world: World, change: bool) -> None:
+    admin, school = world.admin(), world.school()
+    data = {
+        "email": "new@example.org",
+        "last_name": "Асанов",
+        "first_name": "Бакыт",
+        "role": "TEACHER",
+        "school_id": str(school.id),
+        "locale": "ru",
+        "change_at_login": change,
+    }
+    path = f"{API}/admin/users/with-password"
+    answer = admin.post(path, json=data)
+    assert answer.status_code == 201, answer.text
+    assert answer.headers["cache-control"] == "no-store"
+    assert not world.queued
+    assert world.audit()[-1].action == "user.added"
+    me = world.login("new@example.org", answer.json()["password"]).get(f"{API}/auth/me").json()
+    assert (me["status"], me["must_change_password"]) == ("ACTIVE", change)
+    assert admin.post(path, json=data).json()["code"] == "email_taken"
+
+
+@pytest.mark.integration
+def test_an_administrator_adds_administrators(world: World) -> None:
+    admin = world.admin()
+    data = person(None, role="GORONO_ADMIN")
+    kept = data | {"email": "kept@example.org", "change_at_login": False}
+    password = admin.post(f"{USERS}/with-password", json=kept).json()["password"]
+    client = world.login(kept["email"], password)
+    assert client.get(USERS).json()["code"] == "second_step_setup_required"
+    password = admin.post(f"{USERS}/with-password", json=data).json()["password"]
+    client = world.login(data["email"], password)
+    assert client.get(USERS).json()["code"] == "password_change_required"
+    own = {"current_password": password, "password": "my own password"}
+    changed = client.post(f"{API}/auth/password/change", json=own)
+    client.headers["Authorization"] = f"Bearer {changed.json()['access_token']}"
+    assert client.get(USERS).json()["code"] == "second_step_setup_required"
+
+    assert admin.post(USERS, json=data | {"email": "second@example.org"}).status_code == 201
+    link = {"token": link_token(world.deliver()), "password": "my own password"}
+    assert world.client().post(f"{API}/auth/password/reset", json=link).status_code == 204
+    me = world.login("second@example.org", "my own password").get(f"{API}/auth/me").json()
+    assert (me["membership"]["role"], me["needs_second_step"]) == ("GORONO_ADMIN", True)
+    assert me["membership"]["can_view_answers"] is False

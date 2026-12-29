@@ -55,10 +55,17 @@ class LanguageInput(Input):
     locale: Locale
 
 
+class SignedInUserOut(UserOut):
+    # Set by the service: they depend on a setting of the whole site.
+    asks_second_step: bool = False
+    needs_second_step: bool = False
+    second_step_locked: bool = False
+
+
 class SessionOut(BaseModel):
     access_token: str
     expires_in: int
-    user: UserOut
+    user: SignedInUserOut
 
 
 class SecondStepSetupInput(Input):
@@ -67,6 +74,15 @@ class SecondStepSetupInput(Input):
 
 class SecondStepConfirmInput(Input):
     code: SecondStepCode
+
+
+class SiteSettingsOut(BaseModel):
+    second_step_required: bool
+
+
+class SecondStepRequiredInput(Input):
+    required: bool
+    code: SecondStepCode | None = None
 
 
 class SecondStepSetup(BaseModel):

@@ -9,10 +9,11 @@ import { ErrorMessage, Field, Select, useAction } from "@/components/form";
 import { LoadState } from "@/components/load-state";
 import { Pager } from "@/components/pager";
 import { EditDialog, InviteDialog } from "@/components/users/dialogs";
-import { ResetDialog } from "@/components/users/reset-dialog";
+import { getsInvitation, ResetDialog } from "@/components/users/reset-dialog";
 import { Pill } from "@/components/pill";
+import { SchoolFilter } from "@/components/place-select";
 import { Link } from "@/i18n/navigation";
-import { ApiError, apiFetch } from "@/lib/api";
+import { apiFetch } from "@/lib/api";
 import { query } from "@/lib/results";
 import {
   fullName,
@@ -31,36 +32,34 @@ type Action =
   "resetPassword" | "approve" | "reject" | "suspend" | "unsuspend" | "change" | "delete";
 
 const ACTIONS: Record<UserStatus, Action[]> = {
-  EMAIL_UNVERIFIED: [],
-  PENDING_APPROVAL: ["approve", "reject", "change"],
+  EMAIL_UNVERIFIED: ["approve", "change", "resetPassword"],
+  PENDING_APPROVAL: ["approve", "reject", "change", "resetPassword"],
   ACTIVE: ["change", "resetPassword", "suspend"],
   REJECTED: ["approve"],
   SUSPENDED: ["unsuspend", "change"],
 };
 
 const actionsFor = (user: User): Action[] =>
-  user.is_invited
-    ? ["change", "resetPassword", "delete"]
-    : [...ACTIONS[user.status], ...(user.can_be_deleted ? (["delete"] as const) : [])];
+  user.is_invited ? ["change", "resetPassword", "delete"] : [...ACTIONS[user.status], "delete"];
 
 type Open = {
   user: User;
-  action: Exclude<Action, "approve" | "unsuspend"> | "grant" | "revoke";
-  /** Deleting was refused, so blocking is offered instead. */
-  refused?: boolean;
+  action: Exclude<Action, "unsuspend"> | "grant" | "revoke";
 };
 
-const FILTERS = { status: "", role: "", school_id: "", q: "" };
+const FILTERS = { place_id: "", school_id: "", role: "", status: "", q: "" };
 
+/** The bell and the overview open those who wait for approval, also from this very page. */
 export default function UsersPage() {
+  const status = useSearchParams().get("status") ?? "";
+  return <Users key={status} status={status} />;
+}
+
+function Users({ status }: { status: string }) {
   const t = useTranslations();
   const locale = useLocale();
   const { user: me } = useAuth();
-  const [filter, setFilter] = useState({
-    ...FILTERS,
-    // The overview opens only those who wait for approval.
-    status: useSearchParams().get("status") ?? "",
-  });
+  const [filter, setFilter] = useState({ ...FILTERS, status });
   const pages = usePage();
   const [open, setOpen] = useState<Open | null>(null);
   const [adding, setAdding] = useState(false);
@@ -79,15 +78,9 @@ export default function UsersPage() {
   }
 
   async function post(user: User, action: Exclude<Action, "change" | "resetPassword">) {
-    if (action === "delete") {
-      try {
-        await apiFetch(`/admin/users/${user.id}`, { method: "DELETE" });
-      } catch (caught) {
-        if (!(caught instanceof ApiError) || caught.code !== "user_has_history") throw caught;
-        setOpen({ user, action: "suspend", refused: true });
-        return;
-      }
-    } else await apiFetch(`/admin/users/${user.id}/${action}`, { method: "POST" });
+    const path = `/admin/users/${user.id}`;
+    if (action === "delete") await apiFetch(path, { method: "DELETE" });
+    else await apiFetch(`${path}/${action}`, { method: "POST" });
     setNotice(null);
     setOpen(null);
     users.reload();
@@ -108,7 +101,9 @@ export default function UsersPage() {
   }
 
   function start(user: User, action: Action) {
-    if (action === "approve" || action === "unsuspend") {
+    // Nobody has shown that an unconfirmed address is really theirs, so ask first.
+    const known = user.status !== "EMAIL_UNVERIFIED";
+    if ((action === "approve" && known) || action === "unsuspend") {
       void run(() => post(user, action));
     } else setOpen({ user, action });
   }
@@ -133,20 +128,12 @@ export default function UsersPage() {
           change({ q: String(new FormData(event.currentTarget).get("q")).trim() });
         }}
       >
-        <Field name="q" type="search" label={t("Users.search")} maxLength={100} />
-        <Select
-          name="status"
-          label={t("Users.status")}
-          value={filter.status}
-          onChange={(event) => change({ status: event.currentTarget.value })}
-        >
-          <option value="">{t("Users.all")}</option>
-          {USER_STATUSES.map((status) => (
-            <option key={status} value={status}>
-              {t(`UserStatus.${status}`)}
-            </option>
-          ))}
-        </Select>
+        <SchoolFilter
+          schools={schools.data ?? []}
+          place={filter.place_id}
+          school={filter.school_id}
+          onChange={change}
+        />
         <Select
           label={t("Fields.role")}
           value={filter.role}
@@ -160,17 +147,19 @@ export default function UsersPage() {
           ))}
         </Select>
         <Select
-          label={t("Fields.school")}
-          value={filter.school_id}
-          onChange={(event) => change({ school_id: event.currentTarget.value })}
+          name="status"
+          label={t("Users.status")}
+          value={filter.status}
+          onChange={(event) => change({ status: event.currentTarget.value })}
         >
-          <option value="">{t("Results.anySchool")}</option>
-          {schools.data?.map((school) => (
-            <option key={school.id} value={school.id}>
-              {schoolName(school, locale)}
+          <option value="">{t("Users.all")}</option>
+          {USER_STATUSES.map((status) => (
+            <option key={status} value={status}>
+              {t(`UserStatus.${status}`)}
             </option>
           ))}
         </Select>
+        <Field name="q" type="search" label={t("Users.search")} maxLength={100} />
         <button type="submit">{t("Users.find")}</button>
       </form>
       <ErrorMessage error={error} />
@@ -217,7 +206,12 @@ export default function UsersPage() {
                 </td>
                 <td>
                   {user.id === me?.id ? (
-                    t("Users.you")
+                    <div className="actions">
+                      <Link href="/account" className="button secondary small">
+                        {t("Users.change")}
+                      </Link>
+                      {t("Users.you")}
+                    </div>
                   ) : (
                     <div className="actions">
                       {actionsFor(user).map((action, index) => (
@@ -254,7 +248,7 @@ export default function UsersPage() {
           onClose={() => setAdding(false)}
           onSaved={(email) => {
             setAdding(false);
-            setNotice(t("Users.invitationSent", { email }));
+            setNotice(email ? t("Users.invitationSent", { email }) : null);
             change(FILTERS);
             users.reload();
           }}
@@ -277,11 +271,15 @@ export default function UsersPage() {
       {open?.action === "resetPassword" && (
         <ResetDialog
           user={open.user}
-          onClose={() => setOpen(null)}
+          onClose={() => {
+            setOpen(null);
+            users.reload(); // the password may have let the person in
+          }}
           onLinkSent={() => {
-            const sent = open.user.is_invited ? "invitationSent" : "resetSent";
+            const sent = getsInvitation(open.user) ? "invitationSent" : "resetSent";
             setNotice(t(`Users.${sent}`, { email: open.user.email }));
             setOpen(null);
+            users.reload();
           }}
         />
       )}
@@ -289,12 +287,26 @@ export default function UsersPage() {
         <ConfirmDialog
           key={open.action}
           title={t(`Users.${open.action}Question`)}
-          text={t(open.refused ? "Users.deleteRefused" : `Users.${open.action}Text`, {
-            name: fullName(open.user),
-          })}
+          text={t(
+            open.action !== "delete" || open.user.can_be_deleted
+              ? `Users.${open.action}Text`
+              : "Users.deleteUsedText",
+            {
+              name: fullName(open.user),
+            },
+          )}
           confirm={t(`Users.${open.action}`)}
           onClose={() => setOpen(null)}
           onConfirm={() => post(open.user, open.action as "reject" | "suspend" | "delete")}
+        />
+      )}
+      {open?.action === "approve" && (
+        <ConfirmDialog
+          title={t("Users.approveQuestion")}
+          text={t("Users.approveText", { name: fullName(open.user), email: open.user.email })}
+          confirm={t("Users.approve")}
+          onClose={() => setOpen(null)}
+          onConfirm={() => post(open.user, "approve")}
         />
       )}
       {(open?.action === "grant" || open?.action === "revoke") && (

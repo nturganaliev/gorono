@@ -1,10 +1,11 @@
 """What only Gorono may do. Routers admit active Gorono admins; every change is audited."""
 
 import secrets
+from collections.abc import Sequence
 from uuid import UUID
 
 from sqlalchemy import delete as delete_from
-from sqlalchemy import or_, select, union
+from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -12,18 +13,20 @@ from app.core.errors import AppError
 from app.core.security import hash_password, now, readable_password
 from app.models import (
     AssignmentRecipient,
-    AssignmentTarget,
+    AuthSession,
     EmailDelivery,
     Notification,
     Place,
+    RecoveryCode,
+    RefreshToken,
     School,
+    SchoolLocation,
     SchoolMembership,
-    SurveyAssignment,
+    SurveyResponse,
     User,
     UserToken,
 )
 from app.models.enums import (
-    AssignmentStatus,
     EmailTemplate,
     Locale,
     MembershipStatus,
@@ -32,8 +35,15 @@ from app.models.enums import (
     UserStatus,
 )
 from app.repositories import users
-from app.schemas.organization import DetailsInput, InvitationInput, MembershipInput, SchoolInput
-from app.services import accounts, assignments, audit, mail, sessions
+from app.schemas.organization import (
+    DetailsInput,
+    InvitationInput,
+    MembershipInput,
+    NewUserInput,
+    SchoolInput,
+    SchoolPoint,
+)
+from app.services import accounts, assignments, audit, mail, second_step, sessions
 from app.workers.queue import enqueue_email
 
 
@@ -87,28 +97,100 @@ def update_school(session: Session, actor: User, school_id: UUID, data: SchoolIn
     return school
 
 
-def used_schools(session: Session) -> set[UUID | None]:
-    """Schools that anybody was ever tied to, or that were ever asked to answer."""
-    tables = (SchoolMembership, AssignmentRecipient, AssignmentTarget)
-    return set(session.scalars(union(*(select(table.school_id) for table in tables))))
+def school_points(session: Session) -> list[SchoolPoint]:
+    """Active schools on the map: their own position, or the middle of their village or city."""
+    query = (
+        select(School.id, SchoolLocation, Place)
+        .outerjoin(SchoolLocation, SchoolLocation.code == School.code)
+        .outerjoin(Place, Place.id == School.place_id)
+        .where(School.is_active)
+        .order_by(School.name_ru, School.id)
+    )
+    points = []
+    for school_id, own, place in session.execute(query):
+        at = own or place
+        if at and at.latitude is not None and at.longitude is not None:
+            points.append(
+                SchoolPoint(
+                    school_id=school_id,
+                    latitude=at.latitude,
+                    longitude=at.longitude,
+                    exact=own is not None,
+                )
+            )
+    return points
+
+
+def staff_counts(session: Session) -> dict[UUID | None, int]:
+    query = (
+        select(SchoolMembership.school_id, func.count())
+        .where(SchoolMembership.status != MembershipStatus.ENDED)
+        .group_by(SchoolMembership.school_id)
+    )
+    return {school_id: count for school_id, count in session.execute(query)}
 
 
 def delete_school(session: Session, actor: User, school_id: UUID) -> None:
-    """Only one added by mistake. The rest are archived, so their history stays."""
+    """With everybody who works there and their answers (ADR 0011)."""
+    assignments.lock_audience(session)
     school = session.get(School, school_id, with_for_update=True)
     if not school:
         raise AppError(404, "not_found", "School not found")
-    refusal = AppError(409, "school_in_use", "This school can only be archived")
-    if school_id in used_schools(session):
-        raise refusal
+    staff = session.scalars(
+        select(SchoolMembership.user_id).where(
+            SchoolMembership.school_id == school_id,
+            SchoolMembership.status != MembershipStatus.ENDED,
+        )
+    ).all()
+    _erase(session, staff)
+    # People who have moved to another school stay, and so do their answers.
+    session.execute(delete_from(SchoolMembership).where(SchoolMembership.school_id == school_id))
+    session.execute(
+        update(AssignmentRecipient)
+        .where(AssignmentRecipient.school_id == school_id)
+        .values(school_id=None)
+    )
     code = school.code  # its name goes, so this is what the log can still show
-    session.delete(school)
     try:
-        session.flush()
-    except IntegrityError as exc:  # somebody was added at the same moment
-        raise refusal from exc
-    audit.record(session, "school.deleted", "school", school_id, actor=actor.id, code=code)
+        session.execute(delete_from(School).where(School.id == school_id))
+    except IntegrityError as exc:  # somebody registered at the same moment
+        raise AppError(409, "try_again", "Somebody has just been added to the school") from exc
+    audit.record(
+        session,
+        "school.deleted",
+        "school",
+        school_id,
+        actor=actor.id,
+        code=code,
+        people=len(staff),
+    )
     session.commit()
+
+
+def _erase(session: Session, user_ids: Sequence[UUID]) -> None:
+    """Accounts and their named answers. Anonymous answers stay: nobody knows whose they are."""
+    logins = select(AuthSession.id).where(AuthSession.user_id.in_(user_ids))
+    session.execute(delete_from(RefreshToken).where(RefreshToken.session_id.in_(logins)))
+    for model in (
+        SurveyResponse,
+        AssignmentRecipient,
+        Notification,
+        EmailDelivery,
+        UserToken,
+        RecoveryCode,
+        AuthSession,
+        SchoolMembership,
+    ):
+        session.execute(delete_from(model).where(model.user_id.in_(user_ids)))
+    session.execute(delete_from(User).where(User.id.in_(user_ids)))
+
+
+CORRECTABLE = (
+    UserStatus.EMAIL_UNVERIFIED,
+    UserStatus.PENDING_APPROVAL,
+    UserStatus.ACTIVE,
+    UserStatus.SUSPENDED,
+)
 
 
 def _target(session: Session, actor: User, user_id: UUID) -> tuple[User, SchoolMembership]:
@@ -134,36 +216,85 @@ def _require_active_school(session: Session, school_id: UUID | None) -> None:
             raise AppError(409, "school_unavailable", "The school is archived or missing")
 
 
+def _require_no_director(
+    session: Session, role: Role, school_id: UUID | None, user: User | None = None
+) -> None:
+    """One director per school. The audience lock keeps two from being made at once."""
+    if role != Role.SCHOOL_DIRECTOR or not school_id:
+        return
+    for director in users.directors(session, school_id):
+        if user is None or director.id != user.id:
+            name = " ".join(filter(None, [director.last_name, director.first_name]))
+            raise AppError(
+                409, "director_taken", "The school already has a director", details={"name": name}
+            )
+
+
+WAITING = (UserStatus.EMAIL_UNVERIFIED, UserStatus.PENDING_APPROVAL)
+
+
 def approve(session: Session, actor: User, user_id: UUID) -> User:
     user, membership = _target(session, actor, user_id)
     # REJECTED too: otherwise a mistaken rejection could never be undone.
-    _require(user, UserStatus.PENDING_APPROVAL, UserStatus.REJECTED)
+    _require(user, *WAITING, UserStatus.REJECTED)
+    _let_in(session, actor, user, membership)
+    session.commit()
+    return user
+
+
+def _let_in(session: Session, actor: User, user: User, membership: SchoolMembership) -> None:
+    """Also before the email is confirmed: the letter may never come, and the administrator
+    knows the person."""
     _require_active_school(session, membership.school_id)
+    _require_no_director(session, membership.role, membership.school_id, user)
+    accounts.spend_tokens(session, user, TokenPurpose.VERIFY_EMAIL)
     user.status = UserStatus.ACTIVE
     membership.status = MembershipStatus.ACTIVE
     membership.approved_by = actor.id
     membership.approved_at = now()
-    return _finish(session, actor, user, membership, "user.approved", role=membership.role)
+    _record(
+        session,
+        actor,
+        user,
+        membership,
+        "user.approved",
+        role=membership.role,
+        email_confirmed=user.email_verified_at is not None,
+    )
 
 
 def _unusable_password() -> str:
     return hash_password(secrets.token_urlsafe())  # of a password known to nobody
 
 
-def invite(session: Session, actor: User, data: InvitationInput) -> User:
+def invite(session: Session, actor: User, data: NewUserInput) -> User:
     """Approved from the start; the person chooses the password through the emailed link."""
     assignments.lock_audience(session)
-    user, delivery = _invite(session, actor, data, _unusable_password())
+    user = _invite(session, actor, data, _unusable_password())
+    delivery = mail.queue(session, user.id, EmailTemplate.INVITATION)
     session.commit()
     enqueue_email(delivery)
     return user
+
+
+def add_with_password(
+    session: Session, actor: User, data: NewUserInput, *, change_at_login: bool
+) -> str:
+    """No letter: the administrator passes the password on."""
+    assignments.lock_audience(session)
+    password = readable_password()
+    user = _invite(session, actor, data, hash_password(password), by="password")
+    user.must_change_password = change_at_login
+    session.commit()
+    return password
 
 
 def invite_many(session: Session, actor: User, people: list[InvitationInput]) -> int:
     """All or nobody, so a failure never leaves the question of who was invited."""
     assignments.lock_audience(session)
     password_hash = _unusable_password()  # hashing is slow on purpose: once is enough
-    deliveries = [_invite(session, actor, data, password_hash)[1] for data in people]
+    added = [_invite(session, actor, data, password_hash) for data in people]
+    deliveries = [mail.queue(session, user.id, EmailTemplate.INVITATION) for user in added]
     session.commit()
     for delivery in deliveries:
         enqueue_email(delivery, bulk=True)
@@ -171,9 +302,10 @@ def invite_many(session: Session, actor: User, people: list[InvitationInput]) ->
 
 
 def _invite(
-    session: Session, actor: User, data: InvitationInput, password_hash: str
-) -> tuple[User, UUID]:
+    session: Session, actor: User, data: NewUserInput, password_hash: str, by: str = "email"
+) -> User:
     _require_active_school(session, data.school_id)
+    _require_no_director(session, data.role, data.school_id)
     taken = AppError(409, "email_taken", "This email is already registered")
     user = users.by_email(session, data.email, lock=True)
     if user is None:
@@ -205,13 +337,15 @@ def _invite(
     )
     session.add(membership)
     session.flush()
-    delivery = mail.queue(session, user.id, EmailTemplate.INVITATION)
-    _record(session, actor, user, membership, "user.invited", role=membership.role)
-    return user, delivery
+    action = "user.invited" if by == "email" else "user.added"
+    _record(session, actor, user, membership, action, role=membership.role)
+    return user
 
 
 def resend_invitation(session: Session, actor: User, user_id: UUID) -> User:
     user, membership = _target(session, actor, user_id)
+    if user.status in WAITING:  # a new password for someone means letting them in
+        _let_in(session, actor, user, membership)
     if not user.is_invited:
         raise AppError(409, "wrong_status", "The account status has changed")
     delivery = mail.queue(session, user.id, EmailTemplate.INVITATION)
@@ -223,7 +357,7 @@ def resend_invitation(session: Session, actor: User, user_id: UUID) -> User:
 def correct_details(session: Session, actor: User, user_id: UUID, data: DetailsInput) -> User:
     """The name and email. Whoever reads the new mailbox can take the account over."""
     user, membership = _target(session, actor, user_id)
-    _require(user, UserStatus.PENDING_APPROVAL, UserStatus.ACTIVE, UserStatus.SUSPENDED)
+    _require(user, *CORRECTABLE)
     changed = [name for name, value in data.model_dump().items() if getattr(user, name) != value]
     if not changed:
         return user
@@ -233,6 +367,8 @@ def correct_details(session: Session, actor: User, user_id: UUID, data: DetailsI
             raise AppError(409, "administrator_email", "An administrator's email stays")
         accounts.spend_tokens(session, user, *TokenPurpose)  # they went to the old address
         letter = EmailTemplate.INVITATION if user.is_invited else EmailTemplate.EMAIL_CHANGED
+        if user.status == UserStatus.EMAIL_UNVERIFIED:
+            letter = EmailTemplate.VERIFY_EMAIL
         if user.status != UserStatus.SUSPENDED:
             delivery = mail.queue(session, user.id, letter)
     for name in changed:
@@ -250,6 +386,8 @@ def correct_details(session: Session, actor: User, user_id: UUID, data: DetailsI
 def send_password_reset(session: Session, actor: User, user_id: UUID) -> User:
     """The person chooses the password, so nobody else ever knows it."""
     user, membership = _target(session, actor, user_id)
+    if user.status in WAITING:  # a new password for someone means letting them in
+        _let_in(session, actor, user, membership)
     if user.status != UserStatus.ACTIVE or user.is_invited:
         raise AppError(409, "wrong_status", "The account status has changed")
     delivery = mail.queue(session, user.id, EmailTemplate.RESET_BY_ADMIN)
@@ -266,10 +404,12 @@ def set_temporary_password(
     The administrator passes the password on.
     """
     user, membership = _target(session, actor, user_id)
-    _require(user, UserStatus.ACTIVE)
+    _require(user, *WAITING, UserStatus.ACTIVE)
     if membership.role == Role.GORONO_ADMIN:
         # Or one administrator could sign in as another.
         raise AppError(409, "administrator_password", "Administrators get a link instead")
+    if user.status in WAITING:  # a new password for someone means letting them in
+        _let_in(session, actor, user, membership)
     password = readable_password()
     user.password_hash = hash_password(password)
     user.must_change_password = change_at_login
@@ -286,6 +426,23 @@ def set_temporary_password(
     )
     session.commit()
     return password
+
+
+def set_second_step(session: Session, actor: User, user_id: UUID, *, on: bool) -> User:
+    """On: the person connects a phone at the next request. Off: also for a lost phone."""
+    user, membership = _target(session, actor, user_id)
+    _require(user, *CORRECTABLE)
+    if user.second_step_on == on:
+        return user
+    if on:
+        user.second_step_on = True
+    else:
+        if membership.role == Role.GORONO_ADMIN and user.mfa_enabled:
+            # Or one stolen administrator's account would open the others.
+            raise AppError(409, "administrator_second_step", "Only they can turn it off")
+        second_step.forget(session, user)
+    action = "user.second_step_demanded" if on else "user.second_step_removed"
+    return _finish(session, actor, user, membership, action)
 
 
 def reject(session: Session, actor: User, user_id: UUID) -> User:
@@ -313,52 +470,32 @@ def unsuspend(session: Session, actor: User, user_id: UUID) -> User:
 
 
 def delete(session: Session, actor: User, user_id: UUID) -> None:
-    """Only an account nobody has entered, such as an invitation to a wrong address (ADR 0010)."""
+    """For good (ADR 0011). Never one's own account, so an administrator always remains."""
     user, membership = _target(session, actor, user_id)
-    named = select(AssignmentTarget.id).where(AssignmentTarget.user_id == user.id)
-    # A survey that has ended keeps everybody who was asked, or its totals would change.
-    ended = (
-        select(AssignmentRecipient.user_id)
-        .join(AssignmentRecipient.assignment)
-        .where(
-            AssignmentRecipient.user_id == user.id,
-            or_(
-                SurveyAssignment.status == AssignmentStatus.CLOSED,
-                SurveyAssignment.due_at <= now(),
-            ),
-        )
-    )
-    if not user.can_be_deleted or session.scalar(select(or_(named.exists(), ended.exists()))):
-        raise AppError(409, "user_has_history", "This account can only be blocked")
+    school_id, role = membership.school_id, membership.role
+    try:
+        _erase(session, [user.id])
+    except IntegrityError as exc:  # they did something at the same moment
+        raise AppError(409, "try_again", "The person was using the site just now") from exc
     audit.record(
-        session,
-        "user.deleted",
-        "user",
-        user.id,
-        actor=actor.id,
-        school_id=membership.school_id,
-        role=membership.role,
+        session, "user.deleted", "user", user_id, actor=actor.id, school_id=school_id, role=role
     )
-    for model in (Notification, EmailDelivery, UserToken, AssignmentRecipient, SchoolMembership):
-        session.execute(delete_from(model).where(model.user_id == user.id))
-    session.execute(delete_from(User).where(User.id == user.id))
     session.commit()
 
 
 def change_membership(session: Session, actor: User, user_id: UUID, data: MembershipInput) -> User:
     user, old = _target(session, actor, user_id)
-    _require(user, UserStatus.PENDING_APPROVAL, UserStatus.ACTIVE, UserStatus.SUSPENDED)
+    _require(user, *CORRECTABLE)
     if (old.role, old.school_id) == (data.role, data.school_id):
         return user
-    # Entering with a temporary password does not prove that the address is theirs.
-    if data.role == Role.GORONO_ADMIN and not user.email_verified_at:
-        raise AppError(409, "invitation_pending", "They must accept the invitation first")
     _require_active_school(session, data.school_id)
     status = old.status
+    approved = status == MembershipStatus.ACTIVE
+    if approved:  # the others are checked when they are approved
+        _require_no_director(session, data.role, data.school_id, user)
     old.status = MembershipStatus.ENDED
     old.ended_at = now()
     session.flush()  # free the one-current-membership index first
-    approved = status == MembershipStatus.ACTIVE
     new = SchoolMembership(
         user_id=user.id,
         school_id=data.school_id,
@@ -421,7 +558,7 @@ def _finish(
     user: User,
     membership: SchoolMembership,
     action: str,
-    **details: str | list[str] | None,
+    **details: str | list[str] | bool | None,
 ) -> User:
     _record(session, actor, user, membership, action, **details)
     session.commit()
@@ -434,7 +571,7 @@ def _record(
     user: User,
     membership: SchoolMembership,
     action: str,
-    **details: str | list[str] | None,
+    **details: str | list[str] | bool | None,
 ) -> None:
     if user.status == UserStatus.ACTIVE:
         assignments.enrol_user(session, user.id)

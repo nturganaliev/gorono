@@ -74,6 +74,9 @@ services:
       - certs:/certs
       - acme:/acme
     networks: [public]
+    # Let's Encrypt visits the site at once, and a refused visit costs 20 minutes.
+    depends_on:
+      web: {condition: service_healthy}
     logging: *logging
     restart: unless-stopped
 
@@ -84,6 +87,9 @@ services:
         # The same address as the site: no CORS, and one build fits any domain.
         NEXT_PUBLIC_API_BASE_URL: /api/v1
     image: gorono-frontend:${RELEASE:-latest}
+    environment:
+      # Where the pages get the texts that administrators changed.
+      API_INTERNAL_URL: http://backend:8000/api/v1
     networks: [public]
     healthcheck:
       test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1:3000/ru"]

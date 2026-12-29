@@ -2,6 +2,8 @@ import { cleanup, fireEvent, render, screen, within } from "@testing-library/rea
 import { NextIntlClientProvider } from "next-intl";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { SiteHeader } from "@/components/site-header";
+import { InviteDialog } from "@/components/users/dialogs";
 import ru from "../../messages/ru.json";
 import LoginPage from "./[locale]/login/page";
 import RegisterPage from "./[locale]/register/page";
@@ -12,17 +14,21 @@ import ImportPage from "./[locale]/admin/users/import/page";
 import UsersPage from "./[locale]/admin/users/page";
 import HomePage from "./[locale]/page";
 import { AssignForm } from "@/components/assignment/assign-form";
-import { AuthProvider } from "@/components/auth-provider";
-import { PasswordGate } from "@/components/change-password";
+import { AuthProvider, innerPath } from "@/components/auth-provider";
+import { EntryGate } from "@/components/change-password";
+import SchoolMap from "@/components/school-map";
+import MapPage from "./[locale]/map/page";
+import TextsPage from "./[locale]/admin/settings/texts/page";
 import type { Survey } from "@/lib/survey";
 import type { User, UserStatus } from "@/lib/types";
 
 const push = vi.hoisted(() => vi.fn());
+const refresh = vi.hoisted(() => vi.fn());
 vi.mock("@/i18n/navigation", () => ({
   Link: ({ href, children }: { href: string; children: ReactNode }) => (
     <a href={href}>{children}</a>
   ),
-  useRouter: () => ({ push, replace: push }),
+  useRouter: () => ({ push, replace: push, refresh }),
   usePathname: () => "/",
 }));
 
@@ -45,6 +51,7 @@ function person(id: string, status: UserStatus): User {
     mfa_enabled: false,
     is_invited: false,
     can_be_deleted: false,
+    second_step_on: false,
     must_change_password: false,
     membership: { role: "TEACHER", school: SCHOOL, can_view_answers: false },
   };
@@ -133,7 +140,7 @@ test("registration never offers the administrator role", async () => {
   type(ru.Fields.password, "long enough password");
   type(ru.Fields.email, "a@example.org");
   fireEvent.click(screen.getByRole("button", { name: ru.Register.submit }));
-  await screen.findByRole("heading", { name: ru.CheckMail.title });
+  await vi.waitFor(() => expect(push).toHaveBeenCalledWith("/login?after=register"));
   expect(requests.at(-1)?.body).toMatchObject({ role: "TEACHER", school_id: "s1", locale: "ru" });
 });
 
@@ -165,7 +172,13 @@ test("each account offers only the actions its status allows", async () => {
   show(<UsersPage />);
   expect(status().value).toBe("");
   const approve = await screen.findByRole("button", { name: /^Одобрить: pending/ });
-  expect(screen.queryByRole("button", { name: /unverified/ })).toBeNull();
+  // Nobody proved that this address is theirs, so the administrator is asked first.
+  HTMLDialogElement.prototype.showModal ??= () => {};
+  fireEvent.click(screen.getByRole("button", { name: /^Одобрить: unverified/ }));
+  await screen.findByText(ru.Users.approveQuestion);
+  expect(requests.some((r) => r.path.endsWith("/approve"))).toBe(false);
+  HTMLDialogElement.prototype.close ??= () => {};
+  fireEvent.click(screen.getByText(ru.Common.cancel));
   expect(screen.queryByRole("button", { name: /^Одобрить: active/ })).toBeNull();
   screen.getByRole("button", { name: /^Заблокировать: active/ });
   fireEvent.click(approve);
@@ -188,13 +201,19 @@ test("an administrator adds a person, who gets an invitation", async () => {
   fireEvent.click(screen.getByRole("button", { name: ru.Users.add }));
   // The filters behind the dialog have a role and a school too.
   const dialog = within(document.querySelector("dialog")!);
+  // An administrator has no school. The tick is there all the same.
   const role = await dialog.findByLabelText(ru.Fields.role);
-  expect(within(role).queryByText(ru.Roles.GORONO_ADMIN)).toBeNull();
+  fireEvent.change(role, { target: { value: "GORONO_ADMIN" } });
+  dialog.getByText(ru.Users.newAdminNote);
+  expect(dialog.queryByLabelText(ru.Fields.school)).toBeNull();
+  expect(screen.getByLabelText(ru.Users.changeAtLogin)).toBeDefined();
+  fireEvent.change(role, { target: { value: "TEACHER" } });
   type(ru.Fields.lastName, "Асанов");
   type(ru.Fields.firstName, "Бакыт");
   type(ru.Fields.email, "new@example.org");
   fireEvent.change(dialog.getByLabelText(ru.Fields.school), { target: { value: "s1" } });
-  fireEvent.click(screen.getByText(ru.Users.sendInvitation));
+  fireEvent.click(screen.getByLabelText(ru.Users.sendInvitation));
+  fireEvent.click(screen.getByText(ru.Users.sendInvitation, { selector: "button" }));
   await screen.findByText(/new@example.org.*отправлено|отправлено.*new@example.org/);
   expect(requests.find((r) => r.method === "POST" && r.path === "/admin/users")?.body).toEqual({
     last_name: "Асанов",
@@ -262,9 +281,9 @@ test("someone with a temporary password first chooses their own", async () => {
     "POST /auth/password/change": session({ ...user, must_change_password: false }),
   });
   show(
-    <PasswordGate>
+    <EntryGate>
       <p>работа</p>
-    </PasswordGate>,
+    </EntryGate>,
   );
   await screen.findByText(ru.Account.ownPassword);
   expect(screen.queryByText("работа")).toBeNull();
@@ -306,6 +325,53 @@ test("name, email, role and school are changed in one place", async () => {
     role: "SCHOOL_DEPUTY",
     school_id: "s1",
   });
+});
+
+test("an administrator adds a person with a password at once", async () => {
+  backend({
+    "GET /admin/users": [200, { items: [], total: 0, page: 1 }],
+    "GET /admin/schools": [200, [{ ...SCHOOL, code: "1", address: "", is_active: true }]],
+    "POST /admin/users/with-password": [201, { password: "abcde-fghij" }],
+  });
+  HTMLDialogElement.prototype.showModal ??= () => {};
+  show(<UsersPage />);
+  fireEvent.click(screen.getByRole("button", { name: ru.Users.add }));
+  await screen.findByLabelText(ru.Fields.lastName);
+  type(ru.Fields.lastName, "Асанов");
+  type(ru.Fields.firstName, "Бакыт");
+  type(ru.Fields.email, "new@example.org");
+  const dialog = within(document.querySelector("dialog")!);
+  fireEvent.change(dialog.getByLabelText(ru.Fields.school), { target: { value: "s1" } });
+  fireEvent.click(screen.getByText(ru.Users.addWithPassword));
+  const message = await screen.findByLabelText<HTMLTextAreaElement>(ru.Users.temporaryTitle, {
+    selector: "textarea",
+  });
+  expect(message.value).toContain("abcde-fghij");
+  expect(message.value).toContain("new@example.org");
+  expect(sent("/admin/users/with-password")).toEqual({
+    last_name: "Асанов",
+    first_name: "Бакыт",
+    middle_name: "",
+    email: "new@example.org",
+    role: "TEACHER",
+    school_id: "s1",
+    locale: "ru",
+    change_at_login: true,
+  });
+});
+
+test("after signing in, only pages of this site are opened", () => {
+  expect(innerPath("/assignments/a-1")).toBe("/assignments/a-1");
+  for (const bad of [null, "", "//evil.example", "https://evil.example", "/\\\\evil", "/a?x=1"]) {
+    expect(innerPath(bad)).toBe("/");
+  }
+});
+
+test("someone already signed in does not see the login form", async () => {
+  push.mockClear();
+  backend({ "POST /auth/refresh": session(person("a", "ACTIVE")) });
+  show(<LoginPage />);
+  await vi.waitFor(() => expect(push).toHaveBeenCalledWith("/"));
 });
 
 test("a list from Excel is shown before anyone is invited", async () => {
@@ -372,11 +438,16 @@ test("an administrator starts with the overview", async () => {
             id: "as1",
             survey_id: "su1",
             title: { ru: "Весна", ky: "" },
+            opens_at: "2026-12-01T00:00:00Z",
             due_at: null,
+            schools: 1,
+            roles: ["TEACHER"],
             recipients: 4,
             submitted: 1,
           },
         ],
+        planned: [],
+        ready: [{ survey_id: "su2", title: { ru: "Лето", ky: "" } }],
         schools: [{ school: SCHOOL, recipients: 4, submitted: 1 }],
       },
     ],
@@ -384,11 +455,18 @@ test("an administrator starts with the overview", async () => {
   show(<HomePage />);
   const waiting = await screen.findByText(ru.Overview.openWaiting);
   expect(waiting.getAttribute("href")).toBe("/admin/users?status=PENDING_APPROVAL");
-  const answered = screen.getByText(ru.Overview.answered).nextElementSibling;
-  expect(answered?.textContent).toBe("25%");
-  expect(answered?.nextElementSibling?.textContent).toBe("Получено 1 из 4");
+  const answered = screen.getByText(ru.Overview.answered, { selector: "dt" }).nextElementSibling;
+  expect(answered?.textContent).toBe("1");
+  expect(answered?.nextElementSibling?.textContent).toBe("Получено 1 из 4 · 25%");
   const link = screen.getByRole("link", { name: "Весна" });
   expect(link.getAttribute("href")).toBe("/admin/surveys/su1/assignments/as1");
+  expect(link.closest("tr")!.textContent).toContain("Преподаватель1 школаАктивный01.12.2026");
+  fireEvent.click(screen.getByRole("button", { name: `${ru.Overview.more}: Весна` }));
+  const results = screen.getByText(ru.Nav.results).closest("a");
+  expect(results?.getAttribute("href")).toBe("/admin/results/as1");
+  const ready = screen.getByRole("link", { name: "Лето" });
+  expect(ready.closest("tr")!.textContent).toContain(ru.Overview.ready);
+  expect(ready.getAttribute("href")).toBe("/admin/surveys/su2/assignments");
   const school = screen.getByText("Школа 1").closest("li")!;
   expect(school.textContent).toContain("1 из 4 · 25%");
   expect(school.querySelector<HTMLElement>(".bar")!.style.width).toBe("25%");
@@ -453,9 +531,12 @@ test("a long list is shown in pages, the size of a page is remembered, an unused
     name_ky: "",
     address: "",
     is_active: true,
-    can_be_deleted: index === 0,
+    staff_count: index ? 7 : 0,
   }));
-  backend({ "GET /admin/schools": [200, schools], "DELETE /admin/schools/s1": [200, null] });
+  backend({
+    "GET /admin/schools": [200, schools],
+    "DELETE /admin/schools/s1": [200, null],
+  });
   show(<SchoolsPage />);
   await screen.findByText("Школа 20");
   expect(screen.queryByText("Школа 21")).toBeNull();
@@ -469,7 +550,10 @@ test("a long list is shown in pages, the size of a page is remembered, an unused
 
   HTMLDialogElement.prototype.showModal ??= () => {};
   HTMLDialogElement.prototype.close ??= () => {};
-  expect(screen.getAllByRole("button", { name: /^Удалить/ })).toHaveLength(1);
+  // Every school can go. The question says who goes with it.
+  fireEvent.click(screen.getByRole("button", { name: "Удалить: Школа 2" }));
+  screen.getByText(/сотрудниками \(7\) и их ответами/);
+  fireEvent.click(screen.getByText(ru.Common.cancel));
   fireEvent.click(screen.getByRole("button", { name: "Удалить: Школа 1" }));
   expect(requests.some((r) => r.method === "DELETE")).toBe(false);
   fireEvent.click(screen.getByText(ru.Schools.delete, { selector: "[type=submit]" }));
@@ -478,29 +562,102 @@ test("a long list is shown in pages, the size of a page is remembered, an unused
   );
 });
 
-test("only an account nobody entered can be deleted, after a confirmation", async () => {
+test("anyone can be deleted, after a question that says what is lost", async () => {
   const invited = { ...person("new", "ACTIVE"), is_invited: true, can_be_deleted: true };
   backend({
     "GET /admin/users": [200, { items: [invited, person("active", "ACTIVE")], total: 2, page: 1 }],
-    "DELETE /admin/users/new": [409, { code: "user_has_history", message: "" }],
-    "POST /admin/users/new/suspend": [200, invited],
+    "DELETE /admin/users/active": [200, null],
   });
   HTMLDialogElement.prototype.showModal ??= () => {};
   HTMLDialogElement.prototype.close ??= () => {};
   show(<UsersPage />);
   fireEvent.click(await screen.findByRole("button", { name: /^Удалить: new/ }));
-  expect(screen.queryByRole("button", { name: /^Удалить: active/ })).toBeNull();
+  expect(screen.queryByText(/вместе с ответами/)).toBeNull();
+  fireEvent.click(screen.getByText(ru.Common.cancel));
+  fireEvent.click(screen.getByRole("button", { name: /^Удалить: active/ }));
+  screen.getByText(/вместе с ответами/);
   expect(requests.some((r) => r.method === "DELETE")).toBe(false);
   fireEvent.click(screen.getByText(ru.Users.delete, { selector: "[type=submit]" }));
   await vi.waitFor(() =>
-    expect(requests.find((r) => r.method === "DELETE")?.path).toBe("/admin/users/new"),
+    expect(requests.find((r) => r.method === "DELETE")?.path).toBe("/admin/users/active"),
   );
-  // Refused because of an ended survey: blocking is offered instead.
-  await screen.findByText(/^Удалить нельзя: /);
-  fireEvent.click(screen.getByText(ru.Users.suspend, { selector: "[type=submit]" }));
-  await vi.waitFor(() =>
-    expect(requests.some((r) => r.path === "/admin/users/new/suspend")).toBe(true),
-  );
+});
+
+test("the header shows whose account it is", async () => {
+  backend({
+    "POST /auth/refresh": session(person("active", "ACTIVE")),
+    // Without it the bell would sign in once more, during the next test.
+    "GET /notifications/unread": [200, 0],
+  });
+  show(<SiteHeader />);
+  const own = await screen.findByRole("link", { name: "active ИмяПреподаватель" });
+  expect(own.getAttribute("href")).toBe("/account");
+});
+
+test("an administrator corrects their own name", async () => {
+  const user = person("me", "ACTIVE");
+  const me = {
+    ...user,
+    membership: { role: "GORONO_ADMIN" as const, school: null, can_view_answers: false },
+  };
+  backend({
+    "POST /auth/refresh": session(me),
+    "PUT /auth/me/name": [200, { ...me, last_name: "Асанова" }],
+  });
+  HTMLDialogElement.prototype.showModal ??= () => {};
+  HTMLDialogElement.prototype.close ??= () => {};
+  show(<AccountPage />);
+  fireEvent.click(await screen.findByRole("button", { name: ru.Account.editName }));
+  type(ru.Fields.lastName, "Асанова");
+  fireEvent.click(screen.getByText(ru.Common.save, { selector: "dialog [type=submit]" }));
+  await screen.findByText(/^Асанова/, { selector: "dd" });
+  expect(sent("/auth/me/name")).toMatchObject({ last_name: "Асанова" });
+});
+
+test("the tick to change the password is there for every position", async () => {
+  backend({ "GET /admin/schools": [200, []] });
+  HTMLDialogElement.prototype.showModal ??= () => {};
+  HTMLDialogElement.prototype.close ??= () => {};
+  show(<InviteDialog onClose={() => {}} onSaved={() => {}} />);
+  await screen.findByLabelText(ru.Users.changeAtLogin);
+  fireEvent.change(screen.getByLabelText(ru.Fields.role), { target: { value: "GORONO_ADMIN" } });
+  const tick = screen.getByLabelText<HTMLInputElement>(ru.Users.changeAtLogin);
+  expect([tick.checked, tick.disabled]).toEqual([true, false]);
+});
+
+test("a person's phone code is turned on where they are edited", async () => {
+  const user = person("active", "ACTIVE");
+  backend({
+    "GET /admin/users": [200, { items: [user], total: 1, page: 1 }],
+    "GET /admin/schools": [200, [{ ...SCHOOL, code: "1", address: "", is_active: true }]],
+    "GET /admin/settings": [200, { second_step_required: true }],
+    "PUT /admin/users/active/details": [200, user],
+    "PUT /admin/users/active/membership": [200, user],
+    "PUT /admin/users/active/second-step": [200, { ...user, second_step_on: true }],
+  });
+  HTMLDialogElement.prototype.showModal ??= () => {};
+  HTMLDialogElement.prototype.close ??= () => {};
+  show(<UsersPage />);
+  fireEvent.click(await screen.findByRole("button", { name: /^Изменить: active/ }));
+  fireEvent.click(await screen.findByLabelText(ru.Users.askCode));
+  fireEvent.click(screen.getByText(ru.Common.save));
+  await vi.waitFor(() => expect(sent("/admin/users/active/second-step")).toEqual({ on: true }));
+});
+
+test("the phone code is turned on and off in one's own account", async () => {
+  const user = { ...person("active", "ACTIVE"), mfa_enabled: true, asks_second_step: true };
+  const off = { ...user, mfa_enabled: false, asks_second_step: false };
+  backend({ "POST /auth/refresh": session(user), "POST /auth/second-step/off": [200, off] });
+  HTMLDialogElement.prototype.showModal ??= () => {};
+  HTMLDialogElement.prototype.close ??= () => {};
+  show(<AccountPage />);
+  await screen.findByText(ru.Account.codeOn);
+  fireEvent.click(screen.getByText(ru.Settings.turnOff));
+  type(ru.SecondStep.code, "123456");
+  fireEvent.click(screen.getByText(ru.Settings.turnOff, { selector: "[type=submit]" }));
+  await screen.findByText(ru.Account.codeOff);
+  expect(sent("/auth/second-step/off")).toEqual({ code: "123456" });
+  expect(screen.getByText(ru.Settings.turnOn).getAttribute("href")).toBe("/second-step");
 });
 
 test("all schools at once also reach those who have no school", async () => {
@@ -511,7 +668,7 @@ test("all schools at once also reach those who have no school", async () => {
     code: n,
     address: "",
     is_active: true,
-    can_be_deleted: false,
+    staff_count: 0,
   }));
   const survey = { id: "v", kind: "REGULAR", versions: [] } as unknown as Survey;
   const audience = "/admin/assignments/audience";
@@ -574,6 +731,62 @@ test("a published survey without answers returns to drafts after a confirmation"
   expect(requests.some((r) => r.path === path)).toBe(false);
   fireEvent.click(screen.getByText(ru.Surveys.unpublish, { selector: "[type=submit]" }));
   await vi.waitFor(() => expect(requests.some((r) => r.path === path)).toBe(true));
+});
+
+test("a second director of a school is refused, and the first one is named", async () => {
+  const waiting = person("wait", "PENDING_APPROVAL");
+  backend({
+    "GET /admin/users": [200, { items: [waiting], total: 1, page: 1 }],
+    "GET /admin/schools": [200, []],
+    [`POST /admin/users/${waiting.id}/approve`]: [
+      409,
+      { code: "director_taken", details: { name: "Абдиева Элмира" } },
+    ],
+  });
+  show(<UsersPage />);
+  fireEvent.click(await screen.findByText(ru.Users.approve));
+  const alert = await screen.findByRole("alert");
+  expect(alert.textContent).toBe(ru.Errors.director_taken.replace("{name}", "Абдиева Элмира"));
+});
+
+test("users are narrowed by place, then school, position and status", async () => {
+  const place = (id: string, parent_id: string | null) => ({
+    id,
+    parent_id,
+    name_ru: id,
+    name_ky: id,
+  });
+  const places = [place("Область", null), place("Район", "Область"), place("Город", "Область")];
+  const schools = [
+    { ...SCHOOL, place_id: "Район" },
+    { ...SCHOOL, id: "s2", name_ru: "Школа 2", place_id: "Город" },
+  ];
+  backend({
+    "GET /places": [200, [...places, place("Село", "Район")]],
+    "GET /admin/schools": [200, schools],
+    "GET /admin/users": [200, { items: [], total: 0, page: 1 }],
+  });
+  show(<UsersPage />);
+  await screen.findByLabelText(ru.Places.district);
+  const asked = () => requests.filter((r) => r.path.startsWith("/admin/users")).at(-1)!.path;
+  type(ru.Places.district, "Район");
+  await vi.waitFor(() =>
+    expect(new URLSearchParams(asked().split("?")[1]).get("place_id")).toBe("Район"),
+  );
+  const labels = [...document.querySelectorAll(".filters label")].map((label) => label.textContent);
+  expect(labels).toEqual([
+    ru.Places.district,
+    ru.Places.village,
+    ru.Fields.school,
+    ru.Fields.role,
+    ru.Users.status,
+    ru.Users.search,
+  ]);
+  type(ru.Fields.school, "s1");
+  await vi.waitFor(() => expect(asked()).toContain("school_id=s1"));
+  // A school of another place does not stay chosen.
+  type(ru.Places.district, "Город");
+  await vi.waitFor(() => expect(asked()).not.toContain("school_id"));
 });
 
 test("a village shortens the list of schools, and a new school gets its place", async () => {
@@ -676,4 +889,133 @@ test("a village shortens the list of schools, and a new school gets its place", 
       expect.objectContaining({ code: "9", place_id: "Кок-Джар", address: "улица Мира, 1" }),
     ),
   );
+});
+
+test("signing out leads to the main page, not to the login page", async () => {
+  backend({
+    "POST /auth/refresh": session(person("active", "ACTIVE")),
+    "POST /auth/logout": [200, null],
+  });
+  show(
+    <>
+      <SiteHeader />
+      <AccountPage />
+    </>,
+  );
+  fireEvent.click(await screen.findByRole("button", { name: ru.Nav.logout }));
+  await vi.waitFor(() => expect(push).toHaveBeenCalledWith("/"));
+  await vi.waitFor(() => expect(document.querySelector(".side")).toBeNull());
+  expect(push.mock.calls.flat()).not.toContain("/login");
+});
+
+test("the map tells about the school that was chosen", async () => {
+  const school = { ...SCHOOL, address: "улица Мира, 1" };
+  backend({
+    "GET /places": [200, []],
+    "GET /schools": [200, [school, { ...school, id: "s2", name_ru: "Школа 2" }]],
+    "GET /schools/locations": [
+      200,
+      [{ school_id: "s1", latitude: 41.43, longitude: 76, exact: false }],
+    ],
+  });
+  show(
+    <SchoolMap
+      progress={[{ school: SCHOOL, recipients: 4, submitted: 1 }]}
+      schoolsWithStaff={[{ ...school, code: "1", is_active: true, staff_count: 7 }]}
+    />,
+  );
+  const list = await screen.findByLabelText<HTMLSelectElement>(ru.Map.school);
+  expect([...list.options].map((option) => option.text)).toEqual([ru.Map.choose, "Школа 1"]);
+  fireEvent.change(list, { target: { value: "s1" } });
+  const card = screen.getByRole("status");
+  expect(card.textContent).toContain("Школа 1улица Мира, 1Сотрудников: 7Ответы: 1 из 4 · 25%");
+  expect(card.textContent).toContain(ru.Map.approximate);
+});
+
+test("the map marks the school of the person, and has a tab for everyone", async () => {
+  backend({
+    "POST /auth/refresh": session(person("active", "ACTIVE")),
+    "GET /places": [200, []],
+    "GET /schools": [200, [{ ...SCHOOL, address: "" }]],
+    "GET /schools/locations": [
+      200,
+      [{ school_id: "s1", latitude: 41.43, longitude: 76, exact: true }],
+    ],
+  });
+  show(
+    <>
+      <SiteHeader />
+      <MapPage />
+    </>,
+  );
+  expect((await screen.findByRole("link", { name: ru.Nav.map })).getAttribute("href")).toBe("/map");
+  const own = await screen.findByText(`${ru.Map.yours}:`, { exact: false });
+  expect(own.textContent).toBe("Ваша школа: Школа 1");
+  expect(document.querySelector(".map-pin")).toBeTruthy();
+  expect(requests.some(({ path }) => path.startsWith("/admin"))).toBe(false);
+});
+
+test("the texts of the site are divided by where they stand", async () => {
+  const letters = {
+    ru: { "Mail.RESET.subject": "Новый пароль — Гороно", "Mail.RESET.body": "Ссылка: {link}" },
+    ky: { "Mail.RESET.subject": "Жаңы сырсөз — Гороно", "Mail.RESET.body": "Шилтеме: {link}" },
+  };
+  const changed = { ru: { "Nav.logout": "Выход" }, ky: {} };
+  backend({ "GET /admin/texts": [200, { changed, letters }] });
+  show(<TextsPage />);
+  const cell = (text: string) => screen.queryByText(text, { selector: "td" });
+  const { groups, parts } = ru.Texts;
+  await screen.findByRole("rowheader", { name: parts.logo });
+  expect(cell(ru.App.place)).toBeTruthy();
+  expect(cell(ru.Schools.add)).toBeNull();
+
+  fireEvent.click(screen.getByRole("button", { name: groups.schools }));
+  screen.getByRole("rowheader", { name: ru.Schools.title });
+  expect(cell(ru.Schools.add)).toBeTruthy();
+  expect(cell(ru.App.place)).toBeNull();
+
+  fireEvent.click(screen.getByRole("button", { name: groups.letters }));
+  screen.getByRole("rowheader", { name: "Новый пароль — Гороно" });
+
+  // What was changed says where it stands, and so does what was found.
+  fireEvent.click(screen.getByRole("button", { name: `${groups.changed} 1` }));
+  screen.getByRole("rowheader", { name: `${groups.menu} → ${parts.menu}` });
+  expect(cell("Выход")).toBeTruthy();
+  fireEvent.change(screen.getByLabelText(ru.Texts.search), {
+    target: { value: "шилтеме: {link}" },
+  });
+  screen.getByRole("rowheader", { name: `${groups.letters} → Новый пароль — Гороно` });
+  screen.getByText("Найдено: 1");
+});
+
+test("an administrator changes a text of the site", async () => {
+  const letters = { ru: { "Mail.due": "До {due}." }, ky: { "Mail.due": "Мөөнөтү {due}." } };
+  backend({
+    "GET /admin/texts": [200, { changed: { ru: {}, ky: {} }, letters }],
+    "PUT /admin/texts": [
+      200,
+      { changed: { ru: { "Users.import": "Из таблицы" }, ky: {} }, letters },
+    ],
+  });
+  HTMLDialogElement.prototype.showModal ??= () => {};
+  HTMLDialogElement.prototype.close ??= () => {};
+  show(<TextsPage />);
+  fireEvent.change(await screen.findByLabelText(ru.Texts.search), {
+    target: { value: ru.Users.import.toUpperCase() },
+  });
+  const rows = await screen.findAllByRole("button", {
+    name: `${ru.Texts.edit}: ${ru.Users.import}`,
+  });
+  fireEvent.click(rows.at(-1)!);
+  const field = screen.getByLabelText("Русский", { selector: "textarea" });
+  fireEvent.change(field, { target: { value: "Сломано {x}" } });
+  fireEvent.click(screen.getByText(ru.Common.save));
+  await screen.findByText(ru.Errors.bad_text);
+  expect(requests.some((r) => r.method === "PUT")).toBe(false);
+
+  fireEvent.change(field, { target: { value: "Из таблицы" } });
+  fireEvent.click(screen.getByText(ru.Common.save));
+  await vi.waitFor(() => expect(refresh).toHaveBeenCalled());
+  const { body } = requests.find((r) => r.method === "PUT")!;
+  expect(body).toMatchObject({ ru: "Из таблицы", ky: null });
 });

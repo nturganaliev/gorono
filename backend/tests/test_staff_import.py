@@ -7,6 +7,7 @@ from fastapi.testclient import TestClient
 from openpyxl import DEFUSEDXML, Workbook, load_workbook
 
 from app.models import Place
+from app.models.enums import Role
 from app.services import staff_import
 from tests.world import API, World, link_token
 
@@ -92,6 +93,24 @@ def test_every_problem_is_named(world: World) -> None:
     assert [r["person"] is None for r in rows] == [True] * 9 + [False]
     twice = check(admin, excel(HEAD, GOOD, row(email="A@example.org")))
     assert [r["problems"] for r in twice] == [["email_twice"]] * 2
+
+
+def test_a_file_cannot_bring_a_second_director(world: World) -> None:
+    world.user("head@example.org", Role.SCHOOL_DIRECTOR, world.school("s1"))
+    world.school("s2")
+    world.school("s3")
+    admin = world.admin()
+
+    def director(school: str, email: str) -> list[Any]:
+        return ["Асанова", "Айгүл", None, "Директор", school, email, "Русский"]
+
+    people = [("s1", "a"), ("s2", "b"), ("s2", "c"), ("s3", "d")]
+    rows = check(
+        admin, excel(HEAD, *(director(code, f"{name}@example.org") for code, name in people))
+    )
+    twice = ["director_twice"]
+    assert [r["problems"] for r in rows] == [["director_taken"], twice, twice, []]
+    assert [r["person"] is None for r in rows] == [True, True, True, False]
 
 
 def test_nobody_is_invited_if_one_person_cannot_be(world: World) -> None:

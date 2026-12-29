@@ -1,3 +1,4 @@
+from collections.abc import Sequence
 from uuid import UUID
 
 from sqlalchemy import Select, or_, select
@@ -5,6 +6,7 @@ from sqlalchemy.orm import Session
 
 from app.models import SchoolMembership, User
 from app.models.enums import MembershipStatus, Role, UserStatus
+from app.repositories import schools
 
 
 def by_email(session: Session, email: str, *, lock: bool = False) -> User | None:
@@ -24,13 +26,34 @@ def admin_exists(session: Session) -> bool:
     return session.scalar(query.limit(1)) is not None
 
 
+def directors(session: Session, school_id: UUID | None = None) -> Sequence[User]:
+    """Everyone holding the position, a blocked person too. Those not approved yet do not."""
+    query = (
+        select(User)
+        .join(SchoolMembership, SchoolMembership.user_id == User.id)
+        .where(
+            SchoolMembership.role == Role.SCHOOL_DIRECTOR,
+            SchoolMembership.status == MembershipStatus.ACTIVE,
+        )
+        .order_by(SchoolMembership.created_at)
+    )
+    if school_id:
+        query = query.where(SchoolMembership.school_id == school_id)
+    return session.scalars(query).unique().all()
+
+
 def search(
-    *, status: UserStatus | None, role: Role | None, school_id: UUID | None, text: str | None
+    *,
+    status: UserStatus | None,
+    role: Role | None,
+    school_id: UUID | None,
+    place_id: UUID | None,
+    text: str | None,
 ) -> Select[User]:
     query = select(User)
     if status:
         query = query.where(User.status == status)
-    if role or school_id:
+    if role or school_id or place_id:
         query = query.join(SchoolMembership, SchoolMembership.user_id == User.id).where(
             SchoolMembership.status != MembershipStatus.ENDED
         )
@@ -38,6 +61,8 @@ def search(
             query = query.where(SchoolMembership.role == role)
         if school_id:
             query = query.where(SchoolMembership.school_id == school_id)
+        if place_id:
+            query = query.where(SchoolMembership.school_id.in_(schools.ids_within(place_id)))
     for word in (text or "").split():
         query = query.where(
             or_(

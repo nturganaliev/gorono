@@ -51,7 +51,9 @@ export default function AssignmentsPage() {
 
   const names = new Map(schools.data.map((school) => [school.id, schoolName(school, locale)]));
   function audience({ targets }: Assignment) {
-    const chosen = targets.flatMap((x) => (x.school_id ? [names.get(x.school_id) ?? ""] : []));
+    const chosen = targets.flatMap((x) =>
+      x.school_id ? [names.get(x.school_id) ?? t("Schools.deleted")] : [],
+    );
     const roles = targets.flatMap((x) => (x.role ? [t(`Roles.${x.role}`)] : []));
     const people = targets.filter((x) => x.user_id).length;
     return [

@@ -30,6 +30,7 @@ from app.models import (
     User,
 )
 from app.models.enums import AnonymityMode, AssignmentStatus, Role
+from app.repositories import schools
 from app.schemas.common import Page
 from app.schemas.organization import PublicSchool
 from app.schemas.results import (
@@ -52,14 +53,15 @@ StoredAnswers = dict[str, Any]
 
 @dataclass(frozen=True)
 class Audience:
-    """School and role as they were when the survey was assigned."""
+    """School and role as they were when the survey was assigned. The place is the school's."""
 
     school_id: UUID | None = None
     role: Role | None = None
+    place_id: UUID | None = None
 
     @property
     def is_narrowed(self) -> bool:
-        return bool(self.school_id or self.role)
+        return bool(self.school_id or self.role or self.place_id)
 
     def conditions(self) -> list[ColumnElement[bool]]:
         found = []
@@ -67,11 +69,21 @@ class Audience:
             found.append(AssignmentRecipient.school_id == self.school_id)
         if self.role:
             found.append(AssignmentRecipient.role == self.role)
+        if self.place_id:
+            found.append(AssignmentRecipient.school_id.in_(schools.ids_within(self.place_id)))
         return found
 
 
+def _hidden(actor: User, assignment: SurveyAssignment, submitted: int) -> Hidden | None:
+    if _sees_people(actor, assignment):
+        return None
+    if assignment.status != AssignmentStatus.CLOSED:
+        return Hidden.NOT_CLOSED
+    return Hidden.TOO_FEW if submitted < MIN_RESPONDENTS else None
+
+
 def _summaries(
-    session: Session, audience: Audience, *conditions: ColumnElement[bool]
+    session: Session, actor: User, audience: Audience, *conditions: ColumnElement[bool]
 ) -> list[ResultsSummary]:
     draft = exists().where(
         SurveyResponse.assignment_id == AssignmentRecipient.assignment_id,
@@ -116,20 +128,26 @@ def _summaries(
             started=started,
             submitted=submitted,
             overdue=recipients - submitted if a.due_at and a.due_at <= now() else 0,
+            detailed=_sees_people(actor, a),
+            hidden=_hidden(actor, a, submitted),
         )
         for a, code, recipients, started, submitted in session.execute(query)
     ]
 
 
 def overview(
-    session: Session, audience: Audience, opened_from: datetime | None, opened_to: datetime | None
+    session: Session,
+    actor: User,
+    audience: Audience,
+    opened_from: datetime | None,
+    opened_to: datetime | None,
 ) -> list[ResultsSummary]:
     conditions = [SurveyAssignment.opens_at <= now()]
     if opened_from:
         conditions.append(SurveyAssignment.opens_at >= opened_from)
     if opened_to:
         conditions.append(SurveyAssignment.opens_at <= opened_to)
-    return _summaries(session, audience, *conditions)
+    return _summaries(session, actor, audience, *conditions)
 
 
 def _assignment(session: Session, assignment_id: UUID) -> SurveyAssignment:
@@ -232,24 +250,19 @@ def results(
     if audience.is_narrowed and not detailed:
         # Subtracting one group from another would get around MIN_RESPONDENTS.
         raise AppError(403, "answers_restricted", "These results cannot be narrowed")
-    summary = next(iter(_summaries(session, audience, SurveyAssignment.id == assignment_id)), None)
+    found = _summaries(session, actor, audience, SurveyAssignment.id == assignment_id)
+    summary = next(iter(found), None)
     if not summary:
         raise AppError(404, "no_recipients", "Nobody here received this survey")
-    hidden = None
-    if not detailed:
-        if assignment.status != AssignmentStatus.CLOSED:
-            hidden = Hidden.NOT_CLOSED
-        elif summary.submitted < MIN_RESPONDENTS:
-            hidden = Hidden.TOO_FEW
     content = SurveyContent.model_validate(assignment.version.content)
     is_anonymous = assignment.version.anonymity_mode == AnonymityMode.ANONYMOUS
-    responses = [] if hidden else _answers(session, assignment, audience)
+    responses = [] if summary.hidden else _answers(session, assignment, audience)
     return content, Results(
         **summary.__dict__,
-        detailed=detailed,
-        hidden=hidden,
         responses=len(responses),
-        questions=[] if hidden else _count(content, responses, texts=detailed or is_anonymous),
+        questions=[]
+        if summary.hidden
+        else _count(content, responses, texts=detailed or is_anonymous),
     )
 
 

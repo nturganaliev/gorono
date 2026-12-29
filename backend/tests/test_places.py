@@ -2,6 +2,7 @@ import io
 
 import pytest
 from openpyxl import Workbook
+from sqlalchemy import select
 
 from app.core.errors import AppError
 from app.models import Place, School
@@ -84,3 +85,27 @@ def test_a_school_gets_a_place_from_the_list(world: World) -> None:
     assert admin.put(path, json=wrong).status_code == 422
     assert admin.put(path, json=data | {"place_id": None}).json()["place_id"] is None
     assert world.session.query(School).count() == 1
+
+
+@pytest.mark.integration
+def test_map_shows_schools_where_they_are(world: World) -> None:
+    register = "20637047"
+    school_import.load(world.session, excel(("Naryn", "Kochkor district", "Кок-Джар", register)))
+    known = world.session.scalars(select(School).where(School.code == register)).one()
+    village = world.session.scalars(select(Place).where(Place.name_ru == "Кок-Джар")).one()
+    new, nowhere, closed = world.school("new"), world.school("nowhere"), world.school("closed")
+    new.place_id = closed.place_id = village.id
+    closed.is_active = False
+    world.session.commit()
+
+    points = {p["school_id"]: p for p in world.client().get(f"{API}/schools/locations").json()}
+
+    assert points[str(known.id)] | {"school_id": ""} == {
+        "school_id": "",
+        "latitude": 42.2087,
+        "longitude": 75.2542,
+        "exact": True,
+    }
+    assert points[str(new.id)]["exact"] is False
+    assert points[str(new.id)]["latitude"] == village.latitude
+    assert not {str(nowhere.id), str(closed.id)} & points.keys()

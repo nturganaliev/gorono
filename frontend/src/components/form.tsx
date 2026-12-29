@@ -10,7 +10,9 @@ export function ErrorMessage({ error }: { error: unknown }) {
   let text = t("network");
   if (error instanceof ApiError) {
     const code = error.code as Parameters<typeof t.has>[0];
-    text = t.has(code) ? t(code) : t("unknown");
+    // Such as {name}: who stands in the way.
+    const details = error.details as Record<string, string> | null;
+    text = t.has(code) ? t(code as "director_taken", { name: details?.name ?? "" }) : t("unknown");
   }
   return (
     <p role="alert" className="error">

@@ -19,6 +19,7 @@ from xlsxwriter import Workbook
 from app.core.errors import AppError
 from app.models import Place, School, User
 from app.models.enums import SCHOOLLESS_ROLES, Locale, Role, UserStatus
+from app.repositories import users
 from app.schemas.organization import MAX_IMPORT, ImportRow, InvitationInput
 from app.services.export import ROLES
 
@@ -194,12 +195,29 @@ def check(session: Session, data: bytes, default_locale: Locale) -> list[ImportR
             )
         )
     )
-    return [
+    rows = [
         _check_row(
             number, row, roles, languages, schools, in_district, emails, taken, default_locale
         )
         for number, row in table
     ]
+    _check_directors(session, rows)
+    return rows
+
+
+def _check_directors(session: Session, rows: list[ImportRow]) -> None:
+    """One director per school, counting those in the file."""
+    led = {user.membership.school_id for user in users.directors(session) if user.membership}
+    new = [r for r in rows if r.person and r.person.role == Role.SCHOOL_DIRECTOR]
+    in_file = Counter(row.person.school_id for row in new if row.person)
+    for row in new:
+        school_id = row.person.school_id if row.person else None
+        if school_id in led:
+            row.problems.append("director_taken")
+        elif in_file[school_id] > 1:
+            row.problems.append("director_twice")
+        if row.problems:
+            row.person = None
 
 
 def _check_row(

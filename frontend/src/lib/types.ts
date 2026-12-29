@@ -35,7 +35,8 @@ export type SchoolChoice = PublicSchool & { address: string };
 export type School = SchoolChoice & {
   code: string;
   is_active: boolean;
-  can_be_deleted: boolean;
+  /** Only in the list of the administrator. */
+  staff_count: number;
 };
 
 export type User = {
@@ -47,6 +48,13 @@ export type User = {
   preferred_locale: "ru" | "ky";
   status: UserStatus;
   mfa_enabled: boolean;
+  second_step_on: boolean;
+  /** These three only for the signed-in person. */
+  asks_second_step?: boolean;
+  /** A phone must be connected before anything else. */
+  needs_second_step?: boolean;
+  /** The setting for all administrators decides. */
+  second_step_locked?: boolean;
   is_invited: boolean;
   must_change_password: boolean;
   can_be_deleted: boolean;

@@ -2,6 +2,7 @@
 
 import { useTranslations } from "next-intl";
 import { useAuth } from "@/components/auth-provider";
+import { HomeLink } from "@/components/auth-links";
 import { Field, Form } from "@/components/form";
 import { useRouter } from "@/i18n/navigation";
 import { apiFetch } from "@/lib/api";
@@ -38,6 +39,7 @@ export default function VerifyEmailPage() {
           required
         />
       </Form>
+      <HomeLink />
     </div>
   );
 }
