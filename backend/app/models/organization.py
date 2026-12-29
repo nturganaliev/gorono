@@ -91,6 +91,8 @@ class User(Entity):
     preferred_locale: Mapped[Locale] = mapped_column(enum_type(Locale, "preferred_locale"))
     status: Mapped[UserStatus] = mapped_column(enum_type(UserStatus, "status"))
     email_verified_at: Mapped[datetime | None]
+    # Empty for those who entered before 2026-12-29: their email is confirmed instead.
+    first_login_at: Mapped[datetime | None]
     # Somebody else knows the password: nothing works until the person replaces it.
     must_change_password: Mapped[bool] = mapped_column(default=False, server_default=false())
     # The second sign-in step. A new phone's secret waits in `pending` until it proves it works.
@@ -111,13 +113,13 @@ class User(Entity):
 
     @property
     def is_invited(self) -> bool:
-        """Added by an administrator and has not chosen a password yet."""
-        return self.status == UserStatus.ACTIVE and self.email_verified_at is None
+        """Added by an administrator and has not entered yet."""
+        return self.status == UserStatus.ACTIVE and self.can_be_deleted
 
     @property
     def can_be_deleted(self) -> bool:
         """Never entered, so there is nothing of theirs to lose."""
-        return self.email_verified_at is None
+        return self.email_verified_at is None and self.first_login_at is None
 
     @property
     def mfa_enabled(self) -> bool:

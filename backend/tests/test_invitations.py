@@ -63,6 +63,33 @@ def test_a_new_invitation_can_be_sent_until_one_is_accepted(world: World) -> Non
     assert (again.status_code, again.json()["code"]) == (409, "wrong_status")
 
 
+def test_an_invited_person_can_enter_with_a_temporary_password(world: World) -> None:
+    school, admin = world.school(), world.admin()
+    path = f"{USERS}/{admin.post(USERS, json=person(school.id)).json()['id']}"
+    invitation = link_token(world.deliver())
+    password = admin.post(f"{path}/temporary-password", json={}).json()["password"]
+    assert choose_password(world, invitation) == 400  # the letter may lie in a wrong mailbox
+    waiting = admin.get(path).json()
+    assert (waiting["is_invited"], waiting["can_be_deleted"]) == (True, True)
+    assert admin.get(f"{API}/admin/overview").json()["invited"] == 1
+
+    client = world.login(EMAIL, password)
+    own = {"current_password": password, "password": "my own password"}
+    assert client.post(f"{API}/auth/password/change", json=own).is_success
+    entered = admin.get(path).json()
+    assert (entered["is_invited"], entered["can_be_deleted"]) == (False, False)
+    assert admin.get(f"{API}/admin/overview").json()["invited"] == 0
+    assert admin.delete(path).status_code == 409
+
+    # The address itself is still not proved.
+    admin_role = {"role": "GORONO_ADMIN"}
+    refused = admin.put(f"{path}/membership", json=admin_role)
+    assert (refused.status_code, refused.json()["code"]) == (409, "invitation_pending")
+    assert admin.post(f"{path}/password-reset").is_success
+    assert choose_password(world, link_token(world.deliver())) == 204
+    assert admin.put(f"{path}/membership", json=admin_role).status_code == 200
+
+
 def test_an_expired_invitation_is_replaced_by_forgot_password(world: World) -> None:
     world.admin().post(USERS, json=person(world.school().id))
     world.queued.clear()

@@ -44,7 +44,9 @@ export function ResetDialog({ user, onClose, onLinkSent }: Props) {
         onSubmit={async () => {
           const path = `/admin/users/${user.id}`;
           if (way === "link") {
-            await apiFetch(`${path}/password-reset`, { method: "POST" });
+            await apiFetch(`${path}/${user.is_invited ? "invite" : "password-reset"}`, {
+              method: "POST",
+            });
             onLinkSent();
           } else {
             const made = await apiFetch<{ password: string }>(`${path}/temporary-password`, {
@@ -76,7 +78,7 @@ export function ResetDialog({ user, onClose, onLinkSent }: Props) {
                   checked={way === value}
                   onChange={() => setWay(value)}
                 />
-                {t(`Users.way_${value}`)}
+                {t(value === "link" && user.is_invited ? "Users.invite" : `Users.way_${value}`)}
               </label>
             ))}
           </fieldset>
@@ -92,10 +94,10 @@ export function ResetDialog({ user, onClose, onLinkSent }: Props) {
               {t("Users.changeAtLogin")}
             </label>
             {!change && <p role="alert">{t("Users.keptWarning")}</p>}
-            <p>{t("Users.temporaryText")}</p>
+            <p>{t(user.is_invited ? "Users.temporaryInvited" : "Users.temporaryText")}</p>
           </>
         ) : (
-          <p>{t("Users.resetPasswordText", { name })}</p>
+          <p>{t(user.is_invited ? "Users.inviteText" : "Users.resetPasswordText", { name })}</p>
         )}
       </Form>
     </Dialog>

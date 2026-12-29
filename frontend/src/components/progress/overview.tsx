@@ -69,7 +69,7 @@ export function Overview() {
       </dl>
       {data.waiting > 0 && (
         <p>
-          <Link href="/admin/users" className="button">
+          <Link href="/admin/users?status=PENDING_APPROVAL" className="button">
             {t("Overview.openWaiting")}
           </Link>
         </p>

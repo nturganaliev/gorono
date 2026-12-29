@@ -261,17 +261,19 @@ def send_password_reset(session: Session, actor: User, user_id: UUID) -> User:
 def set_temporary_password(
     session: Session, actor: User, user_id: UUID, *, change_at_login: bool
 ) -> str:
-    """For somebody who cannot read their email. The administrator passes the password on."""
+    """For somebody who cannot read their email, invited people included.
+
+    The administrator passes the password on.
+    """
     user, membership = _target(session, actor, user_id)
-    if user.status != UserStatus.ACTIVE or user.is_invited:
-        raise AppError(409, "wrong_status", "The account status has changed")
+    _require(user, UserStatus.ACTIVE)
     if membership.role == Role.GORONO_ADMIN:
         # Or one administrator could sign in as another.
         raise AppError(409, "administrator_password", "Administrators get a link instead")
     password = readable_password()
     user.password_hash = hash_password(password)
     user.must_change_password = change_at_login
-    accounts.spend_tokens(session, user, TokenPurpose.RESET_PASSWORD)
+    accounts.spend_tokens(session, user, TokenPurpose.RESET_PASSWORD, TokenPurpose.INVITATION)
     sessions.revoke_all(session, user.id)
     audit.record(
         session,
@@ -348,7 +350,8 @@ def change_membership(session: Session, actor: User, user_id: UUID, data: Member
     _require(user, UserStatus.PENDING_APPROVAL, UserStatus.ACTIVE, UserStatus.SUSPENDED)
     if (old.role, old.school_id) == (data.role, data.school_id):
         return user
-    if data.role == Role.GORONO_ADMIN and user.is_invited:
+    # Entering with a temporary password does not prove that the address is theirs.
+    if data.role == Role.GORONO_ADMIN and not user.email_verified_at:
         raise AppError(409, "invitation_pending", "They must accept the invitation first")
     _require_active_school(session, data.school_id)
     status = old.status

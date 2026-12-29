@@ -176,7 +176,11 @@ def overview(session: Session) -> Overview:
     waiting, invited = session.execute(
         select(
             func.count().filter(User.status == UserStatus.PENDING_APPROVAL),
-            func.count().filter(User.status == UserStatus.ACTIVE, User.email_verified_at.is_(None)),
+            func.count().filter(
+                User.status == UserStatus.ACTIVE,
+                User.email_verified_at.is_(None),
+                User.first_login_at.is_(None),
+            ),
         )
     ).one()
     counts = (

@@ -26,6 +26,11 @@ vi.mock("@/i18n/navigation", () => ({
   usePathname: () => "/",
 }));
 
+const address = vi.hoisted(() => ({ search: "" }));
+vi.mock("next/navigation", () => ({
+  useSearchParams: () => new URLSearchParams(address.search),
+}));
+
 const SCHOOL = { id: "s1", name_ru: "Школа 1", name_ky: "Мектеп 1", place_id: null };
 
 function person(id: string, status: UserStatus): User {
@@ -151,7 +156,14 @@ test("each account offers only the actions its status allows", async () => {
     "GET /admin/users": [200, { items: people, total: 1, page: 1 }],
     "POST /admin/users/pending/approve": [200, people[0]],
   });
+  address.search = "status=PENDING_APPROVAL";
   show(<UsersPage />);
+  const status = () => screen.getByLabelText(ru.Users.status) as HTMLSelectElement;
+  expect(status().value).toBe("PENDING_APPROVAL");
+  cleanup();
+  address.search = "";
+  show(<UsersPage />);
+  expect(status().value).toBe("");
   const approve = await screen.findByRole("button", { name: /^Одобрить: pending/ });
   expect(screen.queryByRole("button", { name: /unverified/ })).toBeNull();
   expect(screen.queryByRole("button", { name: /^Одобрить: active/ })).toBeNull();
@@ -194,7 +206,16 @@ test("an administrator adds a person, who gets an invitation", async () => {
     locale: "ru",
   });
   await screen.findByText(ru.Users.invited);
-  fireEvent.click(screen.getByRole("button", { name: /^Отправить приглашение ещё раз: new/ }));
+  const buttons = screen.getAllByRole("button", { name: /: new/ });
+  expect(buttons.map((button) => button.textContent)).toEqual([
+    ru.Users.change,
+    ru.Users.resetPassword,
+    ru.Users.delete,
+  ]);
+  fireEvent.click(buttons[1]!);
+  screen.getByText(ru.Users.temporaryInvited);
+  fireEvent.click(screen.getByLabelText(ru.Users.invite));
+  fireEvent.click(screen.getByText(ru.Users.sendLink));
   await vi.waitFor(() =>
     expect(requests.some((r) => r.path === "/admin/users/new/invite")).toBe(true),
   );
@@ -361,7 +382,8 @@ test("an administrator starts with the overview", async () => {
     ],
   });
   show(<HomePage />);
-  await screen.findByText(ru.Overview.openWaiting);
+  const waiting = await screen.findByText(ru.Overview.openWaiting);
+  expect(waiting.getAttribute("href")).toBe("/admin/users?status=PENDING_APPROVAL");
   const answered = screen.getByText(ru.Overview.answered).nextElementSibling;
   expect(answered?.textContent).toBe("25%");
   expect(answered?.nextElementSibling?.textContent).toBe("Получено 1 из 4");
@@ -460,7 +482,8 @@ test("only an account nobody entered can be deleted, after a confirmation", asyn
   const invited = { ...person("new", "ACTIVE"), is_invited: true, can_be_deleted: true };
   backend({
     "GET /admin/users": [200, { items: [invited, person("active", "ACTIVE")], total: 2, page: 1 }],
-    "DELETE /admin/users/new": [200, null],
+    "DELETE /admin/users/new": [409, { code: "user_has_history", message: "" }],
+    "POST /admin/users/new/suspend": [200, invited],
   });
   HTMLDialogElement.prototype.showModal ??= () => {};
   HTMLDialogElement.prototype.close ??= () => {};
@@ -471,6 +494,12 @@ test("only an account nobody entered can be deleted, after a confirmation", asyn
   fireEvent.click(screen.getByText(ru.Users.delete, { selector: "[type=submit]" }));
   await vi.waitFor(() =>
     expect(requests.find((r) => r.method === "DELETE")?.path).toBe("/admin/users/new"),
+  );
+  // Refused because of an ended survey: blocking is offered instead.
+  await screen.findByText(/^Удалить нельзя: /);
+  fireEvent.click(screen.getByText(ru.Users.suspend, { selector: "[type=submit]" }));
+  await vi.waitFor(() =>
+    expect(requests.some((r) => r.path === "/admin/users/new/suspend")).toBe(true),
   );
 });
 
