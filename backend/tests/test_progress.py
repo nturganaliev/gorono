@@ -354,9 +354,19 @@ def test_overview_shows_what_needs_attention(world: World) -> None:
         ("s1", 1, 2),
         ("s2", 2, 2),
     ]
+    first = next(s for s in body["surveys"] if s["id"] == teachers["id"])
+    assert (first["schools"], first["roles"]) == (2, ["TEACHER"])
     assert SECRET not in found.text
+
+    later = publish(admin, content(question()), code="later")
+    body = admin.get(f"{API}/admin/overview").json()
+    assert [survey["survey_id"] for survey in body["ready"]] == [later]
+    future = assign(admin, later, roles=["TEACHER"], opens_at="2099-01-01T00:00:00Z")
+    body = admin.get(f"{API}/admin/overview").json()
+    assert [survey["id"] for survey in body["planned"]] == [future["id"]]
+    assert (len(body["surveys"]), body["ready"]) == (2, [])
 
     world.session.execute(text("UPDATE survey_assignments SET status = 'CLOSED'"))
     world.session.commit()
     body = admin.get(f"{API}/admin/overview").json()
-    assert (body["surveys"], body["schools"]) == ([], [])
+    assert (body["surveys"], body["planned"], body["schools"]) == ([], [], [])

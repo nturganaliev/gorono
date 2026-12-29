@@ -17,6 +17,13 @@ const PATHS = {
   invited: "M3 6h18v13H3zM3 7l9 7 9-7",
   menu: "M4 7h16M4 12h16M4 17h16",
   close: "M6 6l12 12M18 6 6 18",
+  more: "M12 5.500v.01M12 12v.01M12 18.500v.01",
+  play: "M8 5l11 7-11 7z",
+  edit: "M4 20l1-4.500L16 4.500l3.5 3.500L8.5 19zM14 6.500l3.5 3.5",
+  add: "M12 5v14M5 12h14",
+  list: "M9 6h11M9 12h11M9 18h11M4.5 6v.01M4.5 12v.01M4.5 18v.01",
+  logout: "M10 4H5v16h5M9 12h11M16 8l4 4-4 4",
+  chevron: "M9 6l6 6-6 6",
 } as const;
 
 export type IconName = keyof typeof PATHS;

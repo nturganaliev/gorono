@@ -31,13 +31,22 @@ export type AssignmentPeople = AssignmentProgress & {
 export type StaffMember = Person & Counts;
 export type SchoolProgress = Counts & { school: PublicSchool | null };
 
+export type CurrentSurvey = AssignmentProgress & {
+  survey_id: string;
+  opens_at: string;
+  schools: number;
+  roles: Role[];
+};
+
 export type Overview = {
   active_schools: number;
   staffed_schools: number;
   staff: number;
   waiting: number;
   invited: number;
-  surveys: (AssignmentProgress & { survey_id: string })[];
+  surveys: CurrentSurvey[];
+  planned: CurrentSurvey[];
+  ready: { survey_id: string; title: Text }[];
   schools: SchoolProgress[];
 };
 

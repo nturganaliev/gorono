@@ -8,11 +8,10 @@ import { SiteHeader } from "@/components/site-header";
 import { routing } from "@/i18n/routing";
 import "../globals.css";
 
-export const viewport: Viewport = { themeColor: "#0c3f56" };
+export const viewport: Viewport = { themeColor: "#14305c" };
 
-export function generateStaticParams() {
-  return routing.locales.map((locale) => ({ locale }));
-}
+// Administrators change the texts while the site runs, so no page is made in advance.
+export const dynamic = "force-dynamic";
 
 export async function generateMetadata({ params }: LayoutProps<"/[locale]">): Promise<Metadata> {
   const { locale } = await params;

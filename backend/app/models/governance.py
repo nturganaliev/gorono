@@ -7,7 +7,7 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.models.base import Base, Entity, enum_type
-from app.models.enums import EmailStatus, EmailTemplate
+from app.models.enums import EmailStatus, EmailTemplate, Locale
 
 
 class AuditEvent(Entity):
@@ -35,6 +35,16 @@ class SiteSettings(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True, autoincrement=False, default=1)
     second_step_required: Mapped[bool] = mapped_column(default=True, server_default=true())
+
+
+class SiteText(Base):
+    """A text of the site that administrators replaced. No row means the original one."""
+
+    __tablename__ = "site_texts"
+
+    key: Mapped[str] = mapped_column(String(100), primary_key=True)
+    locale: Mapped[Locale] = mapped_column(enum_type(Locale, "locale"), primary_key=True)
+    text: Mapped[str] = mapped_column(String(4000))
 
 
 class EmailDelivery(Entity):

@@ -15,8 +15,9 @@ export default function HomePage() {
   if (user) return <Profile user={user} />;
   return (
     <Hero>
-      <h1>{t("App.name")}</h1>
-      <p className="lead">{t("App.description")}</p>
+      <h1>{t("App.short")}</h1>
+      <p className="slogan">{t("App.slogan")}</p>
+      <p className="lead">{t("App.purpose")}</p>
       <div className="actions">
         <Link href="/login" className="button">
           {t("Nav.login")}

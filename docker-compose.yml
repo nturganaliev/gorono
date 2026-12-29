@@ -130,6 +130,9 @@ services:
         # Lets the pages and the API share one address, as Nginx does in production.
         API_PROXY: http://backend:8000
     image: gorono-frontend:dev
+    environment:
+      # Where the pages get the texts that administrators changed.
+      API_INTERNAL_URL: http://backend:8000/api/v1
     ports:
       - "${WEB_BIND:-127.0.0.1}:3000:3000"
     depends_on:

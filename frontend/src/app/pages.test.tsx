@@ -18,15 +18,17 @@ import { AuthProvider, innerPath } from "@/components/auth-provider";
 import { EntryGate } from "@/components/change-password";
 import SchoolMap from "@/components/school-map";
 import MapPage from "./[locale]/map/page";
+import TextsPage from "./[locale]/admin/settings/texts/page";
 import type { Survey } from "@/lib/survey";
 import type { User, UserStatus } from "@/lib/types";
 
 const push = vi.hoisted(() => vi.fn());
+const refresh = vi.hoisted(() => vi.fn());
 vi.mock("@/i18n/navigation", () => ({
   Link: ({ href, children }: { href: string; children: ReactNode }) => (
     <a href={href}>{children}</a>
   ),
-  useRouter: () => ({ push, replace: push }),
+  useRouter: () => ({ push, replace: push, refresh }),
   usePathname: () => "/",
 }));
 
@@ -436,11 +438,16 @@ test("an administrator starts with the overview", async () => {
             id: "as1",
             survey_id: "su1",
             title: { ru: "Весна", ky: "" },
+            opens_at: "2026-12-01T00:00:00Z",
             due_at: null,
+            schools: 1,
+            roles: ["TEACHER"],
             recipients: 4,
             submitted: 1,
           },
         ],
+        planned: [],
+        ready: [{ survey_id: "su2", title: { ru: "Лето", ky: "" } }],
         schools: [{ school: SCHOOL, recipients: 4, submitted: 1 }],
       },
     ],
@@ -448,11 +455,15 @@ test("an administrator starts with the overview", async () => {
   show(<HomePage />);
   const waiting = await screen.findByText(ru.Overview.openWaiting);
   expect(waiting.getAttribute("href")).toBe("/admin/users?status=PENDING_APPROVAL");
-  const answered = screen.getByText(ru.Overview.answered).nextElementSibling;
-  expect(answered?.textContent).toBe("25%");
-  expect(answered?.nextElementSibling?.textContent).toBe("Получено 1 из 4");
+  const answered = screen.getByText(ru.Overview.answered, { selector: "dt" }).nextElementSibling;
+  expect(answered?.textContent).toBe("1");
+  expect(answered?.nextElementSibling?.textContent).toBe("Получено 1 из 4 · 25%");
   const link = screen.getByRole("link", { name: "Весна" });
   expect(link.getAttribute("href")).toBe("/admin/surveys/su1/assignments/as1");
+  expect(link.closest("tr")!.textContent).toContain("Преподаватель1 школаАктивный01.12.2026");
+  const ready = screen.getByRole("link", { name: "Лето" });
+  expect(ready.closest("tr")!.textContent).toContain(ru.Overview.ready);
+  expect(ready.getAttribute("href")).toBe("/admin/surveys/su2/assignments");
   const school = screen.getByText("Школа 1").closest("li")!;
   expect(school.textContent).toContain("1 из 4 · 25%");
   expect(school.querySelector<HTMLElement>(".bar")!.style.width).toBe("25%");
@@ -572,8 +583,12 @@ test("anyone can be deleted, after a question that says what is lost", async () 
 test("the header shows whose account it is", async () => {
   backend({ "POST /auth/refresh": session(person("active", "ACTIVE")) });
   show(<SiteHeader />);
-  const own = await screen.findByRole("link", { name: "active Имя" });
+  const own = await screen.findByRole("link", { name: "active ИмяПреподаватель" });
   expect(own.getAttribute("href")).toBe("/account");
+  fireEvent.click(screen.getByRole("button", { name: ru.Nav.account }));
+  screen.getByText("active@example.org", { exact: false });
+  fireEvent.pointerDown(document.body);
+  expect(screen.queryByText("active@example.org", { exact: false })).toBeNull();
 });
 
 test("an administrator corrects their own name", async () => {
@@ -830,7 +845,7 @@ test("signing out leads to the main page, not to the login page", async () => {
   );
   fireEvent.click(await screen.findByRole("button", { name: ru.Nav.logout }));
   await vi.waitFor(() => expect(push).toHaveBeenCalledWith("/"));
-  await screen.findByRole("link", { name: ru.App.name });
+  await vi.waitFor(() => expect(document.querySelector(".side")).toBeNull());
   expect(push.mock.calls.flat()).not.toContain("/login");
 });
 
@@ -879,4 +894,36 @@ test("the map marks the school of the person, and has a tab for everyone", async
   expect(own.textContent).toBe("Ваша школа: Школа 1");
   expect(document.querySelector(".map-pin")).toBeTruthy();
   expect(requests.some(({ path }) => path.startsWith("/admin"))).toBe(false);
+});
+
+test("an administrator changes a text of the site", async () => {
+  const letters = { ru: { "Mail.due": "До {due}." }, ky: { "Mail.due": "Мөөнөтү {due}." } };
+  backend({
+    "GET /admin/texts": [200, { changed: { ru: {}, ky: {} }, letters }],
+    "PUT /admin/texts": [
+      200,
+      { changed: { ru: { "Users.import": "Из таблицы" }, ky: {} }, letters },
+    ],
+  });
+  HTMLDialogElement.prototype.showModal ??= () => {};
+  HTMLDialogElement.prototype.close ??= () => {};
+  show(<TextsPage />);
+  fireEvent.change(await screen.findByLabelText(ru.Texts.search), {
+    target: { value: ru.Users.import.toUpperCase() },
+  });
+  const rows = await screen.findAllByRole("button", {
+    name: `${ru.Texts.edit}: ${ru.Users.import}`,
+  });
+  fireEvent.click(rows.at(-1)!);
+  const field = screen.getByLabelText("Русский", { selector: "textarea" });
+  fireEvent.change(field, { target: { value: "Сломано {x}" } });
+  fireEvent.click(screen.getByText(ru.Common.save));
+  await screen.findByText(ru.Errors.bad_text);
+  expect(requests.some((r) => r.method === "PUT")).toBe(false);
+
+  fireEvent.change(field, { target: { value: "Из таблицы" } });
+  fireEvent.click(screen.getByText(ru.Common.save));
+  await vi.waitFor(() => expect(refresh).toHaveBeenCalled());
+  const { body } = requests.find((r) => r.method === "PUT")!;
+  expect(body).toMatchObject({ ru: "Из таблицы", ky: null });
 });

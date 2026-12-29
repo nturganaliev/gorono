@@ -48,15 +48,17 @@ type Open = {
 
 const FILTERS = { status: "", role: "", school_id: "", q: "" };
 
+/** The bell and the overview open those who wait for approval, also from this very page. */
 export default function UsersPage() {
+  const status = useSearchParams().get("status") ?? "";
+  return <Users key={status} status={status} />;
+}
+
+function Users({ status }: { status: string }) {
   const t = useTranslations();
   const locale = useLocale();
   const { user: me } = useAuth();
-  const [filter, setFilter] = useState({
-    ...FILTERS,
-    // The overview opens only those who wait for approval.
-    status: useSearchParams().get("status") ?? "",
-  });
+  const [filter, setFilter] = useState({ ...FILTERS, status });
   const pages = usePage();
   const [open, setOpen] = useState<Open | null>(null);
   const [adding, setAdding] = useState(false);

@@ -36,11 +36,11 @@ function show(page: ReactNode, answers: Record<string, unknown>) {
 
 test("the unread count shows everywhere but on the list itself", async () => {
   nav.path = "/";
-  show(<NotificationsLink />, { "GET /notifications/unread": 3 });
+  show(<NotificationsLink isAdmin={false} />, { "GET /notifications/unread": 3 });
   await screen.findByLabelText("Уведомления, непрочитанных: 3");
   cleanup();
   nav.path = "/notifications";
-  const requests = show(<NotificationsLink />, { "GET /notifications/unread": 3 });
+  const requests = show(<NotificationsLink isAdmin={false} />, { "GET /notifications/unread": 3 });
   await vi.waitFor(() => expect(requests).toHaveLength(1));
   expect(screen.queryByText("3")).toBeNull();
 });

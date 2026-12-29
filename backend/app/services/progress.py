@@ -14,18 +14,28 @@ from app.models import (
     AssignmentRecipient,
     School,
     SchoolMembership,
+    Survey,
     SurveyAssignment,
     SurveyResponse,
+    SurveyVersion,
     User,
 )
-from app.models.enums import AssignmentStatus, MembershipStatus, Progress, Role, UserStatus
+from app.models.enums import (
+    AssignmentStatus,
+    MembershipStatus,
+    Progress,
+    Role,
+    SurveyStatus,
+    UserStatus,
+)
 from app.schemas.organization import PublicSchool
 from app.schemas.progress import (
     AssignmentPeople,
     AssignmentProgress,
-    OpenSurvey,
+    CurrentSurvey,
     Overview,
     PersonProgress,
+    ReadySurvey,
     SchoolProgress,
     StaffMember,
 )
@@ -168,11 +178,11 @@ def staff(session: Session, leader: User) -> list[StaffMember]:
 
 def overview(session: Session) -> Overview:
     moment = now()
-    accepting = and_(
+    current = and_(
         SurveyAssignment.status == AssignmentStatus.ACTIVE,
-        SurveyAssignment.opens_at <= moment,
         or_(SurveyAssignment.due_at.is_(None), SurveyAssignment.due_at > moment),
     )
+    accepting = and_(current, SurveyAssignment.opens_at <= moment)
     waiting, invited = session.execute(
         select(
             func.count().filter(User.status == UserStatus.PENDING_APPROVAL),
@@ -184,16 +194,40 @@ def overview(session: Session) -> Overview:
         )
     ).one()
     counts = (
-        select(AssignmentRecipient.assignment_id, func.count().label("total"), SUBMITTED.label("d"))
+        select(
+            AssignmentRecipient.assignment_id,
+            func.count().label("total"),
+            SUBMITTED.label("done"),
+            func.count(AssignmentRecipient.school_id.distinct()).label("schools"),
+            func.array_agg(AssignmentRecipient.role.distinct()).label("roles"),
+        )
         .group_by(AssignmentRecipient.assignment_id)
         .subquery()
     )
-    surveys = session.execute(
-        select(SurveyAssignment, func.coalesce(counts.c.total, 0), func.coalesce(counts.c.d, 0))
+    found = session.execute(
+        select(SurveyAssignment, counts)
         .outerjoin(counts, counts.c.assignment_id == SurveyAssignment.id)
         .options(joinedload(SurveyAssignment.version))
-        .where(accepting)
+        .where(current)
         .order_by(SurveyAssignment.due_at.nulls_last(), SurveyAssignment.id)
+    )
+    surveys = [
+        CurrentSurvey(
+            **dict(_describe(row[0], row.total or 0, row.done or 0)),
+            survey_id=row[0].version.survey_id,
+            opens_at=row[0].opens_at,
+            schools=row.schools or 0,
+            roles=[role for role in Role if role in (row.roles or [])],
+        )
+        for row in found
+    ]
+    was_assigned = exists().where(
+        SurveyVersion.survey_id == Survey.id, SurveyAssignment.survey_version_id == SurveyVersion.id
+    )
+    ready = session.scalars(
+        select(Survey)
+        .where(Survey.status == SurveyStatus.PUBLISHED, ~was_assigned)
+        .order_by(Survey.created_at.desc(), Survey.id)
     )
     schools = _by_school(
         session, AssignmentRecipient.assignment_id.in_(select(SurveyAssignment.id).where(accepting))
@@ -216,9 +250,13 @@ def overview(session: Session) -> Overview:
         staff=session.scalar(select(func.count()).where(is_staff)) or 0,
         waiting=waiting,
         invited=invited,
-        surveys=[
-            OpenSurvey(**dict(_describe(a, total, done)), survey_id=a.version.survey_id)
-            for a, total, done in surveys
+        surveys=[survey for survey in surveys if survey.opens_at <= moment],
+        planned=[survey for survey in surveys if survey.opens_at > moment],
+        ready=[
+            ReadySurvey(
+                survey_id=survey.id, title=Line.model_validate(survey.versions[0].content["title"])
+            )
+            for survey in ready
         ],
         schools=sorted(schools, key=lambda school: school.submitted / school.recipients),
     )

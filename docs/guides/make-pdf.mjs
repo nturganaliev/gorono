@@ -131,7 +131,8 @@ const shots = (role) =>
     ? {
         1.1: ["admin-settings", 1],
         2: ["admin-home", 1],
-        "2b": ["admin-map", 2],
+        "2b": ["admin-map", 4],
+        "2c": ["admin-texts", 3],
         5.1: ["admin-add", 2, "tall"],
         5.5: ["admin-users", 1],
         6.2: ["admin-editor", 3],
@@ -242,7 +243,8 @@ function page(role, lang) {
     body.push(block(lines));
     count += 1;
     const place = sub ? `${section}.${sub}` : `${section}`;
-    for (const key of [place, `${place}b`]) if (wanted[key]?.[1] === count) body.push(picture(key));
+    for (const key of [place, `${place}b`, `${place}c`])
+      if (wanted[key]?.[1] === count) body.push(picture(key));
   }
   const missed = Object.keys(wanted).filter((key) => !used.has(key));
   if (missed.length) throw new Error(`${role} ${lang}: no place for ${missed}`);

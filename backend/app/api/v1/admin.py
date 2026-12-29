@@ -32,7 +32,8 @@ from app.schemas.organization import (
 )
 from app.schemas.progress import Overview
 from app.schemas.results import AnswersAccessInput, ExportFormat
-from app.services import administration, audit, progress, second_step, staff_import
+from app.schemas.texts import TextInput, TextsOut
+from app.services import administration, audit, progress, second_step, staff_import, texts
 
 # The router-level check covers every endpoint, including ones added later.
 router = APIRouter(prefix="/admin", tags=["admin"], dependencies=[Depends(gorono_admin)])
@@ -57,6 +58,17 @@ def require_second_step(
 ) -> SiteSettingsOut:
     second_step.set_required(session, admin, data.required, data.code)
     return site_settings(session)
+
+
+@router.get("/texts")
+def site_texts(session: DbSession) -> TextsOut:
+    return texts.everything(session)
+
+
+@router.put("/texts")
+def change_text(data: TextInput, session: DbSession, admin: Admin) -> TextsOut:
+    texts.change(session, admin, data)
+    return texts.everything(session)
 
 
 @router.get("/schools")
