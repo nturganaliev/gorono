@@ -11,8 +11,6 @@ export default function SecondStepPage() {
   const user = useSignedInUser();
   const router = useRouter();
   if (!user) return <p role="status">{t("App.loading")}</p>;
-  if (user.status !== "ACTIVE" || user.membership?.role !== "GORONO_ADMIN") {
-    return <Forbidden />;
-  }
-  return <SecondStep user={user} onDone={() => router.push("/")} />;
+  if (user.status !== "ACTIVE") return <Forbidden />;
+  return <SecondStep user={user} onDone={() => router.push("/account")} />;
 }

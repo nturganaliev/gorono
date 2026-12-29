@@ -28,7 +28,7 @@ def signed_in_user(
 SignedInUser = Annotated[User, Depends(signed_in_user)]
 
 
-def active_user(user: SignedInUser) -> User:
+def approved_user(user: SignedInUser) -> User:
     membership = user.membership
     if (
         user.status != UserStatus.ACTIVE
@@ -41,22 +41,22 @@ def active_user(user: SignedInUser) -> User:
     return user
 
 
-ActiveUser = Annotated[User, Depends(active_user)]
+# Only for setting up the second sign-in step.
+ApprovedUser = Annotated[User, Depends(approved_user)]
 
 
-def admin_account(user: ActiveUser) -> User:
-    if not user.membership or user.membership.role != Role.GORONO_ADMIN:
-        raise AppError(403, "forbidden", "Not allowed")
+def active_user(user: ApprovedUser, session: DbSession) -> User:
+    if second_step.missing(session, user):
+        raise AppError(403, "second_step_setup_required", "Set up the second sign-in step")
     return user
 
 
-# Only for setting up the second sign-in step.
-AdminAccount = Annotated[User, Depends(admin_account)]
+ActiveUser = Annotated[User, Depends(active_user)]
 
 
-def gorono_admin(user: AdminAccount, session: DbSession) -> User:
-    if second_step.missing(session, user):
-        raise AppError(403, "second_step_setup_required", "Set up the second sign-in step")
+def gorono_admin(user: ActiveUser) -> User:
+    if not user.membership or user.membership.role != Role.GORONO_ADMIN:
+        raise AppError(403, "forbidden", "Not allowed")
     return user
 
 

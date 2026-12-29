@@ -3,7 +3,7 @@ import { hasLocale, NextIntlClientProvider } from "next-intl";
 import { getTranslations, setRequestLocale } from "next-intl/server";
 import { notFound } from "next/navigation";
 import { AuthProvider } from "@/components/auth-provider";
-import { PasswordGate } from "@/components/change-password";
+import { EntryGate } from "@/components/change-password";
 import { SiteHeader } from "@/components/site-header";
 import { routing } from "@/i18n/routing";
 import "../globals.css";
@@ -33,7 +33,7 @@ export default async function LocaleLayout({ children, params }: LayoutProps<"/[
           <AuthProvider>
             <SiteHeader />
             <main>
-              <PasswordGate>{children}</PasswordGate>
+              <EntryGate>{children}</EntryGate>
             </main>
           </AuthProvider>
         </NextIntlClientProvider>

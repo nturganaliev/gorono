@@ -5,7 +5,6 @@ import { MyAssignments } from "@/components/assignment/my-assignments";
 import { useAuth } from "@/components/auth-provider";
 import { Hero } from "@/components/hero";
 import { Overview } from "@/components/progress/overview";
-import { SecondStep } from "@/components/second-step";
 import { Link } from "@/i18n/navigation";
 import type { User } from "@/lib/types";
 
@@ -13,7 +12,6 @@ export default function HomePage() {
   const t = useTranslations();
   const { user } = useAuth();
   if (user === undefined) return <p role="status">{t("App.loading")}</p>;
-  if (user?.needs_second_step) return <SecondStep user={user} />;
   if (user) return <Profile user={user} />;
   return (
     <>

@@ -25,6 +25,7 @@ from app.schemas.organization import (
     PasswordedInput,
     SchoolInput,
     SchoolOut,
+    SecondStepInput,
     TemporaryPassword,
     TemporaryPasswordInput,
     UserOut,
@@ -61,11 +62,9 @@ def require_second_step(
 @router.get("/schools")
 def list_schools(session: DbSession) -> list[SchoolOut]:
     query = select(School).order_by(School.is_active.desc(), School.name_ru)
-    used = administration.used_schools(session)
+    staff = administration.staff_counts(session)
     return [
-        SchoolOut.model_validate(school).model_copy(
-            update={"can_be_deleted": school.id not in used}
-        )
+        SchoolOut.model_validate(school).model_copy(update={"staff_count": staff.get(school.id, 0)})
         for school in session.scalars(query)
     ]
 
@@ -146,6 +145,15 @@ def resend_invitation(user_id: UUID, session: DbSession, admin: Admin) -> UserOu
 @router.post("/users/{user_id}/password-reset")
 def send_password_reset(user_id: UUID, session: DbSession, admin: Admin) -> UserOut:
     return UserOut.model_validate(administration.send_password_reset(session, admin, user_id))
+
+
+@router.put("/users/{user_id}/second-step")
+def set_second_step(
+    user_id: UUID, data: SecondStepInput, session: DbSession, admin: Admin
+) -> UserOut:
+    return UserOut.model_validate(
+        administration.set_second_step(session, admin, user_id, on=data.on)
+    )
 
 
 @router.post("/users/{user_id}/temporary-password")

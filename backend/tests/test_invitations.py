@@ -79,7 +79,6 @@ def test_an_invited_person_can_enter_with_a_temporary_password(world: World) -> 
     entered = admin.get(path).json()
     assert (entered["is_invited"], entered["can_be_deleted"]) == (False, False)
     assert admin.get(f"{API}/admin/overview").json()["invited"] == 0
-    assert admin.delete(path).status_code == 409
 
     # The address itself is still not proved.
     admin_role = {"role": "GORONO_ADMIN"}
@@ -149,29 +148,26 @@ def test_the_school_must_be_open_and_match_the_role(world: World) -> None:
     assert admin.post(USERS, json=specialist).status_code == 201
 
 
-def test_only_an_account_nobody_entered_can_be_deleted(world: World) -> None:
+def test_deleting_a_person_is_for_good(world: World) -> None:
     school, admin = world.school(), world.admin()
     first = assign(admin, publish(admin, code="open"), roles=["TEACHER"])
     teacher = person(school.id, role="TEACHER")
-    invited = admin.post(USERS, json=teacher).json()
-    assert invited["can_be_deleted"] is True
-    path = f"{USERS}/{invited['id']}"
-    assert recipients(world, first) == {"new"}  # asked, but has not answered
+    path = f"{USERS}/{admin.post(USERS, json=teacher).json()['id']}"
+    assert recipients(world, first) == {"new"}
+    # Even when the survey has ended.
+    closed = {"status": "CLOSED", "due_at": None}
+    assert admin.put(f"{API}/admin/assignments/{first['id']}", json=closed).is_success
     assert admin.delete(path).status_code == 204
     assert admin.get(path).status_code == 404
     assert recipients(world, first) == set()
     event = world.audit()[-1]
     assert (event.action, event.details) == ("user.deleted", {"role": "TEACHER"})
-
-    # The address is free again. A survey that has ended keeps everybody who was asked.
-    path = f"{USERS}/{admin.post(USERS, json=teacher).json()['id']}"
-    closed = {"status": "CLOSED", "due_at": None}
-    assert admin.put(f"{API}/admin/assignments/{first['id']}", json=closed).is_success
-    refused = admin.delete(path)
-    assert (refused.status_code, refused.json()["code"]) == (409, "user_has_history")
+    assert admin.post(USERS, json=teacher).status_code == 201  # the address is free again
 
     entered = world.user("t@example.org", Role.TEACHER, school)
-    assert admin.delete(f"{USERS}/{entered.id}").status_code == 409
+    client = world.login("t@example.org")
+    assert admin.delete(f"{USERS}/{entered.id}").status_code == 204
+    assert client.get(f"{API}/auth/me").status_code == 401
     me = admin.get(f"{API}/auth/me").json()["id"]
     assert admin.delete(f"{USERS}/{me}").json()["code"] == "own_account"
 
@@ -204,9 +200,10 @@ def test_a_person_is_added_with_a_password_and_no_letter(world: World, change: b
 def test_an_administrator_adds_administrators(world: World) -> None:
     admin = world.admin()
     data = person(None, role="GORONO_ADMIN")
-    # The one who made the password must not keep knowing it.
-    kept = data | {"change_at_login": False}
-    assert admin.post(f"{USERS}/with-password", json=kept).status_code == 422
+    kept = data | {"email": "kept@example.org", "change_at_login": False}
+    password = admin.post(f"{USERS}/with-password", json=kept).json()["password"]
+    client = world.login(kept["email"], password)
+    assert client.get(USERS).json()["code"] == "second_step_setup_required"
     password = admin.post(f"{USERS}/with-password", json=data).json()["password"]
     client = world.login(data["email"], password)
     assert client.get(USERS).json()["code"] == "password_change_required"

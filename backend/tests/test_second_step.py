@@ -114,17 +114,73 @@ def test_replacing_the_phone_needs_a_current_code(world: World) -> None:
 
 
 @pytest.mark.integration
-def test_only_administrators_can_set_it_up(world: World) -> None:
-    world.user("t@example.org", school=world.school())
+def test_only_active_people_set_it_up(world: World) -> None:
     world.user(EMAIL, Role.GORONO_ADMIN, status=UserStatus.PENDING_APPROVAL, second_step=False)
-    for client, expected in (
-        (world.client(), 401),
-        (world.login("t@example.org"), 403),
-        (world.login(EMAIL), 403),
-    ):
-        for action in ("setup", "confirm"):
+    for client, expected in ((world.client(), 401), (world.login(EMAIL), 403)):
+        for action in ("setup", "confirm", "off"):
             response = client.post(f"{API}/auth/second-step/{action}", json={"code": "123456"})
             assert response.status_code == expected
+
+
+@pytest.mark.integration
+def test_anyone_can_turn_it_on_and_off_for_themselves(world: World) -> None:
+    email = "t@example.org"
+    world.user(email, school=world.school())
+    client = world.login(email)
+    assert client.get(f"{API}/auth/me").json()["asks_second_step"] is False
+    secret = set_up(client)
+    done = client.post(f"{API}/auth/second-step/confirm", json={"code": current(secret)})
+    client.headers["Authorization"] = f"Bearer {done.json()['access_token']}"
+    assert done.json()["user"]["asks_second_step"] is True
+    data = {"email": email, "password": PASSWORD}
+    login = f"{API}/auth/login"
+    assert outcome(world.client().post(login, json=data)) == (401, "second_step_required")
+
+    off = f"{API}/auth/second-step/off"
+    assert outcome(client.post(off, json={})) == (401, "second_step_required")
+    assert outcome(client.post(off, json={"code": "000000"})) == (401, "second_step_invalid")
+    answer = client.post(off, json={"code": world.code(email)}).json()
+    assert (answer["asks_second_step"], answer["mfa_enabled"]) == (False, False)
+    assert world.client().post(login, json=data).status_code == 200
+    actions = [event.action for event in world.audit()]
+    assert actions == ["user.second_step_enabled", "user.second_step_disabled"]
+
+
+@pytest.mark.integration
+def test_an_administrator_cannot_leave_it_while_the_site_asks(world: World) -> None:
+    client = world.admin(EMAIL)
+    assert client.get(f"{API}/auth/me").json()["second_step_locked"] is True
+    answer = client.post(f"{API}/auth/second-step/off", json={"code": world.code(EMAIL)})
+    assert outcome(answer) == (409, "second_step_locked")
+
+
+@pytest.mark.integration
+def test_an_administrator_asks_a_person_for_it(world: World) -> None:
+    admin, school = world.admin(EMAIL), world.school()
+    teacher = world.user("t@example.org", school=school)
+    other = world.user("other@example.org", Role.GORONO_ADMIN)
+    path = f"{API}/admin/users/{teacher.id}/second-step"
+    client = world.login("t@example.org")
+    work = f"{API}/assignments"
+    assert client.get(work).status_code == 200
+    assert admin.put(path, json={"on": True}).json()["second_step_on"] is True
+    assert outcome(client.get(work)) == (403, "second_step_setup_required")
+    assert client.get(f"{API}/auth/me").json()["needs_second_step"] is True
+    secret = set_up(client)
+    done = client.post(f"{API}/auth/second-step/confirm", json={"code": current(secret)})
+    client.headers["Authorization"] = f"Bearer {done.json()['access_token']}"
+    assert client.get(work).status_code == 200
+
+    # A lost phone: off, and the password alone is enough again.
+    answer = admin.put(path, json={"on": False}).json()
+    assert (answer["second_step_on"], answer["mfa_enabled"]) == (False, False)
+    data = {"email": "t@example.org", "password": PASSWORD}
+    assert world.client().post(f"{API}/auth/login", json=data).status_code == 200
+
+    # Another administrator's phone stays theirs.
+    path = f"{API}/admin/users/{other.id}/second-step"
+    assert admin.put(path, json={"on": True}).status_code == 200
+    assert outcome(admin.put(path, json={"on": False})) == (409, "administrator_second_step")
 
 
 @pytest.mark.integration

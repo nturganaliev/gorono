@@ -37,9 +37,7 @@ export function SecondStep({ user, onDone }: { user: User; onDone?: () => void }
   const [done, setDone] = useState<Done>();
 
   const start = async (code?: string) =>
-    setSetup(
-      await apiFetch<Setup>("/auth/second-step/setup", { method: "POST", body: { code } }),
-    );
+    setSetup(await apiFetch<Setup>("/auth/second-step/setup", { method: "POST", body: { code } }));
 
   if (done) {
     return (
@@ -94,7 +92,7 @@ export function SecondStep({ user, onDone }: { user: User; onDone?: () => void }
   return (
     <div className="narrow">
       <h1>{t("title")}</h1>
-      <p>{t(replacing ? "replaceText" : "why")}</p>
+      <p>{t(replacing ? "replaceText" : user.second_step_locked ? "why" : "whyAnyone")}</p>
       {replacing ? (
         <Form submit={t("start")} onSubmit={({ code }) => start(code)}>
           <CodeField label={t("code")} hint={t("codeHint")} />

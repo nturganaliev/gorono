@@ -4,7 +4,9 @@ import { useLocale, useTranslations } from "next-intl";
 import { useState } from "react";
 import { useAuth, useSignedInUser } from "@/components/auth-provider";
 import { ChangePassword } from "@/components/change-password";
-import { Form, Select } from "@/components/form";
+import { Dialog } from "@/components/dialog";
+import { Field, Form, Select } from "@/components/form";
+import { CodeField } from "@/components/second-step";
 import { Link, useRouter } from "@/i18n/navigation";
 import { LANGUAGE_NAMES, routing } from "@/i18n/routing";
 import { apiFetch } from "@/lib/api";
@@ -38,14 +40,64 @@ export default function AccountPage() {
         )}
       </dl>
       {membership?.role === "GORONO_ADMIN" && user.status === "ACTIVE" ? (
-        <Link href="/second-step">
-          {t(user.mfa_enabled ? "SecondStep.replace" : "SecondStep.title")}
-        </Link>
+        <Name user={user} />
       ) : (
         <p>{t("Account.changeNote")}</p>
       )}
+      {user.status === "ACTIVE" && <PhoneCode user={user} />}
       <Language user={user} />
       <Password />
+    </>
+  );
+}
+
+function Name({ user }: { user: User }) {
+  const t = useTranslations();
+  const { update } = useAuth();
+  const [editing, setEditing] = useState(false);
+  return (
+    <>
+      <button type="button" onClick={() => setEditing(true)}>
+        {t("Account.editName")}
+      </button>
+      {editing && (
+        <Dialog title={t("Account.editName")} onClose={() => setEditing(false)}>
+          <Form
+            submit={t("Common.save")}
+            onSubmit={async (body) => {
+              update(await apiFetch<User>("/auth/me/name", { method: "PUT", body }));
+              setEditing(false);
+            }}
+            actions={
+              <button type="button" className="secondary" onClick={() => setEditing(false)}>
+                {t("Common.cancel")}
+              </button>
+            }
+          >
+            <Field
+              name="last_name"
+              label={t("Fields.lastName")}
+              defaultValue={user.last_name}
+              maxLength={100}
+              required
+            />
+            <Field
+              name="first_name"
+              label={t("Fields.firstName")}
+              defaultValue={user.first_name}
+              maxLength={100}
+              required
+            />
+            <Field
+              name="middle_name"
+              label={t("Fields.middleName")}
+              defaultValue={user.middle_name}
+              maxLength={100}
+            />
+            <p>{t("Account.nameNote")}</p>
+          </Form>
+        </Dialog>
+      )}
     </>
   );
 }
@@ -81,6 +133,54 @@ function Language({ user }: { user: User }) {
           ))}
         </Select>
       </Form>
+    </section>
+  );
+}
+
+function PhoneCode({ user }: { user: User }) {
+  const t = useTranslations();
+  const { update } = useAuth();
+  const [asking, setAsking] = useState(false);
+  const on = user.asks_second_step;
+  return (
+    <section className="status narrow">
+      <h2>{t("Settings.secondStep")}</h2>
+      <p role="status">{t(on ? "Account.codeOn" : "Account.codeOff")}</p>
+      {user.second_step_locked && (
+        <p>
+          {t("Account.codeLocked")} <Link href="/admin/settings">{t("Nav.settings")}</Link>
+        </p>
+      )}
+      <div className="actions">
+        <Link href="/second-step" className={on ? "button secondary" : "button"}>
+          {t(on ? "SecondStep.replace" : "Settings.turnOn")}
+        </Link>
+        {on && !user.second_step_locked && (
+          <button type="button" className="secondary" onClick={() => setAsking(true)}>
+            {t("Settings.turnOff")}
+          </button>
+        )}
+      </div>
+      {asking && (
+        <Dialog title={t("Settings.offQuestion")} onClose={() => setAsking(false)}>
+          <Form
+            submit={t("Settings.turnOff")}
+            onSubmit={async ({ code }) => {
+              const path = "/auth/second-step/off";
+              update(await apiFetch<User>(path, { method: "POST", body: { code } }));
+              setAsking(false);
+            }}
+            actions={
+              <button type="button" className="secondary" onClick={() => setAsking(false)}>
+                {t("Common.cancel")}
+              </button>
+            }
+          >
+            <p>{t("Account.codeOffText")}</p>
+            <CodeField label={t("SecondStep.code")} hint={t("SecondStep.codeHint")} />
+          </Form>
+        </Dialog>
+      )}
     </section>
   );
 }

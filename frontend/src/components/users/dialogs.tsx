@@ -21,6 +21,12 @@ export function EditDialog({ user, onClose, onSaved }: EditProps) {
   const [role, setRole] = useState<Role>(user.membership?.role ?? "TEACHER");
   const isAdmin = user.membership?.role === "GORONO_ADMIN";
   const currentId = user.membership?.school?.id;
+  const settings = useApi<{ second_step_required: boolean }>("/admin/settings");
+  // The setting for all administrators decides about them.
+  const forAll = role === "GORONO_ADMIN" && settings.data?.second_step_required !== false;
+  const [code, setCode] = useState(user.second_step_on);
+  // Another administrator's phone cannot be taken away, or one stolen account would open the rest.
+  const theirs = isAdmin && user.second_step_on && user.mfa_enabled;
 
   return (
     <Dialog title={t("Users.change")} onClose={onClose}>
@@ -36,6 +42,9 @@ export function EditDialog({ user, onClose, onSaved }: EditProps) {
               body: { email: user.email, ...details },
             });
             await apiFetch(`${path}/membership`, { method: "PUT", body: { role, school_id } });
+            if (code !== user.second_step_on) {
+              await apiFetch(`${path}/second-step`, { method: "PUT", body: { on: code } });
+            }
             onSaved(saved);
           }}
           actions={
@@ -80,6 +89,22 @@ export function EditDialog({ user, onClose, onSaved }: EditProps) {
             disabled={isAdmin}
             required
           />
+          <fieldset>
+            <legend>{t("Settings.secondStep")}</legend>
+            <label className="checkbox">
+              <input
+                type="checkbox"
+                checked={forAll || code}
+                disabled={forAll || theirs}
+                onChange={(event) => setCode(event.currentTarget.checked)}
+              />
+              {t("Users.askCode")}
+            </label>
+            <small>
+              {t(user.mfa_enabled ? "Users.phoneConnected" : "Users.phoneMissing")}{" "}
+              {t(forAll ? "Users.codeForAll" : theirs ? "Users.codeTheirs" : "Users.codeNote")}
+            </small>
+          </fieldset>
         </Form>
       )}
     </Dialog>
@@ -133,7 +158,7 @@ export function InviteDialog({ onClose, onSaved }: InviteProps) {
   const [way, setWay] = useState<Way>("password");
   const [keep, setKeep] = useState(false);
   const isAdmin = role === "GORONO_ADMIN";
-  const change = isAdmin || !keep;
+  const change = !keep;
   const [made, setMade] = useState<{ name: string; email: string; password: string }>();
 
   if (made) return <PasswordShown {...made} change={change} onClose={() => onSaved()} />;
@@ -187,7 +212,7 @@ export function InviteDialog({ onClose, onSaved }: InviteProps) {
           {isAdmin && <p role="alert">{t("Users.newAdminNote")}</p>}
           <WayField way={way} setWay={setWay} linkText="sendInvitation" />
           {way === "password" ? (
-            !isAdmin && <ChangeField change={change} setChange={(value) => setKeep(!value)} />
+            <ChangeField change={change} setChange={(value) => setKeep(!value)} />
           ) : (
             <p>{t("Users.invitationNote")}</p>
           )}

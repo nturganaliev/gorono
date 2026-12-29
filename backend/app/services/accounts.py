@@ -10,6 +10,7 @@ from app.models import School, SchoolMembership, User, UserToken
 from app.models.enums import EmailTemplate, Locale, MembershipStatus, TokenPurpose, UserStatus
 from app.repositories import users
 from app.schemas.auth import RegisterInput
+from app.schemas.organization import NameInput
 from app.services import audit, mail, second_step, sessions
 from app.services.sessions import IssuedSession
 from app.workers.queue import enqueue_email
@@ -81,7 +82,7 @@ def login(session: Session, email: str, password: str, code: str | None = None) 
         raise AppError(401, "invalid_credentials", "Wrong email or password")
     if user.status in BLOCKED:
         raise AppError(403, *BLOCKED[user.status])
-    if second_step.is_required(session):
+    if second_step.is_asked(session, user):
         second_step.check(session, user, code)
     user.first_login_at = user.first_login_at or now()
     return sessions.start(session, user)
@@ -155,6 +156,19 @@ def change_password(session: Session, user_id: UUID, current: str, password: str
 def set_language(session: Session, user: User, locale: Locale) -> User:
     user.preferred_locale = locale
     session.commit()
+    return user
+
+
+def correct_name(session: Session, user: User, data: NameInput) -> User:
+    """An administrator's own. Everybody else's was checked by Gorono, so only Gorono changes it."""
+    changed = [name for name, value in data.model_dump().items() if getattr(user, name) != value]
+    if changed:
+        for name in changed:
+            setattr(user, name, getattr(data, name))
+        audit.record(
+            session, "user.details_changed", "user", user.id, actor=user.id, fields=changed
+        )
+        session.commit()
     return user
 
 

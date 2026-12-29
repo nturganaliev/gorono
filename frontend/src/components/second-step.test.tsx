@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { NextIntlClientProvider } from "next-intl";
 import type { ReactNode } from "react";
 import { afterEach, expect, test, vi } from "vitest";
+import { EntryGate } from "@/components/change-password";
 import ru from "../../messages/ru.json";
 import LoginPage from "@/app/[locale]/login/page";
 import AdminLayout from "@/app/[locale]/admin/layout";
@@ -29,6 +30,8 @@ const admin = (mfa_enabled: boolean): User => ({
   preferred_locale: "ru",
   mfa_enabled,
   needs_second_step: !mfa_enabled,
+  second_step_locked: true,
+  second_step_on: false,
   is_invited: false,
   can_be_deleted: false,
   must_change_password: false,
@@ -83,7 +86,12 @@ test("login asks for the code only when it is needed, and keeps the password", a
 });
 
 test("an administrator sets up the app, sees the recovery codes, and only then goes on", async () => {
-  show(<AdminLayout params={Promise.resolve({ locale: "ru" })}>SECRET PAGE</AdminLayout>, (path) =>
+  const page = (
+    <EntryGate>
+      <AdminLayout params={Promise.resolve({ locale: "ru" })}>SECRET PAGE</AdminLayout>
+    </EntryGate>
+  );
+  show(page, (path) =>
     Response.json(
       path === "/auth/refresh"
         ? session(false)

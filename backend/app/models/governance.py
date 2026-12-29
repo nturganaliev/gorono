@@ -19,7 +19,7 @@ class AuditEvent(Entity):
         Index("ix_audit_events_entity", "entity_type", "entity_id"),
     )
 
-    actor_user_id: Mapped[UUID | None] = mapped_column(ForeignKey("users.id"))
+    actor_user_id: Mapped[UUID | None]
     action: Mapped[str] = mapped_column(String(64))
     entity_type: Mapped[str] = mapped_column(String(32))
     entity_id: Mapped[UUID]

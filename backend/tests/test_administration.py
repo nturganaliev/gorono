@@ -7,6 +7,8 @@ import pytest
 from app import cli
 from app.main import create_app
 from app.models.enums import Role, UserStatus
+from tests.test_assignments import MINE, assign, publish
+from tests.test_surveys import content, question
 from tests.world import API, PASSWORD, World, link_token
 
 pytestmark = pytest.mark.integration
@@ -36,7 +38,7 @@ def test_every_admin_endpoint_is_closed_to_everyone_else(world: World) -> None:
         if path.startswith(f"{API}/admin/")
         for method in methods
     ]
-    assert len(endpoints) == 49
+    assert len(endpoints) == 50
     for template, method in endpoints:
         path = template.format(
             user_id=victim.id,
@@ -306,27 +308,69 @@ def test_which_details_cannot_be_corrected(world: World) -> None:
     assert correct(own, "mine@example.org") == (409, "own_account")
 
 
-def test_only_a_school_never_used_can_be_deleted(world: World) -> None:
-    admin, used = world.admin(), world.school()
-    path = f"{API}/admin/schools"
-    mistake = admin.post(path, json=SCHOOL).json()["id"]
-    assert {s["id"]: s["can_be_deleted"] for s in admin.get(path).json()} == {
-        str(used.id): True,
-        mistake: True,
-    }
-    world.user("t@example.org", school=used)
-    assert {s["id"]: s["can_be_deleted"] for s in admin.get(path).json()} == {
-        str(used.id): False,
-        mistake: True,
-    }
-    refused = admin.delete(f"{path}/{used.id}")
-    assert (refused.status_code, refused.json()["code"]) == (409, "school_in_use")
-    assert admin.delete(f"{path}/{mistake}").status_code == 204
-    assert admin.delete(f"{path}/{mistake}").status_code == 404
-    assert [s["id"] for s in admin.get(path).json()] == [str(used.id)]
+def test_only_an_administrator_corrects_their_own_name(world: World) -> None:
+    admin = world.admin()
+    path = f"{API}/auth/me/name"
+    data = {"last_name": "Асанова", "first_name": "Айгүл", "middle_name": ""}
+    saved = admin.put(path, json=data | {"role": "TEACHER"})
+    assert saved.status_code == 422  # nothing but the name
+    saved = admin.put(path, json=data)
+    assert (saved.status_code, saved.json()["last_name"]) == (200, "Асанова")
     event = world.audit()[-1]
-    assert (event.action, event.details) == ("school.deleted", {"code": SCHOOL["code"]})
+    assert event.action == "user.details_changed"
+    assert "Асанова" not in str(event.details)
+    world.user("t@example.org", Role.TEACHER, world.school())
+    assert world.login("t@example.org").put(path, json=data).status_code == 403
+
+
+def test_deleting_a_school_takes_its_people_and_answers(world: World) -> None:
+    admin, school, other = world.admin(), world.school(), world.school("s2")
+    teacher = world.user("t@example.org", Role.TEACHER, school)
+    moved = world.user("moved@example.org", Role.TEACHER, school)
+    item = question()
+    survey = publish(admin, content(item), code="named")
+    here = assign(admin, survey, school_ids=[str(school.id)], roles=["TEACHER"])
+    for email in ("t@example.org", "moved@example.org"):
+        body = {"attempt": 1, "answers": {item["id"]: "Хорошо"}}
+        sent = world.login(email).post(f"{MINE}/{here['id']}/submit", json=body)
+        assert sent.status_code == 204, sent.text
+    data = {"role": "TEACHER", "school_id": str(other.id)}
+    assert admin.put(f"{API}/admin/users/{moved.id}/membership", json=data).is_success
+
+    path = f"{API}/admin/schools"
+    assert {s["id"]: s["staff_count"] for s in admin.get(path).json()} == {
+        str(school.id): 1,
+        str(other.id): 1,
+    }
+    client = world.login("t@example.org")
+    assert admin.delete(f"{path}/{school.id}").status_code == 204
+    assert admin.delete(f"{path}/{school.id}").status_code == 404
+    assert client.get(f"{API}/auth/me").status_code == 401
+    assert admin.get(f"{API}/admin/users/{teacher.id}").status_code == 404
+    event = world.audit()[-1]
+    assert (event.action, event.details) == ("school.deleted", {"code": "s1", "people": 1})
     assert admin.get(f"{API}/admin/audit-events").status_code == 200
+
+    # Whoever had moved away stays, with the answer.
+    left = admin.get(f"{API}/admin/assignments?survey_id={survey}").json()[0]
+    assert (left["recipients"], left["submitted"]) == (1, 1)
+    # The survey was for this school only, and does not go to all schools now.
+    world.user("new@example.org", Role.TEACHER, other, status=UserStatus.PENDING_APPROVAL)
+    new = admin.get(f"{API}/admin/users?q=new@").json()["items"][0]["id"]
+    assert admin.post(f"{API}/admin/users/{new}/approve").is_success
+    left = admin.get(f"{API}/admin/assignments?survey_id={survey}").json()[0]
+    assert left["recipients"] == 1
+
+
+def test_an_administrator_with_a_past_can_be_deleted(world: World) -> None:
+    admin, other = world.admin(), world.admin("other@example.org")
+    survey = publish(other, code="theirs")
+    other_id = other.get(f"{API}/auth/me").json()["id"]
+    assert admin.delete(f"{API}/admin/users/{other_id}").status_code == 204
+    assert other.get(f"{API}/auth/me").status_code == 401
+    assert admin.get(f"{API}/admin/surveys/{survey}").status_code == 200
+    log = admin.get(f"{API}/admin/audit-events").json()["items"]
+    assert any(e["actor_user_id"] == other_id and e["actor_name"] is None for e in log)
 
 
 @pytest.mark.parametrize("change", [True, False])

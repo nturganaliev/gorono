@@ -69,7 +69,7 @@ class SchoolMembership(Entity):
     status: Mapped[MembershipStatus] = mapped_column(enum_type(MembershipStatus, "status"))
     # Individual answers of surveys that are not anonymous. Ends with the role, as the row does.
     can_view_answers: Mapped[bool] = mapped_column(default=False, server_default=false())
-    approved_by: Mapped[UUID | None] = mapped_column(ForeignKey("users.id"))
+    approved_by: Mapped[UUID | None]
     approved_at: Mapped[datetime | None]
     ended_at: Mapped[datetime | None]
 
@@ -99,6 +99,8 @@ class User(Entity):
     mfa_secret: Mapped[str | None] = mapped_column(String(32))
     mfa_pending_secret: Mapped[str | None] = mapped_column(String(32))
     mfa_last_step: Mapped[int] = mapped_column(BigInteger, server_default="0", default=0)
+    # Asked of this person whatever the role: their own choice or an administrator's.
+    second_step_on: Mapped[bool] = mapped_column(default=False, server_default=false())
     updated_at: Mapped[datetime] = mapped_column(server_default=func.now(), onupdate=func.now())
 
     # The one row that is not ENDED; the partial unique index guarantees at most one.

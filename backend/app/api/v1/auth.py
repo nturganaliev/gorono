@@ -3,7 +3,7 @@ from typing import Annotated
 from fastapi import APIRouter, Cookie, Depends, Request, Response
 from sqlalchemy.orm import Session
 
-from app.api.deps import AdminAccount, DbSession, SignedInUser
+from app.api.deps import ActiveUser, Admin, ApprovedUser, DbSession, SignedInUser
 from app.core.config import get_settings
 from app.core.errors import AppError
 from app.core.rate_limit import Limit, enforce
@@ -23,6 +23,7 @@ from app.schemas.auth import (
     VerifyEmailInput,
 )
 from app.schemas.common import Accepted
+from app.schemas.organization import NameInput
 from app.services import accounts, second_step, sessions
 from app.services.sessions import IssuedSession
 
@@ -139,7 +140,7 @@ def change_password(
 
 @router.post("/second-step/setup")
 def set_up_second_step(
-    data: SecondStepSetupInput, user: AdminAccount, session: DbSession, response: Response
+    data: SecondStepSetupInput, user: ApprovedUser, session: DbSession, response: Response
 ) -> SecondStepSetup:
     response.headers["Cache-Control"] = "no-store"
     return second_step.set_up(session, user, data.code)
@@ -147,10 +148,17 @@ def set_up_second_step(
 
 @router.post("/second-step/confirm")
 def confirm_second_step(
-    data: SecondStepConfirmInput, user: AdminAccount, session: DbSession, response: Response
+    data: SecondStepConfirmInput, user: ApprovedUser, session: DbSession, response: Response
 ) -> SecondStepDone:
     issued, codes = second_step.confirm(session, user, data.code)
     return SecondStepDone(**dict(respond(session, response, issued)), recovery_codes=codes)
+
+
+@router.post("/second-step/off")
+def turn_off_second_step(
+    data: SecondStepSetupInput, user: ActiveUser, session: DbSession
+) -> SignedInUserOut:
+    return second_step.describe(session, second_step.turn_off(session, user, data.code))
 
 
 @router.get("/me")
@@ -161,3 +169,8 @@ def me(user: SignedInUser, session: DbSession) -> SignedInUserOut:
 @router.put("/me/language")
 def set_language(data: LanguageInput, user: SignedInUser, session: DbSession) -> SignedInUserOut:
     return second_step.describe(session, accounts.set_language(session, user, data.locale))
+
+
+@router.put("/me/name")
+def correct_own_name(data: NameInput, admin: Admin, session: DbSession) -> SignedInUserOut:
+    return second_step.describe(session, accounts.correct_name(session, admin, data))

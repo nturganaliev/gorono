@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen, within } from "@testing-library/rea
 import { NextIntlClientProvider } from "next-intl";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { InviteDialog } from "@/components/users/dialogs";
 import ru from "../../messages/ru.json";
 import LoginPage from "./[locale]/login/page";
 import RegisterPage from "./[locale]/register/page";
@@ -13,7 +14,7 @@ import UsersPage from "./[locale]/admin/users/page";
 import HomePage from "./[locale]/page";
 import { AssignForm } from "@/components/assignment/assign-form";
 import { AuthProvider, innerPath } from "@/components/auth-provider";
-import { PasswordGate } from "@/components/change-password";
+import { EntryGate } from "@/components/change-password";
 import type { Survey } from "@/lib/survey";
 import type { User, UserStatus } from "@/lib/types";
 
@@ -45,6 +46,7 @@ function person(id: string, status: UserStatus): User {
     mfa_enabled: false,
     is_invited: false,
     can_be_deleted: false,
+    second_step_on: false,
     must_change_password: false,
     membership: { role: "TEACHER", school: SCHOOL, can_view_answers: false },
   };
@@ -194,12 +196,12 @@ test("an administrator adds a person, who gets an invitation", async () => {
   fireEvent.click(screen.getByRole("button", { name: ru.Users.add }));
   // The filters behind the dialog have a role and a school too.
   const dialog = within(document.querySelector("dialog")!);
-  // An administrator has no school and always replaces the temporary password.
+  // An administrator has no school. The tick is there all the same.
   const role = await dialog.findByLabelText(ru.Fields.role);
   fireEvent.change(role, { target: { value: "GORONO_ADMIN" } });
   dialog.getByText(ru.Users.newAdminNote);
   expect(dialog.queryByLabelText(ru.Fields.school)).toBeNull();
-  expect(dialog.queryByLabelText(ru.Users.changeAtLogin)).toBeNull();
+  expect(screen.getByLabelText(ru.Users.changeAtLogin)).toBeDefined();
   fireEvent.change(role, { target: { value: "TEACHER" } });
   type(ru.Fields.lastName, "Асанов");
   type(ru.Fields.firstName, "Бакыт");
@@ -274,9 +276,9 @@ test("someone with a temporary password first chooses their own", async () => {
     "POST /auth/password/change": session({ ...user, must_change_password: false }),
   });
   show(
-    <PasswordGate>
+    <EntryGate>
       <p>работа</p>
-    </PasswordGate>,
+    </EntryGate>,
   );
   await screen.findByText(ru.Account.ownPassword);
   expect(screen.queryByText("работа")).toBeNull();
@@ -512,12 +514,11 @@ test("a long list is shown in pages, the size of a page is remembered, an unused
     name_ky: "",
     address: "",
     is_active: true,
-    can_be_deleted: index === 0,
+    staff_count: index ? 7 : 0,
   }));
   backend({
     "GET /admin/schools": [200, schools],
     "DELETE /admin/schools/s1": [200, null],
-    "PUT /admin/schools/s2": [200, schools[1]],
   });
   show(<SchoolsPage />);
   await screen.findByText("Школа 20");
@@ -532,12 +533,10 @@ test("a long list is shown in pages, the size of a page is remembered, an unused
 
   HTMLDialogElement.prototype.showModal ??= () => {};
   HTMLDialogElement.prototype.close ??= () => {};
-  // Every school has the button; for one in use it explains and offers the archive.
+  // Every school can go. The question says who goes with it.
   fireEvent.click(screen.getByRole("button", { name: "Удалить: Школа 2" }));
-  screen.getByText(ru.Schools.cannotDelete);
-  fireEvent.click(screen.getByText(ru.Schools.archive));
-  await vi.waitFor(() => expect(sent("/admin/schools/s2")).toMatchObject({ is_active: false }));
-  await vi.waitFor(() => expect(screen.queryByText(ru.Schools.cannotDelete)).toBeNull());
+  screen.getByText(/сотрудниками \(7\) и их ответами/);
+  fireEvent.click(screen.getByText(ru.Common.cancel));
   fireEvent.click(screen.getByRole("button", { name: "Удалить: Школа 1" }));
   expect(requests.some((r) => r.method === "DELETE")).toBe(false);
   fireEvent.click(screen.getByText(ru.Schools.delete, { selector: "[type=submit]" }));
@@ -546,29 +545,91 @@ test("a long list is shown in pages, the size of a page is remembered, an unused
   );
 });
 
-test("only an account nobody entered can be deleted, after a confirmation", async () => {
+test("anyone can be deleted, after a question that says what is lost", async () => {
   const invited = { ...person("new", "ACTIVE"), is_invited: true, can_be_deleted: true };
   backend({
     "GET /admin/users": [200, { items: [invited, person("active", "ACTIVE")], total: 2, page: 1 }],
-    "DELETE /admin/users/new": [409, { code: "user_has_history", message: "" }],
-    "POST /admin/users/new/suspend": [200, invited],
+    "DELETE /admin/users/active": [200, null],
   });
   HTMLDialogElement.prototype.showModal ??= () => {};
   HTMLDialogElement.prototype.close ??= () => {};
   show(<UsersPage />);
   fireEvent.click(await screen.findByRole("button", { name: /^Удалить: new/ }));
-  expect(screen.queryByRole("button", { name: /^Удалить: active/ })).toBeNull();
+  expect(screen.queryByText(/вместе с ответами/)).toBeNull();
+  fireEvent.click(screen.getByText(ru.Common.cancel));
+  fireEvent.click(screen.getByRole("button", { name: /^Удалить: active/ }));
+  screen.getByText(/вместе с ответами/);
   expect(requests.some((r) => r.method === "DELETE")).toBe(false);
   fireEvent.click(screen.getByText(ru.Users.delete, { selector: "[type=submit]" }));
   await vi.waitFor(() =>
-    expect(requests.find((r) => r.method === "DELETE")?.path).toBe("/admin/users/new"),
+    expect(requests.find((r) => r.method === "DELETE")?.path).toBe("/admin/users/active"),
   );
-  // Refused because of an ended survey: blocking is offered instead.
-  await screen.findByText(/^Удалить нельзя: /);
-  fireEvent.click(screen.getByText(ru.Users.suspend, { selector: "[type=submit]" }));
-  await vi.waitFor(() =>
-    expect(requests.some((r) => r.path === "/admin/users/new/suspend")).toBe(true),
-  );
+});
+
+test("an administrator corrects their own name", async () => {
+  const user = person("me", "ACTIVE");
+  const me = {
+    ...user,
+    membership: { role: "GORONO_ADMIN" as const, school: null, can_view_answers: false },
+  };
+  backend({
+    "POST /auth/refresh": session(me),
+    "PUT /auth/me/name": [200, { ...me, last_name: "Асанова" }],
+  });
+  HTMLDialogElement.prototype.showModal ??= () => {};
+  HTMLDialogElement.prototype.close ??= () => {};
+  show(<AccountPage />);
+  fireEvent.click(await screen.findByRole("button", { name: ru.Account.editName }));
+  type(ru.Fields.lastName, "Асанова");
+  fireEvent.click(screen.getByText(ru.Common.save, { selector: "dialog [type=submit]" }));
+  await screen.findByText(/^Асанова/, { selector: "dd" });
+  expect(sent("/auth/me/name")).toMatchObject({ last_name: "Асанова" });
+});
+
+test("the tick to change the password is there for every position", async () => {
+  backend({ "GET /admin/schools": [200, []] });
+  HTMLDialogElement.prototype.showModal ??= () => {};
+  HTMLDialogElement.prototype.close ??= () => {};
+  show(<InviteDialog onClose={() => {}} onSaved={() => {}} />);
+  await screen.findByLabelText(ru.Users.changeAtLogin);
+  fireEvent.change(screen.getByLabelText(ru.Fields.role), { target: { value: "GORONO_ADMIN" } });
+  const tick = screen.getByLabelText<HTMLInputElement>(ru.Users.changeAtLogin);
+  expect([tick.checked, tick.disabled]).toEqual([true, false]);
+});
+
+test("a person's phone code is turned on where they are edited", async () => {
+  const user = person("active", "ACTIVE");
+  backend({
+    "GET /admin/users": [200, { items: [user], total: 1, page: 1 }],
+    "GET /admin/schools": [200, [{ ...SCHOOL, code: "1", address: "", is_active: true }]],
+    "GET /admin/settings": [200, { second_step_required: true }],
+    "PUT /admin/users/active/details": [200, user],
+    "PUT /admin/users/active/membership": [200, user],
+    "PUT /admin/users/active/second-step": [200, { ...user, second_step_on: true }],
+  });
+  HTMLDialogElement.prototype.showModal ??= () => {};
+  HTMLDialogElement.prototype.close ??= () => {};
+  show(<UsersPage />);
+  fireEvent.click(await screen.findByRole("button", { name: /^Изменить: active/ }));
+  fireEvent.click(await screen.findByLabelText(ru.Users.askCode));
+  fireEvent.click(screen.getByText(ru.Common.save));
+  await vi.waitFor(() => expect(sent("/admin/users/active/second-step")).toEqual({ on: true }));
+});
+
+test("the phone code is turned on and off in one's own account", async () => {
+  const user = { ...person("active", "ACTIVE"), mfa_enabled: true, asks_second_step: true };
+  const off = { ...user, mfa_enabled: false, asks_second_step: false };
+  backend({ "POST /auth/refresh": session(user), "POST /auth/second-step/off": [200, off] });
+  HTMLDialogElement.prototype.showModal ??= () => {};
+  HTMLDialogElement.prototype.close ??= () => {};
+  show(<AccountPage />);
+  await screen.findByText(ru.Account.codeOn);
+  fireEvent.click(screen.getByText(ru.Settings.turnOff));
+  type(ru.SecondStep.code, "123456");
+  fireEvent.click(screen.getByText(ru.Settings.turnOff, { selector: "[type=submit]" }));
+  await screen.findByText(ru.Account.codeOff);
+  expect(sent("/auth/second-step/off")).toEqual({ code: "123456" });
+  expect(screen.getByText(ru.Settings.turnOn).getAttribute("href")).toBe("/second-step");
 });
 
 test("all schools at once also reach those who have no school", async () => {
@@ -579,7 +640,7 @@ test("all schools at once also reach those who have no school", async () => {
     code: n,
     address: "",
     is_active: true,
-    can_be_deleted: false,
+    staff_count: 0,
   }));
   const survey = { id: "v", kind: "REGULAR", versions: [] } as unknown as Survey;
   const audience = "/admin/assignments/audience";

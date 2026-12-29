@@ -1,10 +1,11 @@
 """What only Gorono may do. Routers admit active Gorono admins; every change is audited."""
 
 import secrets
+from collections.abc import Sequence
 from uuid import UUID
 
 from sqlalchemy import delete as delete_from
-from sqlalchemy import or_, select, union
+from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -12,18 +13,19 @@ from app.core.errors import AppError
 from app.core.security import hash_password, now, readable_password
 from app.models import (
     AssignmentRecipient,
-    AssignmentTarget,
+    AuthSession,
     EmailDelivery,
     Notification,
     Place,
+    RecoveryCode,
+    RefreshToken,
     School,
     SchoolMembership,
-    SurveyAssignment,
+    SurveyResponse,
     User,
     UserToken,
 )
 from app.models.enums import (
-    AssignmentStatus,
     EmailTemplate,
     Locale,
     MembershipStatus,
@@ -39,7 +41,7 @@ from app.schemas.organization import (
     NewUserInput,
     SchoolInput,
 )
-from app.services import accounts, assignments, audit, mail, sessions
+from app.services import accounts, assignments, audit, mail, second_step, sessions
 from app.workers.queue import enqueue_email
 
 
@@ -93,28 +95,68 @@ def update_school(session: Session, actor: User, school_id: UUID, data: SchoolIn
     return school
 
 
-def used_schools(session: Session) -> set[UUID | None]:
-    """Schools that anybody was ever tied to, or that were ever asked to answer."""
-    tables = (SchoolMembership, AssignmentRecipient, AssignmentTarget)
-    return set(session.scalars(union(*(select(table.school_id) for table in tables))))
+def staff_counts(session: Session) -> dict[UUID | None, int]:
+    query = (
+        select(SchoolMembership.school_id, func.count())
+        .where(SchoolMembership.status != MembershipStatus.ENDED)
+        .group_by(SchoolMembership.school_id)
+    )
+    return {school_id: count for school_id, count in session.execute(query)}
 
 
 def delete_school(session: Session, actor: User, school_id: UUID) -> None:
-    """Only one added by mistake. The rest are archived, so their history stays."""
+    """With everybody who works there and their answers (ADR 0011)."""
+    assignments.lock_audience(session)
     school = session.get(School, school_id, with_for_update=True)
     if not school:
         raise AppError(404, "not_found", "School not found")
-    refusal = AppError(409, "school_in_use", "This school can only be archived")
-    if school_id in used_schools(session):
-        raise refusal
+    staff = session.scalars(
+        select(SchoolMembership.user_id).where(
+            SchoolMembership.school_id == school_id,
+            SchoolMembership.status != MembershipStatus.ENDED,
+        )
+    ).all()
+    _erase(session, staff)
+    # People who have moved to another school stay, and so do their answers.
+    session.execute(delete_from(SchoolMembership).where(SchoolMembership.school_id == school_id))
+    session.execute(
+        update(AssignmentRecipient)
+        .where(AssignmentRecipient.school_id == school_id)
+        .values(school_id=None)
+    )
     code = school.code  # its name goes, so this is what the log can still show
-    session.delete(school)
     try:
-        session.flush()
-    except IntegrityError as exc:  # somebody was added at the same moment
-        raise refusal from exc
-    audit.record(session, "school.deleted", "school", school_id, actor=actor.id, code=code)
+        session.execute(delete_from(School).where(School.id == school_id))
+    except IntegrityError as exc:  # somebody registered at the same moment
+        raise AppError(409, "try_again", "Somebody has just been added to the school") from exc
+    audit.record(
+        session,
+        "school.deleted",
+        "school",
+        school_id,
+        actor=actor.id,
+        code=code,
+        people=len(staff),
+    )
     session.commit()
+
+
+def _erase(session: Session, user_ids: Sequence[UUID]) -> None:
+    """Accounts and their named answers. Anonymous answers stay: nobody knows whose they are."""
+    logins = select(AuthSession.id).where(AuthSession.user_id.in_(user_ids))
+    session.execute(delete_from(RefreshToken).where(RefreshToken.session_id.in_(logins)))
+    for model in (
+        SurveyResponse,
+        AssignmentRecipient,
+        Notification,
+        EmailDelivery,
+        UserToken,
+        RecoveryCode,
+        AuthSession,
+        SchoolMembership,
+    ):
+        session.execute(delete_from(model).where(model.user_id.in_(user_ids)))
+    session.execute(delete_from(User).where(User.id.in_(user_ids)))
 
 
 CORRECTABLE = (
@@ -344,6 +386,23 @@ def set_temporary_password(
     return password
 
 
+def set_second_step(session: Session, actor: User, user_id: UUID, *, on: bool) -> User:
+    """On: the person connects a phone at the next request. Off: also for a lost phone."""
+    user, membership = _target(session, actor, user_id)
+    _require(user, *CORRECTABLE)
+    if user.second_step_on == on:
+        return user
+    if on:
+        user.second_step_on = True
+    else:
+        if membership.role == Role.GORONO_ADMIN and user.mfa_enabled:
+            # Or one stolen administrator's account would open the others.
+            raise AppError(409, "administrator_second_step", "Only they can turn it off")
+        second_step.forget(session, user)
+    action = "user.second_step_demanded" if on else "user.second_step_removed"
+    return _finish(session, actor, user, membership, action)
+
+
 def reject(session: Session, actor: User, user_id: UUID) -> User:
     user, membership = _target(session, actor, user_id)
     _require(user, UserStatus.PENDING_APPROVAL)
@@ -369,35 +428,16 @@ def unsuspend(session: Session, actor: User, user_id: UUID) -> User:
 
 
 def delete(session: Session, actor: User, user_id: UUID) -> None:
-    """Only an account nobody has entered, such as an invitation to a wrong address (ADR 0010)."""
+    """For good (ADR 0011). Never one's own account, so an administrator always remains."""
     user, membership = _target(session, actor, user_id)
-    named = select(AssignmentTarget.id).where(AssignmentTarget.user_id == user.id)
-    # A survey that has ended keeps everybody who was asked, or its totals would change.
-    ended = (
-        select(AssignmentRecipient.user_id)
-        .join(AssignmentRecipient.assignment)
-        .where(
-            AssignmentRecipient.user_id == user.id,
-            or_(
-                SurveyAssignment.status == AssignmentStatus.CLOSED,
-                SurveyAssignment.due_at <= now(),
-            ),
-        )
-    )
-    if not user.can_be_deleted or session.scalar(select(or_(named.exists(), ended.exists()))):
-        raise AppError(409, "user_has_history", "This account can only be blocked")
+    school_id, role = membership.school_id, membership.role
+    try:
+        _erase(session, [user.id])
+    except IntegrityError as exc:  # they did something at the same moment
+        raise AppError(409, "try_again", "The person was using the site just now") from exc
     audit.record(
-        session,
-        "user.deleted",
-        "user",
-        user.id,
-        actor=actor.id,
-        school_id=membership.school_id,
-        role=membership.role,
+        session, "user.deleted", "user", user_id, actor=actor.id, school_id=school_id, role=role
     )
-    for model in (Notification, EmailDelivery, UserToken, AssignmentRecipient, SchoolMembership):
-        session.execute(delete_from(model).where(model.user_id == user.id))
-    session.execute(delete_from(User).where(User.id == user.id))
     session.commit()
 
 

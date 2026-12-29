@@ -41,7 +41,7 @@ class SchoolOut(SchoolChoice):
     code: str
     is_active: bool
     created_at: datetime
-    can_be_deleted: bool = False  # known only in the list
+    staff_count: int = 0  # known only in the list
 
 
 class SchoolInput(Input):
@@ -70,10 +70,15 @@ class UserOut(Output):
     status: UserStatus
     created_at: datetime
     mfa_enabled: bool
+    second_step_on: bool
     must_change_password: bool
     is_invited: bool
     can_be_deleted: bool
     membership: MembershipOut | None
+
+
+class SecondStepInput(Input):
+    on: bool
 
 
 class TemporaryPasswordInput(Input):
@@ -125,17 +130,14 @@ class InvitationInput(NewUserInput):
 class PasswordedInput(NewUserInput):
     change_at_login: bool = True
 
-    @model_validator(mode="after")
-    def administrators_choose_their_own(self) -> "PasswordedInput":
-        if self.role == Role.GORONO_ADMIN and not self.change_at_login:
-            raise ValueError("An administrator must change the temporary password")
-        return self
 
-
-class DetailsInput(Input):
+class NameInput(Input):
     last_name: Name
     first_name: Name
     middle_name: OptionalName = ""
+
+
+class DetailsInput(NameInput):
     email: Email
 
 

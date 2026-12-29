@@ -20,7 +20,10 @@ from app.models.survey import SurveyVersion
 
 
 class AssignmentTarget(Entity):
-    """One school, role or person. Schools and roles narrow each other; people are added."""
+    """One school, role or person. Schools and roles narrow each other; people are added.
+
+    Kept when the school or person is deleted: fewer targets would mean more recipients.
+    """
 
     __tablename__ = "assignment_targets"
     __table_args__ = (
@@ -28,9 +31,9 @@ class AssignmentTarget(Entity):
     )
 
     assignment_id: Mapped[UUID] = mapped_column(ForeignKey("survey_assignments.id"), index=True)
-    school_id: Mapped[UUID | None] = mapped_column(ForeignKey("schools.id"))
+    school_id: Mapped[UUID | None]
     role: Mapped[Role | None] = mapped_column(enum_type(Role, "role"))
-    user_id: Mapped[UUID | None] = mapped_column(ForeignKey("users.id"))
+    user_id: Mapped[UUID | None]
 
 
 class SurveyAssignment(Entity):
@@ -48,7 +51,7 @@ class SurveyAssignment(Entity):
     opens_at: Mapped[datetime]
     due_at: Mapped[datetime | None]
     max_attempts: Mapped[int | None]  # NULL: unlimited
-    created_by: Mapped[UUID] = mapped_column(ForeignKey("users.id"))
+    created_by: Mapped[UUID]
 
     version: Mapped[SurveyVersion] = relationship()
     targets: Mapped[list[AssignmentTarget]] = relationship(lazy="selectin")

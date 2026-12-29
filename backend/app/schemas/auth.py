@@ -56,8 +56,10 @@ class LanguageInput(Input):
 
 
 class SignedInUserOut(UserOut):
-    # Set by the service: it depends on a setting of the whole site.
+    # Set by the service: they depend on a setting of the whole site.
+    asks_second_step: bool = False
     needs_second_step: bool = False
+    second_step_locked: bool = False
 
 
 class SessionOut(BaseModel):

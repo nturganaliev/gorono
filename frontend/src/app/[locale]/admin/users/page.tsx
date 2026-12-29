@@ -12,7 +12,7 @@ import { EditDialog, InviteDialog } from "@/components/users/dialogs";
 import { getsInvitation, ResetDialog } from "@/components/users/reset-dialog";
 import { Pill } from "@/components/pill";
 import { Link } from "@/i18n/navigation";
-import { ApiError, apiFetch } from "@/lib/api";
+import { apiFetch } from "@/lib/api";
 import { query } from "@/lib/results";
 import {
   fullName,
@@ -39,15 +39,11 @@ const ACTIONS: Record<UserStatus, Action[]> = {
 };
 
 const actionsFor = (user: User): Action[] =>
-  user.is_invited
-    ? ["change", "resetPassword", "delete"]
-    : [...ACTIONS[user.status], ...(user.can_be_deleted ? (["delete"] as const) : [])];
+  user.is_invited ? ["change", "resetPassword", "delete"] : [...ACTIONS[user.status], "delete"];
 
 type Open = {
   user: User;
   action: Exclude<Action, "unsuspend"> | "grant" | "revoke";
-  /** Deleting was refused, so blocking is offered instead. */
-  refused?: boolean;
 };
 
 const FILTERS = { status: "", role: "", school_id: "", q: "" };
@@ -79,15 +75,9 @@ export default function UsersPage() {
   }
 
   async function post(user: User, action: Exclude<Action, "change" | "resetPassword">) {
-    if (action === "delete") {
-      try {
-        await apiFetch(`/admin/users/${user.id}`, { method: "DELETE" });
-      } catch (caught) {
-        if (!(caught instanceof ApiError) || caught.code !== "user_has_history") throw caught;
-        setOpen({ user, action: "suspend", refused: true });
-        return;
-      }
-    } else await apiFetch(`/admin/users/${user.id}/${action}`, { method: "POST" });
+    const path = `/admin/users/${user.id}`;
+    if (action === "delete") await apiFetch(path, { method: "DELETE" });
+    else await apiFetch(`${path}/${action}`, { method: "POST" });
     setNotice(null);
     setOpen(null);
     users.reload();
@@ -219,7 +209,12 @@ export default function UsersPage() {
                 </td>
                 <td>
                   {user.id === me?.id ? (
-                    t("Users.you")
+                    <div className="actions">
+                      <Link href="/account" className="button secondary small">
+                        {t("Users.change")}
+                      </Link>
+                      {t("Users.you")}
+                    </div>
                   ) : (
                     <div className="actions">
                       {actionsFor(user).map((action, index) => (
@@ -295,9 +290,14 @@ export default function UsersPage() {
         <ConfirmDialog
           key={open.action}
           title={t(`Users.${open.action}Question`)}
-          text={t(open.refused ? "Users.deleteRefused" : `Users.${open.action}Text`, {
-            name: fullName(open.user),
-          })}
+          text={t(
+            open.action !== "delete" || open.user.can_be_deleted
+              ? `Users.${open.action}Text`
+              : "Users.deleteUsedText",
+            {
+              name: fullName(open.user),
+            },
+          )}
           confirm={t(`Users.${open.action}`)}
           onClose={() => setOpen(null)}
           onConfirm={() => post(open.user, open.action as "reject" | "suspend" | "delete")}
