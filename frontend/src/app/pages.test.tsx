@@ -581,7 +581,11 @@ test("anyone can be deleted, after a question that says what is lost", async () 
 });
 
 test("the header shows whose account it is", async () => {
-  backend({ "POST /auth/refresh": session(person("active", "ACTIVE")) });
+  backend({
+    "POST /auth/refresh": session(person("active", "ACTIVE")),
+    // Without it the bell would sign in once more, during the next test.
+    "GET /notifications/unread": [200, 0],
+  });
   show(<SiteHeader />);
   const own = await screen.findByRole("link", { name: "active ИмяПреподаватель" });
   expect(own.getAttribute("href")).toBe("/account");
