@@ -31,13 +31,17 @@ export type SurveySummary = SurveySettings & {
   title: Text;
   status: keyof typeof messages.SurveyStatus;
   has_unpublished_changes: boolean;
+  can_unpublish: boolean;
   versions: {
     version_number: number;
     created_at: string;
     anonymity_mode: SurveySettings["anonymity_mode"];
   }[];
 };
-export type Survey = Omit<SurveySummary, "title"> & { revision: number; content: Content };
+export type Survey = Omit<SurveySummary, "title" | "can_unpublish"> & {
+  revision: number;
+  content: Content;
+};
 export type Version = {
   version_number: number;
   created_at: string;

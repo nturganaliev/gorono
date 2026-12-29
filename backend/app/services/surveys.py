@@ -2,14 +2,26 @@
 
 from uuid import UUID
 
+from sqlalchemy import delete as delete_from
+from sqlalchemy import exists, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.errors import AppError
-from app.models import Survey, SurveyVersion, User
+from app.models import (
+    AssignmentRecipient,
+    AssignmentTarget,
+    EmailDelivery,
+    Notification,
+    Survey,
+    SurveyAssignment,
+    SurveyResponse,
+    SurveyVersion,
+    User,
+)
 from app.models.enums import SurveyStatus
 from app.schemas.survey import SurveyContent, SurveyInput, SurveyUpdate, problems
-from app.services import audit
+from app.services import assignments, audit
 
 
 def _record(
@@ -118,11 +130,56 @@ def publish(session: Session, actor: User, survey_id: UUID, revision: int) -> Su
     return survey
 
 
+def answered(session: Session, survey_id: UUID | None = None) -> set[UUID]:
+    """Surveys, or this one if it is, that anybody has answered or started to answer."""
+    started = exists().where(
+        SurveyResponse.assignment_id == AssignmentRecipient.assignment_id,
+        SurveyResponse.user_id == AssignmentRecipient.user_id,
+    )
+    query = (
+        select(SurveyVersion.survey_id)
+        .join(SurveyAssignment, SurveyAssignment.survey_version_id == SurveyVersion.id)
+        .join(AssignmentRecipient, AssignmentRecipient.assignment_id == SurveyAssignment.id)
+        .where(or_(AssignmentRecipient.attempts_used > 0, started))
+        .distinct()
+    )
+    if survey_id:
+        query = query.where(SurveyVersion.survey_id == survey_id)
+    return set(session.scalars(query))
+
+
+def unpublish(session: Session, actor: User, survey_id: UUID) -> Survey:
+    """Back to a draft, as if never published: only while nobody has answered (ADR 0004)."""
+    assignments.lock_audience(session)  # nobody is assigned this survey meanwhile
+    survey = _locked(session, survey_id)
+    if not survey.versions:
+        raise AppError(409, "survey_not_published", "The survey is a draft already")
+    versions = select(SurveyVersion.id).where(SurveyVersion.survey_id == survey.id)
+    # Anyone submitting an answer holds this lock, so theirs is counted below.
+    sent = session.scalars(
+        select(SurveyAssignment.id)
+        .where(SurveyAssignment.survey_version_id.in_(versions))
+        .order_by(SurveyAssignment.id)
+        .with_for_update()
+    ).all()
+    if answered(session, survey.id):
+        raise AppError(409, "survey_has_answers", "Somebody has already started to answer")
+    for model in (Notification, EmailDelivery, AssignmentRecipient, AssignmentTarget):
+        session.execute(delete_from(model).where(model.assignment_id.in_(sent)))
+    session.execute(delete_from(SurveyAssignment).where(SurveyAssignment.id.in_(sent)))
+    session.execute(delete_from(SurveyVersion).where(SurveyVersion.survey_id == survey.id))
+    survey.status = SurveyStatus.DRAFT
+    survey.published_revision = None
+    _record(session, actor, survey, "survey.unpublished", assignments=len(sent))
+    session.commit()
+    return survey
+
+
 def delete(session: Session, actor: User, survey_id: UUID) -> None:
-    """Only before the first publication: later there are versions, assignments and answers."""
+    """Only a draft: a published survey has versions, assignments and maybe answers."""
     survey = _locked(session, survey_id)
     if survey.versions:
-        raise AppError(409, "survey_published", "A published survey can only be archived")
+        raise AppError(409, "survey_published", "Return the survey to a draft first, or archive it")
     # The survey itself is gone, so its code is what the log can still show.
     _record(session, actor, survey, "survey.deleted", code=survey.code)
     session.delete(survey)

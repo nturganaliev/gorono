@@ -194,6 +194,7 @@ class SurveySummary(Output):
 
 class SurveyListItem(SurveySummary):
     title: Line
+    can_unpublish: bool
 
 
 class SurveyOut(SurveySummary):

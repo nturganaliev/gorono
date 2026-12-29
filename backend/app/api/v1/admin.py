@@ -23,6 +23,8 @@ from app.schemas.organization import (
     MembershipInput,
     SchoolInput,
     SchoolOut,
+    TemporaryPassword,
+    TemporaryPasswordInput,
     UserOut,
 )
 from app.schemas.progress import Overview
@@ -118,6 +120,21 @@ def resend_invitation(user_id: UUID, session: DbSession, admin: Admin) -> UserOu
 @router.post("/users/{user_id}/password-reset")
 def send_password_reset(user_id: UUID, session: DbSession, admin: Admin) -> UserOut:
     return UserOut.model_validate(administration.send_password_reset(session, admin, user_id))
+
+
+@router.post("/users/{user_id}/temporary-password")
+def set_temporary_password(
+    user_id: UUID,
+    data: TemporaryPasswordInput,
+    session: DbSession,
+    admin: Admin,
+    response: Response,
+) -> TemporaryPassword:
+    response.headers["Cache-Control"] = "no-store"
+    password = administration.set_temporary_password(
+        session, admin, user_id, change_at_login=data.change_at_login
+    )
+    return TemporaryPassword(password=password)
 
 
 @router.get("/users/{user_id}")

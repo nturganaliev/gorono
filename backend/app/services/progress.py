@@ -176,7 +176,11 @@ def overview(session: Session) -> Overview:
     waiting, invited = session.execute(
         select(
             func.count().filter(User.status == UserStatus.PENDING_APPROVAL),
-            func.count().filter(User.status == UserStatus.ACTIVE, User.email_verified_at.is_(None)),
+            func.count().filter(
+                User.status == UserStatus.ACTIVE,
+                User.email_verified_at.is_(None),
+                User.first_login_at.is_(None),
+            ),
         )
     ).one()
     counts = (
@@ -194,15 +198,22 @@ def overview(session: Session) -> Overview:
     schools = _by_school(
         session, AssignmentRecipient.assignment_id.in_(select(SurveyAssignment.id).where(accepting))
     )
-    staff = select(func.count()).where(
+    is_staff = and_(
         SchoolMembership.user_id == User.id,
         SchoolMembership.status == MembershipStatus.ACTIVE,
         SchoolMembership.role != Role.GORONO_ADMIN,
         User.status == UserStatus.ACTIVE,
     )
+    staffed = exists().where(is_staff, SchoolMembership.school_id == School.id)
+    active_schools, staffed_schools = session.execute(
+        select(func.count(), func.count().filter(staffed))
+        .select_from(School)
+        .where(School.is_active)
+    ).one()
     return Overview(
-        active_schools=session.scalar(select(func.count()).where(School.is_active)) or 0,
-        staff=session.scalar(staff) or 0,
+        active_schools=active_schools,
+        staffed_schools=staffed_schools,
+        staff=session.scalar(select(func.count()).where(is_staff)) or 0,
         waiting=waiting,
         invited=invited,
         surveys=[

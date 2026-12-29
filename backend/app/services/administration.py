@@ -9,12 +9,13 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.errors import AppError
-from app.core.security import hash_password, now
+from app.core.security import hash_password, now, readable_password
 from app.models import (
     AssignmentRecipient,
     AssignmentTarget,
     EmailDelivery,
     Notification,
+    Place,
     School,
     SchoolMembership,
     SurveyAssignment,
@@ -43,7 +44,13 @@ def _save_school(session: Session) -> None:
         raise AppError(409, "school_code_taken", "This school code is in use") from exc
 
 
+def _require_place(session: Session, place_id: UUID | None) -> None:
+    if place_id and not session.get(Place, place_id):
+        raise AppError(422, "place_unknown", "Choose the place again")
+
+
 def create_school(session: Session, actor: User, data: SchoolInput) -> School:
+    _require_place(session, data.place_id)
     school = School(**data.model_dump())
     session.add(school)
     _save_school(session)
@@ -58,6 +65,7 @@ def update_school(session: Session, actor: User, school_id: UUID, data: SchoolIn
     school = session.get(School, school_id, with_for_update=True)
     if not school:
         raise AppError(404, "not_found", "School not found")
+    _require_place(session, data.place_id)
     changed = [name for name, value in data.model_dump().items() if getattr(school, name) != value]
     if changed:
         action = "school.updated"
@@ -250,6 +258,36 @@ def send_password_reset(session: Session, actor: User, user_id: UUID) -> User:
     return user
 
 
+def set_temporary_password(
+    session: Session, actor: User, user_id: UUID, *, change_at_login: bool
+) -> str:
+    """For somebody who cannot read their email, invited people included.
+
+    The administrator passes the password on.
+    """
+    user, membership = _target(session, actor, user_id)
+    _require(user, UserStatus.ACTIVE)
+    if membership.role == Role.GORONO_ADMIN:
+        # Or one administrator could sign in as another.
+        raise AppError(409, "administrator_password", "Administrators get a link instead")
+    password = readable_password()
+    user.password_hash = hash_password(password)
+    user.must_change_password = change_at_login
+    accounts.spend_tokens(session, user, TokenPurpose.RESET_PASSWORD, TokenPurpose.INVITATION)
+    sessions.revoke_all(session, user.id)
+    audit.record(
+        session,
+        "user.temporary_password_set",
+        "user",
+        user.id,
+        actor=actor.id,
+        school_id=membership.school_id,
+        change_at_login=change_at_login,
+    )
+    session.commit()
+    return password
+
+
 def reject(session: Session, actor: User, user_id: UUID) -> User:
     user, membership = _target(session, actor, user_id)
     _require(user, UserStatus.PENDING_APPROVAL)
@@ -312,7 +350,8 @@ def change_membership(session: Session, actor: User, user_id: UUID, data: Member
     _require(user, UserStatus.PENDING_APPROVAL, UserStatus.ACTIVE, UserStatus.SUSPENDED)
     if (old.role, old.school_id) == (data.role, data.school_id):
         return user
-    if data.role == Role.GORONO_ADMIN and user.is_invited:
+    # Entering with a temporary password does not prove that the address is theirs.
+    if data.role == Role.GORONO_ADMIN and not user.email_verified_at:
         raise AppError(409, "invitation_pending", "They must accept the invitation first")
     _require_active_school(session, data.school_id)
     status = old.status

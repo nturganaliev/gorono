@@ -33,6 +33,7 @@ export type SchoolProgress = Counts & { school: PublicSchool | null };
 
 export type Overview = {
   active_schools: number;
+  staffed_schools: number;
   staff: number;
   waiting: number;
   invited: number;

@@ -90,7 +90,10 @@ def world(migrated_url: str, monkeypatch: pytest.MonkeyPatch) -> Iterator[World]
     clear_caches()
     engine = get_engine()
     with engine.begin() as connection:
-        tables = ", ".join(table.name for table in Base.metadata.sorted_tables)
+        tables = ", ".join(
+            table.name for table in Base.metadata.sorted_tables if table.name != "places"
+        )
+        # Places come with the migrations.
         connection.execute(text(f"TRUNCATE {tables}"))
     redis = get_redis()
     for key in redis.scan_iter("ratelimit:test:*"):

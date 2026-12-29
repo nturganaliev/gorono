@@ -2,14 +2,20 @@ from fastapi import APIRouter
 from sqlalchemy import select
 
 from app.api.deps import DbSession
-from app.models import School
-from app.schemas.organization import PublicSchool
+from app.models import Place, School
+from app.schemas.organization import PlaceOut, SchoolChoice
 
-router = APIRouter(prefix="/schools", tags=["schools"])
+router = APIRouter(tags=["schools"])
 
 
-@router.get("")
-def list_active_schools(session: DbSession) -> list[PublicSchool]:
+@router.get("/places")
+def list_places(session: DbSession) -> list[PlaceOut]:
+    """Public for the same reason as the schools."""
+    return [PlaceOut.model_validate(place) for place in session.scalars(select(Place))]
+
+
+@router.get("/schools")
+def list_active_schools(session: DbSession) -> list[SchoolChoice]:
     """Public: the registration form needs it before anyone can sign in."""
     query = select(School).where(School.is_active).order_by(School.name_ru)
-    return [PublicSchool.model_validate(school) for school in session.scalars(query)]
+    return [SchoolChoice.model_validate(school) for school in session.scalars(query)]

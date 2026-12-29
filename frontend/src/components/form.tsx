@@ -100,18 +100,29 @@ export function Select({ label, children, ...select }: SelectProps) {
   );
 }
 
+const PASSWORD_RULES = ["length", "mix", "phrase", "avoid"] as const;
+
 export function NewPasswordField({ label }: { label: string }) {
-  const t = useTranslations("Fields");
+  const t = useTranslations("PasswordRules");
+  const id = useId();
   return (
-    <Field
-      name="password"
-      type="password"
-      autoComplete="new-password"
-      label={label}
-      hint={t("passwordHint")}
-      minLength={10}
-      maxLength={128}
-      required
-    />
+    <div className="field">
+      <label htmlFor={id}>{label}</label>
+      <input
+        id={id}
+        name="password"
+        type="password"
+        autoComplete="new-password"
+        aria-describedby={`${id}-rules`}
+        minLength={10}
+        maxLength={128}
+        required
+      />
+      <ul id={`${id}-rules`} className="rules">
+        {PASSWORD_RULES.map((rule) => (
+          <li key={rule}>{t(rule)}</li>
+        ))}
+      </ul>
+    </div>
   );
 }

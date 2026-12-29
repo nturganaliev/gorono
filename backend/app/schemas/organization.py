@@ -19,15 +19,26 @@ RespondentRole = Literal[
 ]
 
 
-class PublicSchool(Output):
+class PlaceOut(Output):
     id: UUID
+    parent_id: UUID | None
     name_ru: str
     name_ky: str
 
 
-class SchoolOut(PublicSchool):
-    code: str
+class PublicSchool(Output):
+    id: UUID
+    name_ru: str
+    name_ky: str
+    place_id: UUID | None
+
+
+class SchoolChoice(PublicSchool):
     address: str
+
+
+class SchoolOut(SchoolChoice):
+    code: str
     is_active: bool
     created_at: datetime
     can_be_deleted: bool = False  # known only in the list
@@ -38,6 +49,7 @@ class SchoolInput(Input):
     name_ru: Title
     name_ky: Title
     address: Address = ""
+    place_id: UUID | None = None
     is_active: bool = True
 
 
@@ -58,9 +70,20 @@ class UserOut(Output):
     status: UserStatus
     created_at: datetime
     mfa_enabled: bool
+    must_change_password: bool
     is_invited: bool
     can_be_deleted: bool
     membership: MembershipOut | None
+
+
+class TemporaryPasswordInput(Input):
+    change_at_login: bool = True
+
+
+class TemporaryPassword(BaseModel):
+    """Shown once: only its hash is stored."""
+
+    password: str
 
 
 def check_school(role: Role, school_id: UUID | None) -> None:

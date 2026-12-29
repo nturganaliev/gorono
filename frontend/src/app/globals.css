@@ -390,6 +390,13 @@ select {
   font: inherit;
 }
 
+.rules {
+  margin: 0.25rem 0 0;
+  padding-left: 1.125rem;
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
 .checkbox {
   display: flex;
   gap: 0.5rem;
@@ -592,8 +599,28 @@ fieldset .checkbox {
 }
 
 .choices {
-  max-height: 16rem;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(16rem, 100%), 1fr));
+  gap: 0.25rem 1rem;
+  max-height: 20rem;
+  margin-top: 0.5rem;
+  padding: 0.75rem;
   overflow-y: auto;
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+}
+
+.choices .checkbox {
+  margin-bottom: 0;
+  padding: 0.25rem 0;
+}
+
+.choices small {
+  display: block;
+}
+
+fieldset > small + .checkbox {
+  margin-top: 0.5rem;
 }
 
 .survey section > fieldset,
@@ -626,6 +653,10 @@ fieldset .checkbox {
 .survey .checkbox:has(:checked) {
   border-color: var(--accent);
   background: var(--soft);
+}
+
+input:read-only:not([type="checkbox"], [type="radio"]) {
+  background: var(--page);
 }
 
 input[type="checkbox"],
@@ -693,7 +724,8 @@ fieldset .checkbox input {
 
 .totals > div {
   display: grid;
-  align-content: space-between;
+  align-content: start;
+  gap: 0.25rem;
   padding: 0.875rem 1rem;
 }
 
@@ -710,6 +742,13 @@ fieldset .checkbox input {
 .totals dd {
   font-size: 1.75rem;
   font-weight: 700;
+}
+
+.totals .detail {
+  color: var(--muted);
+  font-size: 0.8125rem;
+  font-weight: 400;
+  line-height: 1.35;
 }
 
 .result {

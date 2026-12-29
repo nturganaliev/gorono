@@ -1,6 +1,7 @@
 "use client";
 
 import { useLocale, useTranslations } from "next-intl";
+import { useSearchParams } from "next/navigation";
 import { useState } from "react";
 import { useAuth } from "@/components/auth-provider";
 import { ConfirmDialog } from "@/components/confirm-dialog";
@@ -8,9 +9,10 @@ import { ErrorMessage, Field, Select, useAction } from "@/components/form";
 import { LoadState } from "@/components/load-state";
 import { Pager } from "@/components/pager";
 import { EditDialog, InviteDialog } from "@/components/users/dialogs";
+import { ResetDialog } from "@/components/users/reset-dialog";
 import { Pill } from "@/components/pill";
 import { Link } from "@/i18n/navigation";
-import { apiFetch } from "@/lib/api";
+import { ApiError, apiFetch } from "@/lib/api";
 import { query } from "@/lib/results";
 import {
   fullName,
@@ -26,7 +28,7 @@ import { usePage } from "@/lib/paging";
 import { useApi } from "@/lib/use-api";
 
 type Action =
-  "invite" | "resetPassword" | "approve" | "reject" | "suspend" | "unsuspend" | "change" | "delete";
+  "resetPassword" | "approve" | "reject" | "suspend" | "unsuspend" | "change" | "delete";
 
 const ACTIONS: Record<UserStatus, Action[]> = {
   EMAIL_UNVERIFIED: [],
@@ -36,23 +38,29 @@ const ACTIONS: Record<UserStatus, Action[]> = {
   SUSPENDED: ["unsuspend", "change"],
 };
 
-const actionsFor = (user: User): Action[] => [
-  ...(user.is_invited ? (["invite", "change", "suspend"] as const) : ACTIONS[user.status]),
-  ...(user.can_be_deleted ? (["delete"] as const) : []),
-];
+const actionsFor = (user: User): Action[] =>
+  user.is_invited
+    ? ["change", "resetPassword", "delete"]
+    : [...ACTIONS[user.status], ...(user.can_be_deleted ? (["delete"] as const) : [])];
 
 type Open = {
   user: User;
-  action: Exclude<Action, "approve" | "unsuspend" | "invite"> | "grant" | "revoke";
+  action: Exclude<Action, "approve" | "unsuspend"> | "grant" | "revoke";
+  /** Deleting was refused, so blocking is offered instead. */
+  refused?: boolean;
 };
 
-const FILTERS = { status: "PENDING_APPROVAL", role: "", school_id: "", q: "" };
+const FILTERS = { status: "", role: "", school_id: "", q: "" };
 
 export default function UsersPage() {
   const t = useTranslations();
   const locale = useLocale();
   const { user: me } = useAuth();
-  const [filter, setFilter] = useState(FILTERS);
+  const [filter, setFilter] = useState({
+    ...FILTERS,
+    // The overview opens only those who wait for approval.
+    status: useSearchParams().get("status") ?? "",
+  });
   const pages = usePage();
   const [open, setOpen] = useState<Open | null>(null);
   const [adding, setAdding] = useState(false);
@@ -70,13 +78,17 @@ export default function UsersPage() {
     setFilter({ ...filter, ...values });
   }
 
-  async function post(user: User, action: Exclude<Action, "change">) {
-    const path = action === "resetPassword" ? "password-reset" : action;
-    if (action === "delete") await apiFetch(`/admin/users/${user.id}`, { method: "DELETE" });
-    else await apiFetch(`/admin/users/${user.id}/${path}`, { method: "POST" });
-    if (action === "invite") setNotice(t("Users.invitationSent", { email: user.email }));
-    else if (action === "resetPassword") setNotice(t("Users.resetSent", { email: user.email }));
-    else setNotice(null);
+  async function post(user: User, action: Exclude<Action, "change" | "resetPassword">) {
+    if (action === "delete") {
+      try {
+        await apiFetch(`/admin/users/${user.id}`, { method: "DELETE" });
+      } catch (caught) {
+        if (!(caught instanceof ApiError) || caught.code !== "user_has_history") throw caught;
+        setOpen({ user, action: "suspend", refused: true });
+        return;
+      }
+    } else await apiFetch(`/admin/users/${user.id}/${action}`, { method: "POST" });
+    setNotice(null);
     setOpen(null);
     users.reload();
   }
@@ -96,7 +108,7 @@ export default function UsersPage() {
   }
 
   function start(user: User, action: Action) {
-    if (action === "approve" || action === "unsuspend" || action === "invite") {
+    if (action === "approve" || action === "unsuspend") {
       void run(() => post(user, action));
     } else setOpen({ user, action });
   }
@@ -243,7 +255,7 @@ export default function UsersPage() {
           onSaved={(email) => {
             setAdding(false);
             setNotice(t("Users.invitationSent", { email }));
-            change({ ...FILTERS, status: "ACTIVE" });
+            change(FILTERS);
             users.reload();
           }}
         />
@@ -262,18 +274,27 @@ export default function UsersPage() {
           }}
         />
       )}
-      {(open?.action === "reject" ||
-        open?.action === "suspend" ||
-        open?.action === "delete" ||
-        open?.action === "resetPassword") && (
+      {open?.action === "resetPassword" && (
+        <ResetDialog
+          user={open.user}
+          onClose={() => setOpen(null)}
+          onLinkSent={() => {
+            const sent = open.user.is_invited ? "invitationSent" : "resetSent";
+            setNotice(t(`Users.${sent}`, { email: open.user.email }));
+            setOpen(null);
+          }}
+        />
+      )}
+      {(open?.action === "reject" || open?.action === "suspend" || open?.action === "delete") && (
         <ConfirmDialog
+          key={open.action}
           title={t(`Users.${open.action}Question`)}
-          text={t(`Users.${open.action}Text`, { name: fullName(open.user) })}
+          text={t(open.refused ? "Users.deleteRefused" : `Users.${open.action}Text`, {
+            name: fullName(open.user),
+          })}
           confirm={t(`Users.${open.action}`)}
           onClose={() => setOpen(null)}
-          onConfirm={() =>
-            post(open.user, open.action as "reject" | "suspend" | "delete" | "resetPassword")
-          }
+          onConfirm={() => post(open.user, open.action as "reject" | "suspend" | "delete")}
         />
       )}
       {(open?.action === "grant" || open?.action === "revoke") && (

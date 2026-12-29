@@ -11,7 +11,10 @@ import SurveysPage from "./[locale]/admin/surveys/page";
 import ImportPage from "./[locale]/admin/users/import/page";
 import UsersPage from "./[locale]/admin/users/page";
 import HomePage from "./[locale]/page";
+import { AssignForm } from "@/components/assignment/assign-form";
 import { AuthProvider } from "@/components/auth-provider";
+import { PasswordGate } from "@/components/change-password";
+import type { Survey } from "@/lib/survey";
 import type { User, UserStatus } from "@/lib/types";
 
 const push = vi.hoisted(() => vi.fn());
@@ -23,7 +26,12 @@ vi.mock("@/i18n/navigation", () => ({
   usePathname: () => "/",
 }));
 
-const SCHOOL = { id: "s1", name_ru: "Школа 1", name_ky: "Мектеп 1" };
+const address = vi.hoisted(() => ({ search: "" }));
+vi.mock("next/navigation", () => ({
+  useSearchParams: () => new URLSearchParams(address.search),
+}));
+
+const SCHOOL = { id: "s1", name_ru: "Школа 1", name_ky: "Мектеп 1", place_id: null };
 
 function person(id: string, status: UserStatus): User {
   return {
@@ -37,6 +45,7 @@ function person(id: string, status: UserStatus): User {
     mfa_enabled: false,
     is_invited: false,
     can_be_deleted: false,
+    must_change_password: false,
     membership: { role: "TEACHER", school: SCHOOL, can_view_answers: false },
   };
 }
@@ -147,7 +156,14 @@ test("each account offers only the actions its status allows", async () => {
     "GET /admin/users": [200, { items: people, total: 1, page: 1 }],
     "POST /admin/users/pending/approve": [200, people[0]],
   });
+  address.search = "status=PENDING_APPROVAL";
   show(<UsersPage />);
+  const status = () => screen.getByLabelText(ru.Users.status) as HTMLSelectElement;
+  expect(status().value).toBe("PENDING_APPROVAL");
+  cleanup();
+  address.search = "";
+  show(<UsersPage />);
+  expect(status().value).toBe("");
   const approve = await screen.findByRole("button", { name: /^Одобрить: pending/ });
   expect(screen.queryByRole("button", { name: /unverified/ })).toBeNull();
   expect(screen.queryByRole("button", { name: /^Одобрить: active/ })).toBeNull();
@@ -190,27 +206,73 @@ test("an administrator adds a person, who gets an invitation", async () => {
     locale: "ru",
   });
   await screen.findByText(ru.Users.invited);
-  fireEvent.click(screen.getByRole("button", { name: /^Отправить приглашение ещё раз: new/ }));
+  const buttons = screen.getAllByRole("button", { name: /: new/ });
+  expect(buttons.map((button) => button.textContent)).toEqual([
+    ru.Users.change,
+    ru.Users.resetPassword,
+    ru.Users.delete,
+  ]);
+  fireEvent.click(buttons[1]!);
+  screen.getByText(ru.Users.temporaryInvited);
+  fireEvent.click(screen.getByLabelText(ru.Users.invite));
+  fireEvent.click(screen.getByText(ru.Users.sendLink));
   await vi.waitFor(() =>
     expect(requests.some((r) => r.path === "/admin/users/new/invite")).toBe(true),
   );
 });
 
-test("an administrator sends a link for a new password", async () => {
+test("a new password is made to pass on, or a link is sent", async () => {
   const user = person("active", "ACTIVE");
+  const path = "/admin/users/active";
   backend({
     "GET /admin/users": [200, { items: [user], total: 1, page: 1 }],
-    "POST /admin/users/active/password-reset": [200, user],
+    [`POST ${path}/password-reset`]: [200, user],
+    [`POST ${path}/temporary-password`]: [200, { password: "abcd-efgh-jkmn" }],
   });
   HTMLDialogElement.prototype.showModal ??= () => {};
   HTMLDialogElement.prototype.close ??= () => {};
+  const writeText = vi.fn(async () => {});
+  vi.stubGlobal("navigator", { clipboard: { writeText } });
   show(<UsersPage />);
-  fireEvent.click(await screen.findByRole("button", { name: /^Сбросить пароль: active/ }));
-  await screen.findByText(ru.Users.resetPasswordQuestion);
-  expect(requests.some((r) => r.method === "POST" && r.path.includes("password"))).toBe(false);
-  fireEvent.click(screen.getByText(ru.Users.resetPassword, { selector: "[type=submit]" }));
+  const reset = await screen.findByRole("button", { name: /^Сбросить пароль: active/ });
+  fireEvent.click(reset);
+  const box = screen.getByLabelText(ru.Users.changeAtLogin) as HTMLInputElement;
+  expect(box.checked).toBe(true);
+  expect(requests.some((r) => r.path.startsWith(`${path}/`))).toBe(false);
+  fireEvent.click(screen.getByText(ru.Users.makePassword));
+  const message = await screen.findByLabelText(ru.Users.temporaryTitle, { selector: "textarea" });
+  expect(sent(`${path}/temporary-password`)).toEqual({ change_at_login: true });
+  expect((message as HTMLTextAreaElement).value).toContain("abcd-efgh-jkmn");
+  fireEvent.click(screen.getByText(ru.Users.copyMessage));
+  await screen.findByText(ru.Users.copied);
+  expect(writeText).toHaveBeenCalledWith((message as HTMLTextAreaElement).value);
+  fireEvent.click(screen.getByText(ru.Common.close));
+
+  fireEvent.click(reset);
+  fireEvent.click(screen.getByLabelText(ru.Users.way_link));
+  fireEvent.click(screen.getByText(ru.Users.sendLink));
   await screen.findByText(/active@example.org/, { selector: "[role=status]" });
-  expect(requests.some((r) => r.path === "/admin/users/active/password-reset")).toBe(true);
+  expect(requests.some((r) => r.path === `${path}/password-reset`)).toBe(true);
+});
+
+test("someone with a temporary password first chooses their own", async () => {
+  const user = { ...person("active", "ACTIVE"), must_change_password: true };
+  backend({
+    "POST /auth/refresh": session(user),
+    "POST /auth/password/change": session({ ...user, must_change_password: false }),
+  });
+  show(
+    <PasswordGate>
+      <p>работа</p>
+    </PasswordGate>,
+  );
+  await screen.findByText(ru.Account.ownPassword);
+  expect(screen.queryByText("работа")).toBeNull();
+  screen.getByText(ru.PasswordRules.length);
+  type(ru.Account.current, "abcd-efgh-jkmn");
+  type(ru.Fields.newPassword, "my own password");
+  fireEvent.click(screen.getByText(ru.Account.changePassword));
+  await screen.findByText("работа");
 });
 
 const sent = (path: string) => requests.find((r) => r.path === path)?.body;
@@ -301,6 +363,7 @@ test("an administrator starts with the overview", async () => {
       200,
       {
         active_schools: 1,
+        staffed_schools: 1,
         staff: 4,
         waiting: 2,
         invited: 0,
@@ -319,9 +382,11 @@ test("an administrator starts with the overview", async () => {
     ],
   });
   show(<HomePage />);
-  await screen.findByText(ru.Overview.openWaiting);
+  const waiting = await screen.findByText(ru.Overview.openWaiting);
+  expect(waiting.getAttribute("href")).toBe("/admin/users?status=PENDING_APPROVAL");
   const answered = screen.getByText(ru.Overview.answered).nextElementSibling;
   expect(answered?.textContent).toBe("25%");
+  expect(answered?.nextElementSibling?.textContent).toBe("Получено 1 из 4");
   const link = screen.getByRole("link", { name: "Весна" });
   expect(link.getAttribute("href")).toBe("/admin/surveys/su1/assignments/as1");
   const school = screen.getByText("Школа 1").closest("li")!;
@@ -417,7 +482,8 @@ test("only an account nobody entered can be deleted, after a confirmation", asyn
   const invited = { ...person("new", "ACTIVE"), is_invited: true, can_be_deleted: true };
   backend({
     "GET /admin/users": [200, { items: [invited, person("active", "ACTIVE")], total: 2, page: 1 }],
-    "DELETE /admin/users/new": [200, null],
+    "DELETE /admin/users/new": [409, { code: "user_has_history", message: "" }],
+    "POST /admin/users/new/suspend": [200, invited],
   });
   HTMLDialogElement.prototype.showModal ??= () => {};
   HTMLDialogElement.prototype.close ??= () => {};
@@ -428,5 +494,186 @@ test("only an account nobody entered can be deleted, after a confirmation", asyn
   fireEvent.click(screen.getByText(ru.Users.delete, { selector: "[type=submit]" }));
   await vi.waitFor(() =>
     expect(requests.find((r) => r.method === "DELETE")?.path).toBe("/admin/users/new"),
+  );
+  // Refused because of an ended survey: blocking is offered instead.
+  await screen.findByText(/^Удалить нельзя: /);
+  fireEvent.click(screen.getByText(ru.Users.suspend, { selector: "[type=submit]" }));
+  await vi.waitFor(() =>
+    expect(requests.some((r) => r.path === "/admin/users/new/suspend")).toBe(true),
+  );
+});
+
+test("all schools at once also reach those who have no school", async () => {
+  const schools = ["10", "2", "1"].map((n) => ({
+    ...SCHOOL,
+    id: `s${n}`,
+    name_ru: `Школа ${n}`,
+    code: n,
+    address: "",
+    is_active: true,
+    can_be_deleted: false,
+  }));
+  const survey = { id: "v", kind: "REGULAR", versions: [] } as unknown as Survey;
+  const audience = "/admin/assignments/audience";
+  backend({ [`POST ${audience}`]: [200, { recipients: 7 }] });
+  HTMLDialogElement.prototype.showModal ??= () => {};
+  HTMLDialogElement.prototype.close ??= () => {};
+  show(<AssignForm survey={survey} schools={schools} onCreated={() => {}} />);
+  const sentAudience = async () => {
+    fireEvent.click(screen.getAllByText(ru.Assign.submit, { selector: "[type=submit]" })[0]!);
+    await screen.findByText(ru.Assign.confirmTitle);
+    fireEvent.click(screen.getByText(ru.Common.cancel));
+    return requests.filter((r) => r.path === audience).at(-1)!.body as {
+      roles: string[];
+      school_ids: string[];
+    };
+  };
+  const [everyRole, everySchool] = screen.getAllByLabelText(ru.Assign.selectAll);
+  const names = screen.getAllByRole("checkbox").map((box) => box.parentElement!.textContent);
+  expect(names.filter((name) => /^Школа/.test(name!))).toEqual(["Школа 1", "Школа 2", "Школа 10"]);
+
+  fireEvent.click(everySchool!);
+  expect(await sentAudience()).toMatchObject({
+    roles: ["TEACHER", "SCHOOL_DEPUTY", "SCHOOL_DIRECTOR", "SCHOOL_ORGANIZER"],
+    school_ids: [],
+  });
+  fireEvent.click(everyRole!);
+  const everyone = await sentAudience();
+  expect(everyone.roles).toContain("DEVELOPMENT_SPECIALIST");
+  expect(everyone.school_ids).toEqual([]);
+
+  fireEvent.click(screen.getByLabelText("Школа 2"));
+  expect((everySchool as HTMLInputElement).indeterminate).toBe(true);
+  expect((await sentAudience()).school_ids).toEqual(["s1", "s10"]);
+  fireEvent.click(everySchool!);
+  fireEvent.click(everySchool!);
+  expect((screen.getByLabelText("Школа 1") as HTMLInputElement).checked).toBe(false);
+});
+
+test("a published survey without answers returns to drafts after a confirmation", async () => {
+  const survey = (id: string, can_unpublish: boolean) => ({
+    id,
+    code: id,
+    kind: "PERIODIC",
+    anonymity_mode: "IDENTIFIED",
+    status: "PUBLISHED",
+    title: { ru: id, ky: "" },
+    versions: [{ version_number: 1 }],
+    can_unpublish,
+  });
+  const path = "/admin/surveys/quiet/unpublish";
+  backend({
+    "GET /admin/surveys": [200, [survey("quiet", true), survey("answered", false)]],
+    [`POST ${path}`]: [200, survey("quiet", false)],
+  });
+  HTMLDialogElement.prototype.showModal ??= () => {};
+  HTMLDialogElement.prototype.close ??= () => {};
+  show(<SurveysPage />);
+  fireEvent.click(await screen.findByRole("button", { name: "Вернуть в черновики: quiet" }));
+  expect(screen.queryByRole("button", { name: "Вернуть в черновики: answered" })).toBeNull();
+  expect(requests.some((r) => r.path === path)).toBe(false);
+  fireEvent.click(screen.getByText(ru.Surveys.unpublish, { selector: "[type=submit]" }));
+  await vi.waitFor(() => expect(requests.some((r) => r.path === path)).toBe(true));
+});
+
+test("a village shortens the list of schools, and a new school gets its place", async () => {
+  const place = (id: string, parent_id: string | null) => ({
+    id,
+    parent_id,
+    name_ru: id,
+    name_ky: id,
+  });
+  const places = [
+    place("Нарынская область", null),
+    place("Кочкорский район", "Нарынская область"),
+    place("город Нарын", "Нарынская область"),
+    place("Кок-Джар", "Кочкорский район"),
+    place("Туз", "Кочкорский район"),
+  ];
+  const schools = [
+    { ...SCHOOL, place_id: "Кок-Джар" },
+    { ...SCHOOL, id: "s2", name_ru: "Школа 2", place_id: "Туз", address: "улица Ленина, 2" },
+    { ...SCHOOL, id: "s3", name_ru: "Школа 3", place_id: "город Нарын" },
+  ].map((school) => ({ address: "", ...school, code: school.id, is_active: true }));
+  backend({
+    "GET /places": [200, places],
+    "GET /schools": [200, schools],
+    "GET /admin/schools": [200, schools],
+    "POST /admin/schools": [201, schools[0]],
+  });
+  const names = () =>
+    within(screen.getByLabelText(ru.Fields.school))
+      .getAllByRole("option")
+      .slice(1)
+      .map((option) => option.textContent);
+  show(<RegisterPage />);
+  await screen.findByLabelText(ru.Places.district);
+  expect(screen.queryByLabelText(ru.Places.oblast)).toBeNull();
+  expect(names()).toHaveLength(3);
+  type(ru.Places.district, "Кочкорский район");
+  expect(names()).toEqual(["Школа 1 (Кок-Джар)", "Школа 2 (Туз)"]);
+  type(ru.Places.village, "Туз");
+  expect(names()).toEqual(["Школа 2 (Туз)"]);
+  // The only school of the village is chosen at once, together with its address.
+  expect((screen.getByLabelText(ru.Fields.school) as HTMLSelectElement).value).toBe("s2");
+  screen.getByText(/Нарынская область, Кочкорский район, Туз, улица Ленина, 2/);
+  type(ru.Places.district, "город Нарын");
+  expect(screen.queryByLabelText(ru.Places.village)).toBeNull();
+  expect(names()).toEqual(["Школа 3 (город Нарын)"]);
+  cleanup();
+
+  HTMLDialogElement.prototype.showModal ??= () => {};
+  HTMLDialogElement.prototype.close ??= () => {};
+  show(<SchoolsPage />);
+  await screen.findByText(/Кочкорский район, Туз/);
+  type(ru.Schools.search, "школа 3");
+  expect(screen.queryByText("Школа 1")).toBeNull();
+  fireEvent.click(screen.getByText(ru.Schools.add));
+  const dialog = within(document.querySelector("dialog")!);
+  const choose = (label: string, value: string) =>
+    fireEvent.change(dialog.getByLabelText(label), { target: { value } });
+  expect((dialog.getByLabelText(ru.Places.oblast) as HTMLSelectElement).value).toBe(
+    "Нарынская область",
+  );
+  const value = (label: string) => (dialog.getByLabelText(label) as HTMLInputElement).value;
+  // The only school of the village fills the form in; it cannot be overwritten by accident.
+  choose(ru.Places.district, "Кочкорский район");
+  expect(value(ru.Fields.school)).toBe("");
+  choose(ru.Places.village, "Туз");
+  expect(value(ru.Fields.school)).toBe("s2");
+  expect(value(ru.Schools.address)).toBe("улица Ленина, 2");
+  expect(value(ru.Schools.nameRu)).toBe("Школа 2");
+  expect(value(ru.Schools.code)).toBe("s2");
+  expect(dialog.getByLabelText(ru.Schools.nameRu)).toHaveProperty("readOnly", true);
+  dialog.getByText(ru.Schools.editThis);
+  choose(ru.Fields.school, "");
+  expect(value(ru.Schools.address) + value(ru.Schools.nameRu) + value(ru.Schools.code)).toBe("");
+  choose(ru.Schools.code, "9");
+  choose(ru.Schools.nameRu, "Школа 9");
+  choose(ru.Schools.nameKy, "Мектеп 9");
+  choose(ru.Places.district, "Кочкорский район");
+  choose(ru.Places.village, "Кок-Джар");
+  choose(ru.Fields.school, "");
+  choose(ru.Schools.code, "9");
+  choose(ru.Schools.nameRu, "Школа 9");
+  choose(ru.Schools.nameKy, "Мектеп 9");
+  choose(ru.Schools.address, "улица Мира, 1");
+  dialog.getByText(/Нарынская область, Кочкорский район, Кок-Джар, улица Мира, 1/);
+  const order = [...document.querySelectorAll("dialog label")].map((label) => label.textContent);
+  expect(order).toEqual([
+    ru.Places.oblast,
+    ru.Places.district,
+    ru.Places.village,
+    ru.Fields.school,
+    ru.Schools.address,
+    ru.Schools.nameRu,
+    ru.Schools.nameKy,
+    ru.Schools.code,
+  ]);
+  fireEvent.click(dialog.getByText(ru.Common.save));
+  await vi.waitFor(() =>
+    expect(requests.find((r) => r.method === "POST" && r.path === "/admin/schools")?.body).toEqual(
+      expect.objectContaining({ code: "9", place_id: "Кок-Джар", address: "улица Мира, 1" }),
+    ),
   );
 });

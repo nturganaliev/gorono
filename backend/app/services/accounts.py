@@ -82,6 +82,7 @@ def login(session: Session, email: str, password: str, code: str | None = None) 
     if user.status in BLOCKED:
         raise AppError(403, *BLOCKED[user.status])
     second_step.check(session, user, code)
+    user.first_login_at = user.first_login_at or now()
     return sessions.start(session, user)
 
 
@@ -121,6 +122,7 @@ def reset_password(session: Session, raw_token: str, password: str) -> None:
     purposes = (TokenPurpose.RESET_PASSWORD, TokenPurpose.INVITATION)
     user = _user_for_token(session, raw_token, *purposes)
     user.password_hash = hash_password(password)
+    user.must_change_password = False
     user.email_verified_at = user.email_verified_at or now()
     spend_tokens(session, user, *purposes)
     sessions.revoke_all(session, user.id)
@@ -139,8 +141,11 @@ def change_password(session: Session, user_id: UUID, current: str, password: str
     user = users.by_id_locked(session, user_id)
     if not user or not verify_password(user.password_hash, current):
         raise AppError(400, "current_password_wrong", "Wrong current password")
+    if password == current:
+        raise AppError(422, "password_same", "Choose a password different from the current one")
     user.password_hash = hash_password(password)
-    spend_tokens(session, user, TokenPurpose.RESET_PASSWORD)
+    user.must_change_password = False
+    spend_tokens(session, user, TokenPurpose.RESET_PASSWORD, TokenPurpose.INVITATION)
     sessions.revoke_all(session, user.id)
     audit.record(session, "user.password_changed", "user", user.id, actor=user.id)
     return sessions.start(session, user)

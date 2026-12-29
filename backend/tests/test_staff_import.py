@@ -6,6 +6,7 @@ import pytest
 from fastapi.testclient import TestClient
 from openpyxl import DEFUSEDXML, Workbook, load_workbook
 
+from app.models import Place
 from app.services import staff_import
 from tests.world import API, World, link_token
 
@@ -128,10 +129,46 @@ def test_a_filled_template_is_understood(world: World, locale: str) -> None:
     answer = admin.get(f"{IMPORT}/template", params={"locale": locale})
     book = load_workbook(io.BytesIO(answer.content))
     people, lists = book.worksheets
-    role, school, language = (cell.value for cell in lists[2])
-    people.append(["Асанова", "Айгүл", None, role, school, "a@example.org", language])
+    role, _, school, language, _ = (cell.value for cell in lists[2])
+    people.append(["Асанова", "Айгүл", None, role, None, school, "a@example.org", language])
     file = io.BytesIO()
     book.save(file)
     [row] = check(admin, file.getvalue())
     assert (row["number"], row["problems"]) == (2, [])
-    assert len(people.data_validations.dataValidation) == 3
+    assert len(people.data_validations.dataValidation) == 4
+
+
+@pytest.mark.parametrize("locale", ["ru", "ky"])
+def test_a_district_shortens_the_schools_and_is_checked(world: World, locale: str) -> None:
+    def place(name: str) -> Place:
+        return world.session.query(Place).filter_by(name_ru=name).one()
+
+    places = {"s1": "Кочкорка", "s2": "город Нарын", "s3": "Кочкорский район"}
+    schools = {code: world.school(code) for code in [*places, "s4"]}
+    for code, name in places.items():
+        schools[code].place_id = place(name).id
+    world.session.commit()
+    kochkor, city = (
+        str(getattr(place(name), f"name_{locale}")) for name in ("Кочкорский район", "город Нарын")
+    )
+    admin = world.admin()
+    answer = admin.get(f"{IMPORT}/template", params={"locale": locale})
+    book = load_workbook(io.BytesIO(answer.content))
+    people, lists = book.worksheets
+    lines = [[cell.value or "" for cell in row] for row in lists.iter_rows(min_row=2)]
+    assert sorted(filter(None, (line[1] for line in lines))) == sorted([kochkor, city])
+    listed = [line[4] for line in lines if line[2]]
+    assert sorted(listed) == sorted([kochkor, kochkor, city, ""])
+    assert listed[-1] == ""
+    assert abs(listed.index(kochkor) - (len(listed) - 1 - listed[::-1].index(kochkor))) == 1
+
+    for n, (district, school) in enumerate(
+        [(kochkor, "s1"), (kochkor.upper(), "s3"), (city, "s1"), ("Район", "s1"), (city, "s9")]
+    ):
+        role = lines[0][0]
+        people.append(["Асанова", "Айгүл", None, role, district, school, f"{n}@example.org"])
+    people.append([None, None, None, None, city])
+    file = io.BytesIO()
+    book.save(file)
+    rows = check(admin, file.getvalue())
+    assert [row["problems"] for row in rows] == [[], [], ["district"], ["district"], ["school"]]

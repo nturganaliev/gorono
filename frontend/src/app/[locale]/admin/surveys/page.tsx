@@ -29,6 +29,7 @@ export default function SurveysPage() {
   const [creating, setCreating] = useState(false);
   const paged = usePaged(surveys.data ?? []);
   const [deleting, setDeleting] = useState<SurveySummary | null>(null);
+  const [returning, setReturning] = useState<SurveySummary | null>(null);
   const [copying, setCopying] = useState<SurveySummary | null>(null);
 
   return (
@@ -91,6 +92,16 @@ export default function SurveysPage() {
                       >
                         {t("Surveys.copy")}
                       </button>
+                      {survey.can_unpublish && (
+                        <button
+                          type="button"
+                          className="secondary small"
+                          aria-label={`${t("Surveys.unpublish")}: ${survey.code}`}
+                          onClick={() => setReturning(survey)}
+                        >
+                          {t("Surveys.unpublish")}
+                        </button>
+                      )}
                       {!latest && (
                         <button
                           type="button"
@@ -122,6 +133,21 @@ export default function SurveysPage() {
           onConfirm={async () => {
             await apiFetch(`/admin/surveys/${deleting.id}`, { method: "DELETE" });
             setDeleting(null);
+            surveys.reload();
+          }}
+        />
+      )}
+      {returning && (
+        <ConfirmDialog
+          title={t("Surveys.unpublishQuestion")}
+          text={t("Surveys.unpublishText", {
+            name: anyText(returning.title, locale) || returning.code,
+          })}
+          confirm={t("Surveys.unpublish")}
+          onClose={() => setReturning(null)}
+          onConfirm={async () => {
+            await apiFetch(`/admin/surveys/${returning.id}/unpublish`, { method: "POST" });
+            setReturning(null);
             surveys.reload();
           }}
         />

@@ -17,6 +17,12 @@ def now() -> datetime:
     return datetime.now(UTC)
 
 
+def readable_password() -> str:
+    """Easy to read aloud and retype: no look-alikes such as 0 and o, or 1 and l. 59 bits."""
+    letters = "abcdefghjkmnpqrstuvwxyz23456789"
+    return "-".join("".join(secrets.choice(letters) for _ in range(4)) for _ in range(3))
+
+
 def hash_password(password: str) -> str:
     return _hasher.hash(password)
 

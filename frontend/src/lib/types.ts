@@ -22,11 +22,18 @@ export const USER_STATUSES: UserStatus[] = [
   "EMAIL_UNVERIFIED",
 ];
 
-export type PublicSchool = { id: string; name_ru: string; name_ky: string };
+export type PublicSchool = {
+  id: string;
+  name_ru: string;
+  name_ky: string;
+  place_id: string | null;
+};
 
-export type School = PublicSchool & {
+/** The address holds the street and house; the rest comes from the place. */
+export type SchoolChoice = PublicSchool & { address: string };
+
+export type School = SchoolChoice & {
   code: string;
-  address: string;
   is_active: boolean;
   can_be_deleted: boolean;
 };
@@ -41,6 +48,7 @@ export type User = {
   status: UserStatus;
   mfa_enabled: boolean;
   is_invited: boolean;
+  must_change_password: boolean;
   can_be_deleted: boolean;
   membership: { role: Role; school: PublicSchool | null; can_view_answers: boolean } | null;
 };

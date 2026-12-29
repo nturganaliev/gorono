@@ -109,9 +109,10 @@ docker compose exec db psql -U gorono_owner -d postgres -c 'DROP DATABASE gorono
 | `Emails that could not be sent` | `docker compose logs worker`. Обычно изменился пароль ящика или исчерпан лимит провайдера. После исправления письма за последние сутки уйдут сами в течение часа |
 | `The last good backup is from…` | `docker compose logs backup` |
 | `The disk is … full` | `docker system df`; `docker image prune` удаляет старые образы. Данные в volumes не трогать: **не выполнять `docker compose down -v`** |
-| Предупреждение о сертификате | `docker compose logs certbot`: домен должен указывать на сервер, порт 80 должен быть открыт |
+| Предупреждение о сертификате | `docker compose logs certbot`: домен должен указывать на сервер, порт 80 должен быть открыт. После неудачи новая попытка через 20 минут |
 | Код для входа не подходит | Проверить время на телефоне и на сервере (`timedatectl`): оно должно быть точным |
 | Администратор потерял телефон и коды восстановления | Убедиться, что просит именно он (лично или по знакомому номеру). `docker compose exec backend python -m app.cli reset-second-step --email EMAIL`. Затем он входит с паролем и настраивает всё заново |
+| Загрузить школы Нарынской области из Excel | `docker compose exec -T backend python -m app.cli load-schools < ФАЙЛ`. Можно повторять: школы с тем же кодом (ОКПО) не меняются |
 | Никто не видит ответы с именами | `docker compose exec backend python -m app.cli grant-answers --email EMAIL` |
 
 ## Если есть подозрение на взлом
