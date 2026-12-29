@@ -10,10 +10,14 @@ import type { User } from "@/lib/types";
 
 const push = vi.hoisted(() => vi.fn());
 vi.mock("@/i18n/navigation", () => ({
-  Link: ({ href, children }: { href: string; children: ReactNode }) => <a href={href}>{children}</a>,
+  Link: ({ href, children }: { href: string; children: ReactNode }) => (
+    <a href={href}>{children}</a>
+  ),
   useRouter: () => ({ push, replace: push }),
   usePathname: () => "/",
 }));
+
+vi.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams() }));
 
 const admin = (mfa_enabled: boolean): User => ({
   id: "a",
@@ -24,6 +28,7 @@ const admin = (mfa_enabled: boolean): User => ({
   status: "ACTIVE",
   preferred_locale: "ru",
   mfa_enabled,
+  needs_second_step: !mfa_enabled,
   is_invited: false,
   can_be_deleted: false,
   must_change_password: false,

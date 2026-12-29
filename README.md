@@ -20,6 +20,9 @@
 ## Предлагаемый стек (пока не окончательно утверждён)
 Next.js + TypeScript, FastAPI + Python, PostgreSQL, SQLAlchemy, Alembic, Redis + Celery, Nginx, Docker Compose.
 
+## Инструкции
+Для сотрудников школ, администратора Гороно и установки на сервер, на русском и кыргызском: [docs/guides](docs/guides/README.md).
+
 ## Старт
 1. Прочитать `CLAUDE.md`.
 2. Прочитать `docs/requirements.md`, `docs/architecture.md`.

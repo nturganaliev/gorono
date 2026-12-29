@@ -81,7 +81,8 @@ def login(session: Session, email: str, password: str, code: str | None = None) 
         raise AppError(401, "invalid_credentials", "Wrong email or password")
     if user.status in BLOCKED:
         raise AppError(403, *BLOCKED[user.status])
-    second_step.check(session, user, code)
+    if second_step.is_required(session):
+        second_step.check(session, user, code)
     user.first_login_at = user.first_login_at or now()
     return sessions.start(session, user)
 

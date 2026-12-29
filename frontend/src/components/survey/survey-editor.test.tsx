@@ -26,8 +26,9 @@ const survey: Survey = {
   },
 };
 
-// jsdom has no scrolling and no modal dialogs.
-window.scrollTo = () => {};
+// jsdom has no scrolling and no modal dialogs. In new browsers scrollTo returns a promise.
+const scrollTo = vi.fn(() => Promise.resolve());
+window.scrollTo = scrollTo as unknown as typeof window.scrollTo;
 HTMLDialogElement.prototype.showModal = function () {
   this.open = true;
 };
@@ -105,4 +106,13 @@ test("preview shows the respondent's form with working links", () => {
   screen.getByLabelText(/Ваш стаж/);
   const link = screen.getByRole("link", { name: "https://example.org/group" });
   expect(link.getAttribute("rel")).toContain("noopener");
+});
+
+test("closing the preview returns to the same place in the editor", async () => {
+  vi.stubGlobal("scrollY", 640);
+  click(T.preview);
+  screen.getByText(T.previewNote);
+  click(T.backToEdit);
+  screen.getByRole("button", { name: T.preview });
+  await vi.waitFor(() => expect(scrollTo).toHaveBeenLastCalledWith(0, 640));
 });

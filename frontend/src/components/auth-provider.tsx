@@ -1,7 +1,15 @@
 "use client";
 
-import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
-import { useRouter } from "@/i18n/navigation";
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
+import { usePathname, useRouter } from "@/i18n/navigation";
 import { apiFetch, onSignedOut, refreshSession, setAccessToken } from "@/lib/api";
 import type { Session, User } from "@/lib/types";
 
@@ -61,9 +69,29 @@ export function useAuth(): Auth {
 export function useSignedInUser(): User | null | undefined {
   const { user } = useAuth();
   const router = useRouter();
-  const signedOut = user === null;
+  const pathname = usePathname();
+  const wasSignedIn = useRef(false);
   useEffect(() => {
-    if (signedOut) router.replace("/login");
-  }, [signedOut, router]);
+    if (user) wasSignedIn.current = true;
+    if (user !== null) return;
+    // Back to this page after signing in, but not after "Sign out": the next person may differ.
+    const next =
+      wasSignedIn.current || pathname === "/" ? "" : `?next=${encodeURIComponent(pathname)}`;
+    router.replace(`/login${next}`);
+  }, [user, router, pathname]);
   return user;
+}
+
+/** A page of this site. Anything else could lead a person to a false one after signing in. */
+export function innerPath(path: string | null): string {
+  return path && /^\/[\w-]+(\/[\w-]+)*$/.test(path) ? path : "/";
+}
+
+/** Login and registration are of no use to someone who is already signed in. */
+export function useLeaveWhenSignedIn(to = "/") {
+  const { user } = useAuth();
+  const router = useRouter();
+  useEffect(() => {
+    if (user) router.replace(to);
+  }, [user, router, to]);
 }

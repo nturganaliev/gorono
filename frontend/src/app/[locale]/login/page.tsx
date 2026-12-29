@@ -1,8 +1,10 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import { useState } from "react";
-import { useAuth } from "@/components/auth-provider";
+import { useSearchParams } from "next/navigation";
+import { Suspense, useState } from "react";
+import { HomeLink } from "@/components/auth-links";
+import { innerPath, useAuth, useLeaveWhenSignedIn } from "@/components/auth-provider";
 import { CheckMail } from "@/components/check-mail";
 import { Field, Form } from "@/components/form";
 import { CodeField } from "@/components/second-step";
@@ -10,17 +12,41 @@ import { Link, useRouter } from "@/i18n/navigation";
 import { ApiError, apiFetch } from "@/lib/api";
 import type { Session } from "@/lib/types";
 
+const NOTICES = { register: "Login.registered", reset: "Reset.done" } as const;
+
 export default function LoginPage() {
+  // The address is known only in the browser, and the build prepares this page without it.
+  return (
+    <Suspense>
+      <Login />
+    </Suspense>
+  );
+}
+
+function Login() {
   const t = useTranslations();
   const { accept } = useAuth();
+  const address = useSearchParams();
+  const next = innerPath(address.get("next"));
+  const after = address.get("after");
+  useLeaveWhenSignedIn(next);
   const router = useRouter();
   const [needsCode, setNeedsCode] = useState(false);
   const [unverified, setUnverified] = useState<string | null>(null);
-  if (unverified) return <CheckMail email={unverified} path="/auth/resend-verification" />;
+  if (unverified) {
+    return (
+      <CheckMail
+        email={unverified}
+        path="/auth/resend-verification"
+        onLogin={() => setUnverified(null)}
+      />
+    );
+  }
 
   return (
     <div className="narrow">
       <h1>{t("Login.title")}</h1>
+      {(after === "register" || after === "reset") && <p role="status">{t(NOTICES[after])}</p>}
       <Form
         submit={t("Login.submit")}
         onSubmit={async (values) => {
@@ -33,7 +59,7 @@ export default function LoginPage() {
             else throw error;
             return;
           }
-          router.push("/");
+          router.push(next);
         }}
       >
         <Field
@@ -50,9 +76,7 @@ export default function LoginPage() {
           label={t("Fields.password")}
           required
         />
-        {needsCode && (
-          <CodeField label={t("SecondStep.code")} hint={t("SecondStep.codeHint")} />
-        )}
+        {needsCode && <CodeField label={t("SecondStep.code")} hint={t("SecondStep.codeHint")} />}
       </Form>
       <p>
         <Link href="/forgot-password">{t("Login.forgot")}</Link>
@@ -60,6 +84,7 @@ export default function LoginPage() {
       <p>
         {t("Login.noAccount")} <Link href="/register">{t("Nav.register")}</Link>
       </p>
+      <HomeLink />
     </div>
   );
 }

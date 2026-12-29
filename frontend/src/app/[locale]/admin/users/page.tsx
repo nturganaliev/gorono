@@ -9,7 +9,7 @@ import { ErrorMessage, Field, Select, useAction } from "@/components/form";
 import { LoadState } from "@/components/load-state";
 import { Pager } from "@/components/pager";
 import { EditDialog, InviteDialog } from "@/components/users/dialogs";
-import { ResetDialog } from "@/components/users/reset-dialog";
+import { getsInvitation, ResetDialog } from "@/components/users/reset-dialog";
 import { Pill } from "@/components/pill";
 import { Link } from "@/i18n/navigation";
 import { ApiError, apiFetch } from "@/lib/api";
@@ -31,8 +31,8 @@ type Action =
   "resetPassword" | "approve" | "reject" | "suspend" | "unsuspend" | "change" | "delete";
 
 const ACTIONS: Record<UserStatus, Action[]> = {
-  EMAIL_UNVERIFIED: [],
-  PENDING_APPROVAL: ["approve", "reject", "change"],
+  EMAIL_UNVERIFIED: ["approve", "change", "resetPassword"],
+  PENDING_APPROVAL: ["approve", "reject", "change", "resetPassword"],
   ACTIVE: ["change", "resetPassword", "suspend"],
   REJECTED: ["approve"],
   SUSPENDED: ["unsuspend", "change"],
@@ -45,7 +45,7 @@ const actionsFor = (user: User): Action[] =>
 
 type Open = {
   user: User;
-  action: Exclude<Action, "approve" | "unsuspend"> | "grant" | "revoke";
+  action: Exclude<Action, "unsuspend"> | "grant" | "revoke";
   /** Deleting was refused, so blocking is offered instead. */
   refused?: boolean;
 };
@@ -108,7 +108,9 @@ export default function UsersPage() {
   }
 
   function start(user: User, action: Action) {
-    if (action === "approve" || action === "unsuspend") {
+    // Nobody has shown that an unconfirmed address is really theirs, so ask first.
+    const known = user.status !== "EMAIL_UNVERIFIED";
+    if ((action === "approve" && known) || action === "unsuspend") {
       void run(() => post(user, action));
     } else setOpen({ user, action });
   }
@@ -254,7 +256,7 @@ export default function UsersPage() {
           onClose={() => setAdding(false)}
           onSaved={(email) => {
             setAdding(false);
-            setNotice(t("Users.invitationSent", { email }));
+            setNotice(email ? t("Users.invitationSent", { email }) : null);
             change(FILTERS);
             users.reload();
           }}
@@ -277,11 +279,15 @@ export default function UsersPage() {
       {open?.action === "resetPassword" && (
         <ResetDialog
           user={open.user}
-          onClose={() => setOpen(null)}
+          onClose={() => {
+            setOpen(null);
+            users.reload(); // the password may have let the person in
+          }}
           onLinkSent={() => {
-            const sent = open.user.is_invited ? "invitationSent" : "resetSent";
+            const sent = getsInvitation(open.user) ? "invitationSent" : "resetSent";
             setNotice(t(`Users.${sent}`, { email: open.user.email }));
             setOpen(null);
+            users.reload();
           }}
         />
       )}
@@ -295,6 +301,15 @@ export default function UsersPage() {
           confirm={t(`Users.${open.action}`)}
           onClose={() => setOpen(null)}
           onConfirm={() => post(open.user, open.action as "reject" | "suspend" | "delete")}
+        />
+      )}
+      {open?.action === "approve" && (
+        <ConfirmDialog
+          title={t("Users.approveQuestion")}
+          text={t("Users.approveText", { name: fullName(open.user), email: open.user.email })}
+          confirm={t("Users.approve")}
+          onClose={() => setOpen(null)}
+          onConfirm={() => post(open.user, "approve")}
         />
       )}
       {(open?.action === "grant" || open?.action === "revoke") && (

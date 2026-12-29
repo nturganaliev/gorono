@@ -12,7 +12,7 @@ import ImportPage from "./[locale]/admin/users/import/page";
 import UsersPage from "./[locale]/admin/users/page";
 import HomePage from "./[locale]/page";
 import { AssignForm } from "@/components/assignment/assign-form";
-import { AuthProvider } from "@/components/auth-provider";
+import { AuthProvider, innerPath } from "@/components/auth-provider";
 import { PasswordGate } from "@/components/change-password";
 import type { Survey } from "@/lib/survey";
 import type { User, UserStatus } from "@/lib/types";
@@ -133,7 +133,7 @@ test("registration never offers the administrator role", async () => {
   type(ru.Fields.password, "long enough password");
   type(ru.Fields.email, "a@example.org");
   fireEvent.click(screen.getByRole("button", { name: ru.Register.submit }));
-  await screen.findByRole("heading", { name: ru.CheckMail.title });
+  await vi.waitFor(() => expect(push).toHaveBeenCalledWith("/login?after=register"));
   expect(requests.at(-1)?.body).toMatchObject({ role: "TEACHER", school_id: "s1", locale: "ru" });
 });
 
@@ -165,7 +165,13 @@ test("each account offers only the actions its status allows", async () => {
   show(<UsersPage />);
   expect(status().value).toBe("");
   const approve = await screen.findByRole("button", { name: /^Одобрить: pending/ });
-  expect(screen.queryByRole("button", { name: /unverified/ })).toBeNull();
+  // Nobody proved that this address is theirs, so the administrator is asked first.
+  HTMLDialogElement.prototype.showModal ??= () => {};
+  fireEvent.click(screen.getByRole("button", { name: /^Одобрить: unverified/ }));
+  await screen.findByText(ru.Users.approveQuestion);
+  expect(requests.some((r) => r.path.endsWith("/approve"))).toBe(false);
+  HTMLDialogElement.prototype.close ??= () => {};
+  fireEvent.click(screen.getByText(ru.Common.cancel));
   expect(screen.queryByRole("button", { name: /^Одобрить: active/ })).toBeNull();
   screen.getByRole("button", { name: /^Заблокировать: active/ });
   fireEvent.click(approve);
@@ -188,13 +194,19 @@ test("an administrator adds a person, who gets an invitation", async () => {
   fireEvent.click(screen.getByRole("button", { name: ru.Users.add }));
   // The filters behind the dialog have a role and a school too.
   const dialog = within(document.querySelector("dialog")!);
+  // An administrator has no school and always replaces the temporary password.
   const role = await dialog.findByLabelText(ru.Fields.role);
-  expect(within(role).queryByText(ru.Roles.GORONO_ADMIN)).toBeNull();
+  fireEvent.change(role, { target: { value: "GORONO_ADMIN" } });
+  dialog.getByText(ru.Users.newAdminNote);
+  expect(dialog.queryByLabelText(ru.Fields.school)).toBeNull();
+  expect(dialog.queryByLabelText(ru.Users.changeAtLogin)).toBeNull();
+  fireEvent.change(role, { target: { value: "TEACHER" } });
   type(ru.Fields.lastName, "Асанов");
   type(ru.Fields.firstName, "Бакыт");
   type(ru.Fields.email, "new@example.org");
   fireEvent.change(dialog.getByLabelText(ru.Fields.school), { target: { value: "s1" } });
-  fireEvent.click(screen.getByText(ru.Users.sendInvitation));
+  fireEvent.click(screen.getByLabelText(ru.Users.sendInvitation));
+  fireEvent.click(screen.getByText(ru.Users.sendInvitation, { selector: "button" }));
   await screen.findByText(/new@example.org.*отправлено|отправлено.*new@example.org/);
   expect(requests.find((r) => r.method === "POST" && r.path === "/admin/users")?.body).toEqual({
     last_name: "Асанов",
@@ -306,6 +318,53 @@ test("name, email, role and school are changed in one place", async () => {
     role: "SCHOOL_DEPUTY",
     school_id: "s1",
   });
+});
+
+test("an administrator adds a person with a password at once", async () => {
+  backend({
+    "GET /admin/users": [200, { items: [], total: 0, page: 1 }],
+    "GET /admin/schools": [200, [{ ...SCHOOL, code: "1", address: "", is_active: true }]],
+    "POST /admin/users/with-password": [201, { password: "abcde-fghij" }],
+  });
+  HTMLDialogElement.prototype.showModal ??= () => {};
+  show(<UsersPage />);
+  fireEvent.click(screen.getByRole("button", { name: ru.Users.add }));
+  await screen.findByLabelText(ru.Fields.lastName);
+  type(ru.Fields.lastName, "Асанов");
+  type(ru.Fields.firstName, "Бакыт");
+  type(ru.Fields.email, "new@example.org");
+  const dialog = within(document.querySelector("dialog")!);
+  fireEvent.change(dialog.getByLabelText(ru.Fields.school), { target: { value: "s1" } });
+  fireEvent.click(screen.getByText(ru.Users.addWithPassword));
+  const message = await screen.findByLabelText<HTMLTextAreaElement>(ru.Users.temporaryTitle, {
+    selector: "textarea",
+  });
+  expect(message.value).toContain("abcde-fghij");
+  expect(message.value).toContain("new@example.org");
+  expect(sent("/admin/users/with-password")).toEqual({
+    last_name: "Асанов",
+    first_name: "Бакыт",
+    middle_name: "",
+    email: "new@example.org",
+    role: "TEACHER",
+    school_id: "s1",
+    locale: "ru",
+    change_at_login: true,
+  });
+});
+
+test("after signing in, only pages of this site are opened", () => {
+  expect(innerPath("/assignments/a-1")).toBe("/assignments/a-1");
+  for (const bad of [null, "", "//evil.example", "https://evil.example", "/\\\\evil", "/a?x=1"]) {
+    expect(innerPath(bad)).toBe("/");
+  }
+});
+
+test("someone already signed in does not see the login form", async () => {
+  push.mockClear();
+  backend({ "POST /auth/refresh": session(person("a", "ACTIVE")) });
+  show(<LoginPage />);
+  await vi.waitFor(() => expect(push).toHaveBeenCalledWith("/"));
 });
 
 test("a list from Excel is shown before anyone is invited", async () => {
@@ -455,7 +514,11 @@ test("a long list is shown in pages, the size of a page is remembered, an unused
     is_active: true,
     can_be_deleted: index === 0,
   }));
-  backend({ "GET /admin/schools": [200, schools], "DELETE /admin/schools/s1": [200, null] });
+  backend({
+    "GET /admin/schools": [200, schools],
+    "DELETE /admin/schools/s1": [200, null],
+    "PUT /admin/schools/s2": [200, schools[1]],
+  });
   show(<SchoolsPage />);
   await screen.findByText("Школа 20");
   expect(screen.queryByText("Школа 21")).toBeNull();
@@ -469,7 +532,12 @@ test("a long list is shown in pages, the size of a page is remembered, an unused
 
   HTMLDialogElement.prototype.showModal ??= () => {};
   HTMLDialogElement.prototype.close ??= () => {};
-  expect(screen.getAllByRole("button", { name: /^Удалить/ })).toHaveLength(1);
+  // Every school has the button; for one in use it explains and offers the archive.
+  fireEvent.click(screen.getByRole("button", { name: "Удалить: Школа 2" }));
+  screen.getByText(ru.Schools.cannotDelete);
+  fireEvent.click(screen.getByText(ru.Schools.archive));
+  await vi.waitFor(() => expect(sent("/admin/schools/s2")).toMatchObject({ is_active: false }));
+  await vi.waitFor(() => expect(screen.queryByText(ru.Schools.cannotDelete)).toBeNull());
   fireEvent.click(screen.getByRole("button", { name: "Удалить: Школа 1" }));
   expect(requests.some((r) => r.method === "DELETE")).toBe(false);
   fireEvent.click(screen.getByText(ru.Schools.delete, { selector: "[type=submit]" }));

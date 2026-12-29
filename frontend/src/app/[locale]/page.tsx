@@ -13,9 +13,7 @@ export default function HomePage() {
   const t = useTranslations();
   const { user } = useAuth();
   if (user === undefined) return <p role="status">{t("App.loading")}</p>;
-  if (user?.status === "ACTIVE" && user.membership?.role === "GORONO_ADMIN" && !user.mfa_enabled) {
-    return <SecondStep user={user} />;
-  }
+  if (user?.needs_second_step) return <SecondStep user={user} />;
   if (user) return <Profile user={user} />;
   return (
     <>

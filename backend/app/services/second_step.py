@@ -1,20 +1,24 @@
-"""The second sign-in step: a code from a phone app. Administrators cannot work without it."""
+"""The second sign-in step: a code from a phone app.
+
+Administrators cannot work without it, unless one of them has turned it off for the site.
+"""
 
 import base64
 import secrets
 from uuid import UUID
 
 import segno
-from sqlalchemy import delete, update
+from sqlalchemy import delete, select, update
 from sqlalchemy.orm import Session
 
 from app.core import totp
 from app.core.errors import AppError
 from app.core.rate_limit import Limit, enforce
 from app.core.security import hash_token, now
-from app.models import RecoveryCode, User
+from app.models import RecoveryCode, SchoolMembership, SiteSettings, User
+from app.models.enums import MembershipStatus, Role
 from app.repositories import users
-from app.schemas.auth import SecondStepSetup
+from app.schemas.auth import SecondStepSetup, SignedInUserOut
 from app.services import audit, sessions
 from app.services.sessions import IssuedSession
 
@@ -32,6 +36,44 @@ def _limit(user_id: UUID) -> None:
 
 def _clean(code: str) -> str:
     return code.replace(" ", "").replace("-", "").upper()
+
+
+def is_required(session: Session) -> bool:
+    settings = session.get(SiteSettings, 1)
+    return settings is None or settings.second_step_required
+
+
+def missing(session: Session, user: User) -> bool:
+    """An administrator who has to connect a phone before doing anything else."""
+    is_admin = user.membership is not None and user.membership.role == Role.GORONO_ADMIN
+    return is_admin and not user.mfa_enabled and is_required(session)
+
+
+def describe(session: Session, user: User) -> SignedInUserOut:
+    out = SignedInUserOut.model_validate(user)
+    out.needs_second_step = missing(session, user)
+    return out
+
+
+def set_required(session: Session, actor: User, required: bool, code: str | None) -> None:
+    """For all administrators at once. Turning it off takes a code: a password is not enough."""
+    if required == is_required(session):
+        return
+    if required:
+        # The others may have come in with the password alone.
+        others = select(SchoolMembership.user_id).where(
+            SchoolMembership.role == Role.GORONO_ADMIN,
+            SchoolMembership.status == MembershipStatus.ACTIVE,
+            SchoolMembership.user_id != actor.id,
+        )
+        for user_id in session.scalars(others).all():
+            sessions.revoke_all(session, user_id)
+    else:
+        check(session, actor, code)
+    session.merge(SiteSettings(id=1, second_step_required=required))
+    action = "user.second_step_required" if required else "user.second_step_optional"
+    audit.record(session, action, "user", actor.id, actor=actor.id)
+    session.commit()
 
 
 def check(session: Session, user: User, code: str | None) -> None:

@@ -38,7 +38,9 @@ export default function AccountPage() {
         )}
       </dl>
       {membership?.role === "GORONO_ADMIN" && user.status === "ACTIVE" ? (
-        <Link href="/second-step">{t("SecondStep.replace")}</Link>
+        <Link href="/second-step">
+          {t(user.mfa_enabled ? "SecondStep.replace" : "SecondStep.title")}
+        </Link>
       ) : (
         <p>{t("Account.changeNote")}</p>
       )}

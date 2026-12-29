@@ -36,7 +36,7 @@ def test_every_admin_endpoint_is_closed_to_everyone_else(world: World) -> None:
         if path.startswith(f"{API}/admin/")
         for method in methods
     ]
-    assert len(endpoints) == 46
+    assert len(endpoints) == 49
     for template, method in endpoints:
         path = template.format(
             user_id=victim.id,
@@ -102,8 +102,8 @@ def test_reject_then_correct_the_mistake(world: World) -> None:
     assert admin.post(f"{path}/approve").json()["status"] == "ACTIVE"
 
 
-@pytest.mark.parametrize("status", [UserStatus.EMAIL_UNVERIFIED, UserStatus.SUSPENDED])
-def test_approval_needs_a_verified_waiting_user(world: World, status: UserStatus) -> None:
+@pytest.mark.parametrize("status", [UserStatus.ACTIVE, UserStatus.SUSPENDED])
+def test_approval_needs_a_waiting_user(world: World, status: UserStatus) -> None:
     user = world.user("a@example.org", school=world.school(), status=status)
     response = world.admin().post(f"{API}/admin/users/{user.id}/approve")
     assert (response.status_code, response.json()["code"]) == (409, "wrong_status")
@@ -386,3 +386,51 @@ def test_a_link_also_ends_a_temporary_password(world: World) -> None:
     own = {"token": link_token(world.deliver()), "password": "my own password"}
     assert world.client().post(f"{API}/auth/password/reset", json=own).status_code == 204
     assert world.login("t@example.org", "my own password").get(f"{API}/assignments").is_success
+
+
+def test_an_administrator_lets_in_someone_whose_letter_never_came(world: World) -> None:
+    admin = world.admin()
+    world.register(world.school())
+    token = link_token(world.deliver())
+    user_id = admin.get(f"{API}/admin/users?q=new@").json()["items"][0]["id"]
+    path = f"{API}/admin/users/{user_id}"
+
+    moved = {"last_name": "Аманов", "first_name": "Бек", "email": "fixed@example.org"}
+    assert admin.put(f"{path}/details", json=moved).status_code == 200
+    message = world.deliver()
+    assert message["To"] == "fixed@example.org"
+    assert "verify-email" in message.get_content()
+
+    assert admin.post(f"{path}/approve").json()["status"] == "ACTIVE"
+    assert world.audit()[-1].details["email_confirmed"] is False
+    for old in (token, link_token(message)):
+        data = {"token": old, "password": PASSWORD}
+        assert world.client().post(f"{API}/auth/verify-email", json=data).status_code == 400
+    password = admin.post(f"{path}/temporary-password", json={}).json()["password"]
+    assert world.login("fixed@example.org", password).get(f"{API}/auth/me").status_code == 200
+    # Entering does not prove the address, so the account cannot become an administrator.
+    role = {"role": "GORONO_ADMIN"}
+    assert admin.put(f"{path}/membership", json=role).json()["code"] == "invitation_pending"
+
+
+@pytest.mark.parametrize("status", [UserStatus.EMAIL_UNVERIFIED, UserStatus.PENDING_APPROVAL])
+def test_a_new_password_lets_in_someone_who_waits(world: World, status: UserStatus) -> None:
+    admin, school = world.admin(), world.school()
+    for email in ("a@example.org", "b@example.org"):
+        world.user(email, Role.TEACHER, school, status=status)
+    ids = {u["email"]: u["id"] for u in admin.get(f"{API}/admin/users").json()["items"]}
+
+    path = f"{API}/admin/users/{ids['a@example.org']}"
+    password = admin.post(f"{path}/temporary-password", json={}).json()["password"]
+    me = world.login("a@example.org", password).get(f"{API}/auth/me").json()
+    assert (me["status"], me["membership"]["status"]) == ("ACTIVE", "ACTIVE")
+    actions = [event.action for event in world.audit()][-2:]
+    assert sorted(actions) == ["user.approved", "user.temporary_password_set"]
+
+    # The link: an invitation until the mailbox has been confirmed.
+    path = f"{API}/admin/users/{ids['b@example.org']}"
+    way = "invite" if status == UserStatus.EMAIL_UNVERIFIED else "password-reset"
+    assert admin.post(f"{path}/{way}").is_success
+    own = {"token": link_token(world.deliver()), "password": "my own password"}
+    assert world.client().post(f"{API}/auth/password/reset", json=own).status_code == 204
+    assert world.login("b@example.org", "my own password").get(f"{API}/auth/me").is_success

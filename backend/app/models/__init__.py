@@ -9,7 +9,7 @@ from app.models.assignment import (
 )
 from app.models.auth import AuthSession, RecoveryCode, RefreshToken, UserToken
 from app.models.base import Base
-from app.models.governance import AuditEvent, EmailDelivery
+from app.models.governance import AuditEvent, EmailDelivery, SiteSettings
 from app.models.notification import Notification
 from app.models.organization import Place, School, SchoolMembership, User
 from app.models.survey import Survey, SurveyVersion
@@ -28,6 +28,7 @@ __all__ = [
     "RefreshToken",
     "School",
     "SchoolMembership",
+    "SiteSettings",
     "Survey",
     "SurveyAssignment",
     "SurveyResponse",

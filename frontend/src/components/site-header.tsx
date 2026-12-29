@@ -77,8 +77,8 @@ export function SiteHeader() {
             pathname === "/",
           )}
           {isAdmin &&
-            (["surveys", "results", "users", "schools", "audit"] as const).map((section) =>
-              link(`/admin/${section}`, section, t(`Nav.${section}`)),
+            (["surveys", "results", "users", "schools", "audit", "settings"] as const).map(
+              (section) => link(`/admin/${section}`, section, t(`Nav.${section}`)),
             )}
           {(role === "SCHOOL_DIRECTOR" || role === "SCHOOL_DEPUTY") &&
             link("/school", "schools", t("Nav.school"))}

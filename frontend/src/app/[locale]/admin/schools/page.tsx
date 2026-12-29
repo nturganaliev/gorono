@@ -101,16 +101,14 @@ export default function SchoolsPage() {
                     >
                       {t("Schools.edit")}
                     </button>
-                    {school.can_be_deleted && (
-                      <button
-                        type="button"
-                        className="secondary small"
-                        aria-label={`${t("Schools.delete")}: ${schoolName(school, locale)}`}
-                        onClick={() => setDeleting(school)}
-                      >
-                        {t("Schools.delete")}
-                      </button>
-                    )}
+                    <button
+                      type="button"
+                      className="secondary small"
+                      aria-label={`${t("Schools.delete")}: ${schoolName(school, locale)}`}
+                      onClick={() => setDeleting(school)}
+                    >
+                      {t("Schools.delete")}
+                    </button>
                   </div>
                 </td>
               </tr>
@@ -119,7 +117,32 @@ export default function SchoolsPage() {
         </table>
       )}
       <Pager {...paged.pager} />
-      {deleting && (
+      {deleting && !deleting.can_be_deleted && deleting.is_active && (
+        <ConfirmDialog
+          title={t("Schools.cannotDelete")}
+          text={t("Schools.archiveText", { name: schoolName(deleting, locale) })}
+          confirm={t("Schools.archive")}
+          onClose={() => setDeleting(null)}
+          onConfirm={async () => {
+            const { code, name_ru, name_ky, address, place_id } = deleting;
+            await apiFetch(`/admin/schools/${deleting.id}`, {
+              method: "PUT",
+              body: { code, name_ru, name_ky, address, place_id, is_active: false },
+            });
+            setDeleting(null);
+            schools.reload();
+          }}
+        />
+      )}
+      {deleting && !deleting.can_be_deleted && !deleting.is_active && (
+        <Dialog title={t("Schools.cannotDelete")} onClose={() => setDeleting(null)}>
+          <p>{t("Schools.archivedText", { name: schoolName(deleting, locale) })}</p>
+          <button type="button" className="secondary" onClick={() => setDeleting(null)}>
+            {t("Common.close")}
+          </button>
+        </Dialog>
+      )}
+      {deleting?.can_be_deleted && (
         <ConfirmDialog
           title={t("Schools.deleteQuestion")}
           text={t("Schools.deleteText", { name: schoolName(deleting, locale) })}

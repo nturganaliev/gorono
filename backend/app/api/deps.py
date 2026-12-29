@@ -8,7 +8,7 @@ from app.core.database import get_session
 from app.core.errors import AppError
 from app.models import User
 from app.models.enums import SCHOOL_LEADERS, MembershipStatus, Role, UserStatus
-from app.services import sessions
+from app.services import second_step, sessions
 
 DbSession = Annotated[Session, Depends(get_session)]
 _bearer = HTTPBearer(auto_error=False)
@@ -54,8 +54,8 @@ def admin_account(user: ActiveUser) -> User:
 AdminAccount = Annotated[User, Depends(admin_account)]
 
 
-def gorono_admin(user: AdminAccount) -> User:
-    if not user.mfa_enabled:
+def gorono_admin(user: AdminAccount, session: DbSession) -> User:
+    if second_step.missing(session, user):
         raise AppError(403, "second_step_setup_required", "Set up the second sign-in step")
     return user
 

@@ -101,20 +101,34 @@ class MembershipInput(Input):
         return self
 
 
-class InvitationInput(Input):
-    """No administrators: a mistyped address would hand a stranger everything."""
-
+class NewUserInput(Input):
     email: Email
     last_name: Name
     first_name: Name
     middle_name: OptionalName = ""
-    role: RespondentRole
+    role: Role
     school_id: UUID | None = None
     locale: Locale
 
     @model_validator(mode="after")
-    def school_matches_role(self) -> "InvitationInput":
+    def school_matches_role(self) -> "NewUserInput":
         check_school(self.role, self.school_id)
+        return self
+
+
+class InvitationInput(NewUserInput):
+    """From a file: no administrators, one wrong line would hand a stranger everything."""
+
+    role: RespondentRole
+
+
+class PasswordedInput(NewUserInput):
+    change_at_login: bool = True
+
+    @model_validator(mode="after")
+    def administrators_choose_their_own(self) -> "PasswordedInput":
+        if self.role == Role.GORONO_ADMIN and not self.change_at_login:
+            raise ValueError("An administrator must change the temporary password")
         return self
 
 

@@ -8,8 +8,9 @@ import { LoadState } from "@/components/load-state";
 import { SchoolPicker } from "@/components/place-select";
 import { LANGUAGE_NAMES, routing } from "@/i18n/routing";
 import { apiFetch } from "@/lib/api";
-import { hasSchool, RESPONDENT_ROLES, ROLES, type Role, type School, type User } from "@/lib/types";
+import { hasSchool, ROLES, type Role, type School, type User } from "@/lib/types";
 import { useApi } from "@/lib/use-api";
+import { ChangeField, PasswordShown, WayField, type Way } from "./reset-dialog";
 
 type EditProps = { user: User; onClose: () => void; onSaved: (user: User) => void };
 
@@ -118,13 +119,24 @@ function RoleAndSchool({ roles, schools, role, setRole, currentId }: RoleAndScho
   );
 }
 
-type InviteProps = { onClose: () => void; onSaved: (email: string) => void };
+type InviteProps = {
+  onClose: () => void;
+  /** Without an address when nothing was sent. */
+  onSaved: (invited?: string) => void;
+};
 
 export function InviteDialog({ onClose, onSaved }: InviteProps) {
   const t = useTranslations();
   const locale = useLocale();
   const schools = useApi<School[]>("/admin/schools");
   const [role, setRole] = useState<Role>("TEACHER");
+  const [way, setWay] = useState<Way>("password");
+  const [keep, setKeep] = useState(false);
+  const isAdmin = role === "GORONO_ADMIN";
+  const change = isAdmin || !keep;
+  const [made, setMade] = useState<{ name: string; email: string; password: string }>();
+
+  if (made) return <PasswordShown {...made} change={change} onClose={() => onSaved()} />;
 
   return (
     <Dialog title={t("Users.add")} onClose={onClose}>
@@ -132,13 +144,21 @@ export function InviteDialog({ onClose, onSaved }: InviteProps) {
         <LoadState error={schools.error} reload={schools.reload} />
       ) : (
         <Form
-          submit={t("Users.sendInvitation")}
+          submit={t(way === "link" ? "Users.sendInvitation" : "Users.addWithPassword")}
           onSubmit={async (values) => {
-            const user = await apiFetch<User>("/admin/users", {
-              method: "POST",
-              body: { ...values, role, school_id: values.school_id ?? null },
-            });
-            onSaved(user.email);
+            delete values.way; // only decides where to send the rest
+            const body = { ...values, role, school_id: values.school_id ?? null };
+            if (way === "link") {
+              const user = await apiFetch<User>("/admin/users", { method: "POST", body });
+              onSaved(user.email);
+              return;
+            }
+            const { password } = await apiFetch<{ password: string }>(
+              "/admin/users/with-password",
+              { method: "POST", body: { ...body, change_at_login: change } },
+            );
+            const { last_name = "", first_name = "", email = "" } = values;
+            setMade({ name: `${last_name} ${first_name}`, email, password });
           }}
           actions={
             <button type="button" className="secondary" onClick={onClose}>
@@ -149,17 +169,12 @@ export function InviteDialog({ onClose, onSaved }: InviteProps) {
           <Field name="last_name" label={t("Fields.lastName")} maxLength={100} required />
           <Field name="first_name" label={t("Fields.firstName")} maxLength={100} required />
           <Field name="middle_name" label={t("Fields.middleName")} maxLength={100} />
-          <RoleAndSchool
-            roles={RESPONDENT_ROLES}
-            schools={schools.data}
-            role={role}
-            setRole={setRole}
-          />
+          <RoleAndSchool roles={ROLES} schools={schools.data} role={role} setRole={setRole} />
           <Field
             name="email"
             type="email"
             label={t("Fields.email")}
-            hint={t("Users.emailHint")}
+            hint={t(way === "link" ? "Users.emailHint" : "Users.newEmailHint")}
             required
           />
           <Select name="locale" label={t("Users.emailLanguage")} defaultValue={locale}>
@@ -169,6 +184,13 @@ export function InviteDialog({ onClose, onSaved }: InviteProps) {
               </option>
             ))}
           </Select>
+          {isAdmin && <p role="alert">{t("Users.newAdminNote")}</p>}
+          <WayField way={way} setWay={setWay} linkText="sendInvitation" />
+          {way === "password" ? (
+            !isAdmin && <ChangeField change={change} setChange={(value) => setKeep(!value)} />
+          ) : (
+            <p>{t("Users.invitationNote")}</p>
+          )}
         </Form>
       )}
     </Dialog>

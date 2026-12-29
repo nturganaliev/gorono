@@ -12,6 +12,7 @@ from app.core.pagination import PageParams, paginate
 from app.models import AuditEvent, School, User
 from app.models.enums import Locale, Role, UserStatus
 from app.repositories import users
+from app.schemas.auth import SecondStepRequiredInput, SiteSettingsOut
 from app.schemas.common import Page
 from app.schemas.organization import (
     AuditEventOut,
@@ -19,8 +20,9 @@ from app.schemas.organization import (
     Imported,
     ImportInput,
     ImportRow,
-    InvitationInput,
     MembershipInput,
+    NewUserInput,
+    PasswordedInput,
     SchoolInput,
     SchoolOut,
     TemporaryPassword,
@@ -29,7 +31,7 @@ from app.schemas.organization import (
 )
 from app.schemas.progress import Overview
 from app.schemas.results import AnswersAccessInput, ExportFormat
-from app.services import administration, audit, progress, staff_import
+from app.services import administration, audit, progress, second_step, staff_import
 
 # The router-level check covers every endpoint, including ones added later.
 router = APIRouter(prefix="/admin", tags=["admin"], dependencies=[Depends(gorono_admin)])
@@ -41,6 +43,19 @@ router.include_router(admin_results.router)
 @router.get("/overview")
 def overview(session: DbSession) -> Overview:
     return progress.overview(session)
+
+
+@router.get("/settings")
+def site_settings(session: DbSession) -> SiteSettingsOut:
+    return SiteSettingsOut(second_step_required=second_step.is_required(session))
+
+
+@router.put("/settings/second-step")
+def require_second_step(
+    data: SecondStepRequiredInput, session: DbSession, admin: Admin
+) -> SiteSettingsOut:
+    second_step.set_required(session, admin, data.required, data.code)
+    return site_settings(session)
 
 
 @router.get("/schools")
@@ -87,8 +102,19 @@ def list_users(
 
 
 @router.post("/users", status_code=201)
-def invite(data: InvitationInput, session: DbSession, admin: Admin) -> UserOut:
+def invite(data: NewUserInput, session: DbSession, admin: Admin) -> UserOut:
     return UserOut.model_validate(administration.invite(session, admin, data))
+
+
+@router.post("/users/with-password", status_code=201)
+def add_with_password(
+    data: PasswordedInput, session: DbSession, admin: Admin, response: Response
+) -> TemporaryPassword:
+    response.headers["Cache-Control"] = "no-store"
+    password = administration.add_with_password(
+        session, admin, data, change_at_login=data.change_at_login
+    )
+    return TemporaryPassword(password=password)
 
 
 @router.get("/users/import/template", response_class=Response)

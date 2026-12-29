@@ -1,6 +1,7 @@
 from typing import Annotated
 
 from fastapi import APIRouter, Cookie, Depends, Request, Response
+from sqlalchemy.orm import Session
 
 from app.api.deps import AdminAccount, DbSession, SignedInUser
 from app.core.config import get_settings
@@ -18,10 +19,10 @@ from app.schemas.auth import (
     SecondStepSetup,
     SecondStepSetupInput,
     SessionOut,
+    SignedInUserOut,
     VerifyEmailInput,
 )
 from app.schemas.common import Accepted
-from app.schemas.organization import UserOut
 from app.services import accounts, second_step, sessions
 from app.services.sessions import IssuedSession
 
@@ -52,7 +53,7 @@ def limit_ip(scope: str, ip: str) -> Limit:
     return Limit(f"{scope}-ip", ip, 300)
 
 
-def respond(response: Response, issued: IssuedSession) -> SessionOut:
+def respond(session: Session, response: Response, issued: IssuedSession) -> SessionOut:
     settings = get_settings()
     response.set_cookie(
         COOKIE,
@@ -67,7 +68,7 @@ def respond(response: Response, issued: IssuedSession) -> SessionOut:
     return SessionOut(
         access_token=issued.access_token,
         expires_in=settings.access_token_minutes * 60,
-        user=UserOut.model_validate(issued.user),
+        user=second_step.describe(session, issued.user),
     )
 
 
@@ -83,7 +84,7 @@ def verify_email(
     data: VerifyEmailInput, session: DbSession, ip: ClientIp, response: Response
 ) -> SessionOut:
     enforce(limit_ip("verify", ip), Limit("verify-token", data.token, 10))
-    return respond(response, accounts.verify_email(session, data.token, data.password))
+    return respond(session, response, accounts.verify_email(session, data.token, data.password))
 
 
 @router.post("/resend-verification", status_code=202)
@@ -100,12 +101,12 @@ def login(data: LoginInput, session: DbSession, ip: ClientIp, response: Response
         Limit("login-email-ip", f"{data.email}|{ip}", 10),
         Limit("login-email", data.email, 50),
     )
-    return respond(response, accounts.login(session, data.email, data.password, data.code))
+    return respond(session, response, accounts.login(session, data.email, data.password, data.code))
 
 
 @router.post("/refresh", dependencies=[Depends(same_origin)])
 def refresh(session: DbSession, response: Response, token: RefreshCookie = None) -> SessionOut:
-    return respond(response, sessions.refresh(session, token))
+    return respond(session, response, sessions.refresh(session, token))
 
 
 @router.post("/logout", status_code=204, dependencies=[Depends(same_origin)])
@@ -133,7 +134,7 @@ def change_password(
 ) -> SessionOut:
     enforce(Limit("change-password", str(user.id), 10))
     issued = accounts.change_password(session, user.id, data.current_password, data.password)
-    return respond(response, issued)
+    return respond(session, response, issued)
 
 
 @router.post("/second-step/setup")
@@ -149,14 +150,14 @@ def confirm_second_step(
     data: SecondStepConfirmInput, user: AdminAccount, session: DbSession, response: Response
 ) -> SecondStepDone:
     issued, codes = second_step.confirm(session, user, data.code)
-    return SecondStepDone(**dict(respond(response, issued)), recovery_codes=codes)
+    return SecondStepDone(**dict(respond(session, response, issued)), recovery_codes=codes)
 
 
 @router.get("/me")
-def me(user: SignedInUser) -> UserOut:
-    return UserOut.model_validate(user)
+def me(user: SignedInUser, session: DbSession) -> SignedInUserOut:
+    return second_step.describe(session, user)
 
 
 @router.put("/me/language")
-def set_language(data: LanguageInput, user: SignedInUser, session: DbSession) -> UserOut:
-    return UserOut.model_validate(accounts.set_language(session, user, data.locale))
+def set_language(data: LanguageInput, user: SignedInUser, session: DbSession) -> SignedInUserOut:
+    return second_step.describe(session, accounts.set_language(session, user, data.locale))

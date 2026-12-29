@@ -150,3 +150,41 @@ def test_the_server_can_reset_a_lost_phone(
     assert world.audit()[-1].action == "user.second_step_reset"
     with pytest.raises(SystemExit, match="No user"):
         cli.main()
+
+
+@pytest.mark.integration
+def test_the_second_step_can_be_turned_off_and_on_for_the_site(world: World) -> None:
+    client = world.admin(EMAIL)
+    world.user("new@example.org", Role.GORONO_ADMIN, second_step=False)
+    other = world.login("new@example.org")
+    path = f"{API}/admin/settings/second-step"
+    assert other.get(f"{API}/auth/me").json()["needs_second_step"] is True
+    assert outcome(other.put(path, json={"required": False}))[1] == "second_step_setup_required"
+    assert client.get(f"{API}/admin/settings").json() == {"second_step_required": True}
+
+    # A stolen sign-in is not enough to turn it off.
+    assert outcome(client.put(path, json={"required": False})) == (401, "second_step_required")
+    wrong = client.put(path, json={"required": False, "code": "000000"})
+    assert outcome(wrong) == (401, "second_step_invalid")
+    assert outcome(sign_in(world)) == (401, "second_step_required")
+    off = client.put(path, json={"required": False, "code": world.code(EMAIL)})
+    assert off.json() == {"second_step_required": False}
+    assert outcome(sign_in(world)) == (200, "")
+    assert other.get(f"{API}/auth/me").json()["needs_second_step"] is False
+    assert other.get(f"{API}/admin/users").status_code == 200
+
+    assert client.put(path, json={"required": True}).json() == {"second_step_required": True}
+    assert client.get(f"{API}/admin/users").status_code == 200
+    assert other.get(f"{API}/auth/me").status_code == 401  # came in with the password alone
+    assert outcome(sign_in(world)) == (401, "second_step_required")
+    actions = [event.action for event in world.audit()]
+    assert actions == ["user.second_step_optional", "user.second_step_required"]
+
+
+@pytest.mark.integration
+def test_only_administrators_change_the_settings(world: World) -> None:
+    world.user("t@example.org", school=world.school())
+    client = world.login("t@example.org")
+    assert client.get(f"{API}/admin/settings").status_code == 403
+    path = f"{API}/admin/settings/second-step"
+    assert client.put(path, json={"required": False}).status_code == 403

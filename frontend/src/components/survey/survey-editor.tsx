@@ -1,7 +1,7 @@
 "use client";
 
 import { useLocale, useTranslations } from "next-intl";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { LANGUAGE_NAMES, routing } from "@/i18n/routing";
 import { ApiError, apiFetch } from "@/lib/api";
 import { formatDateTime } from "@/lib/format";
@@ -43,12 +43,17 @@ export function SurveyEditor({ initial, reload }: Props) {
   const [dirty, setDirty] = useState(false);
   const [openId, setOpenId] = useState<string | null>(null);
   const [preview, setPreview] = useState<Content | null>(null);
+  const place = useRef(0); // how far down the editor was before the preview
   const [confirm, setConfirm] = useState<Confirm | null>(null);
   const [problems, setProblems] = useState<Problem[]>([]);
   const { busy, error, run } = useAction();
   const archived = saved.status === "ARCHIVED";
 
   useLeaveWarning(dirty);
+
+  useEffect(() => {
+    if (!preview && place.current) window.scrollTo(0, place.current);
+  }, [preview]);
 
   const edit = useCallback((change: (content: Content) => Content) => {
     setContent(change);
@@ -92,6 +97,11 @@ export function SurveyEditor({ initial, reload }: Props) {
     },
     [edit],
   );
+
+  function openPreview(shown: Content) {
+    place.current = window.scrollY;
+    setPreview(shown);
+  }
 
   function addQuestion(section: Section) {
     const question = newQuestion();
@@ -171,7 +181,7 @@ export function SurveyEditor({ initial, reload }: Props) {
               </button>
             </>
           )}
-          <button type="button" className="secondary" onClick={() => setPreview(content)}>
+          <button type="button" className="secondary" onClick={() => openPreview(content)}>
             {t("Editor.preview")}
           </button>
           <button
@@ -333,7 +343,7 @@ export function SurveyEditor({ initial, reload }: Props) {
                   onClick={() =>
                     run(async () => {
                       const path = `/admin/surveys/${saved.id}/versions/${number}`;
-                      setPreview((await apiFetch<Version>(path)).content);
+                      openPreview((await apiFetch<Version>(path)).content);
                     })
                   }
                 >
@@ -413,7 +423,10 @@ function Preview({ content, onClose }: { content: Content; onClose: () => void }
   const locale = useLocale();
   const [language, setLanguage] = useState(languageFor(content, locale));
   const [answers, setAnswers] = useState<Answers>({});
-  useEffect(() => window.scrollTo(0, 0), []);
+  useEffect(() => {
+    // In braces: new browsers return a promise here, and React would run it as a clean-up.
+    window.scrollTo(0, 0);
+  }, []);
   return (
     <>
       <div className="toolbar">

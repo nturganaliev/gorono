@@ -1,6 +1,7 @@
 "use client";
 
 import { useTranslations } from "next-intl";
+import { Forbidden } from "@/components/auth-links";
 import { useSignedInUser } from "@/components/auth-provider";
 import { SecondStep } from "@/components/second-step";
 import { useRouter } from "@/i18n/navigation";
@@ -11,7 +12,7 @@ export default function SecondStepPage() {
   const router = useRouter();
   if (!user) return <p role="status">{t("App.loading")}</p>;
   if (user.status !== "ACTIVE" || user.membership?.role !== "GORONO_ADMIN") {
-    return <p role="alert">{t("Errors.forbidden")}</p>;
+    return <Forbidden />;
   }
   return <SecondStep user={user} onDone={() => router.push("/")} />;
 }

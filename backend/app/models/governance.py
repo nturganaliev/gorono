@@ -2,11 +2,11 @@ from datetime import datetime
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import ForeignKey, Index, String
+from sqlalchemy import CheckConstraint, ForeignKey, Index, String, true
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
-from app.models.base import Entity, enum_type
+from app.models.base import Base, Entity, enum_type
 from app.models.enums import EmailStatus, EmailTemplate
 
 
@@ -25,6 +25,16 @@ class AuditEvent(Entity):
     entity_id: Mapped[UUID]
     school_id: Mapped[UUID | None]  # no foreign key: the log outlives a deleted school
     details: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)
+
+
+class SiteSettings(Base):
+    """One row at most. No row means the defaults."""
+
+    __tablename__ = "site_settings"
+    __table_args__ = (CheckConstraint("id = 1", name="one_row"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=False, default=1)
+    second_step_required: Mapped[bool] = mapped_column(default=True, server_default=true())
 
 
 class EmailDelivery(Entity):

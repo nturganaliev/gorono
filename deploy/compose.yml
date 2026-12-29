@@ -74,6 +74,9 @@ services:
       - certs:/certs
       - acme:/acme
     networks: [public]
+    # Let's Encrypt visits the site at once, and a refused visit costs 20 minutes.
+    depends_on:
+      web: {condition: service_healthy}
     logging: *logging
     restart: unless-stopped
 

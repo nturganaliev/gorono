@@ -47,6 +47,8 @@ export type User = {
   preferred_locale: "ru" | "ky";
   status: UserStatus;
   mfa_enabled: boolean;
+  /** Only for the signed-in person: an administrator who must connect a phone first. */
+  needs_second_step?: boolean;
   is_invited: boolean;
   must_change_password: boolean;
   can_be_deleted: boolean;

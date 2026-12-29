@@ -131,10 +131,8 @@ def test_an_unconfirmed_registration_loses_its_password(world: World) -> None:
     assert world.client().post(f"{API}/auth/verify-email", json=data).status_code == 400
 
 
-def test_nobody_becomes_administrator_before_accepting(world: World) -> None:
+def test_an_existing_account_becomes_administrator_only_after_accepting(world: World) -> None:
     school, admin = world.school(), world.admin()
-    answer = admin.post(USERS, json=person(None, role="GORONO_ADMIN"))
-    assert answer.status_code == 422
     user_id = admin.post(USERS, json=person(school.id)).json()["id"]
     path = f"{USERS}/{user_id}/membership"
     answer = admin.put(path, json={"role": "GORONO_ADMIN"})
@@ -176,3 +174,50 @@ def test_only_an_account_nobody_entered_can_be_deleted(world: World) -> None:
     assert admin.delete(f"{USERS}/{entered.id}").status_code == 409
     me = admin.get(f"{API}/auth/me").json()["id"]
     assert admin.delete(f"{USERS}/{me}").json()["code"] == "own_account"
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("change", [True, False])
+def test_a_person_is_added_with_a_password_and_no_letter(world: World, change: bool) -> None:
+    admin, school = world.admin(), world.school()
+    data = {
+        "email": "new@example.org",
+        "last_name": "Асанов",
+        "first_name": "Бакыт",
+        "role": "TEACHER",
+        "school_id": str(school.id),
+        "locale": "ru",
+        "change_at_login": change,
+    }
+    path = f"{API}/admin/users/with-password"
+    answer = admin.post(path, json=data)
+    assert answer.status_code == 201, answer.text
+    assert answer.headers["cache-control"] == "no-store"
+    assert not world.queued
+    assert world.audit()[-1].action == "user.added"
+    me = world.login("new@example.org", answer.json()["password"]).get(f"{API}/auth/me").json()
+    assert (me["status"], me["must_change_password"]) == ("ACTIVE", change)
+    assert admin.post(path, json=data).json()["code"] == "email_taken"
+
+
+@pytest.mark.integration
+def test_an_administrator_adds_administrators(world: World) -> None:
+    admin = world.admin()
+    data = person(None, role="GORONO_ADMIN")
+    # The one who made the password must not keep knowing it.
+    kept = data | {"change_at_login": False}
+    assert admin.post(f"{USERS}/with-password", json=kept).status_code == 422
+    password = admin.post(f"{USERS}/with-password", json=data).json()["password"]
+    client = world.login(data["email"], password)
+    assert client.get(USERS).json()["code"] == "password_change_required"
+    own = {"current_password": password, "password": "my own password"}
+    changed = client.post(f"{API}/auth/password/change", json=own)
+    client.headers["Authorization"] = f"Bearer {changed.json()['access_token']}"
+    assert client.get(USERS).json()["code"] == "second_step_setup_required"
+
+    assert admin.post(USERS, json=data | {"email": "second@example.org"}).status_code == 201
+    link = {"token": link_token(world.deliver()), "password": "my own password"}
+    assert world.client().post(f"{API}/auth/password/reset", json=link).status_code == 204
+    me = world.login("second@example.org", "my own password").get(f"{API}/auth/me").json()
+    assert (me["membership"]["role"], me["needs_second_step"]) == ("GORONO_ADMIN", True)
+    assert me["membership"]["can_view_answers"] is False
