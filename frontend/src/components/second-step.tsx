@@ -11,7 +11,9 @@ import type { Session, User } from "@/lib/types";
 type Setup = { secret: string; image: string };
 type Done = Session & { recovery_codes: string[] };
 
-export function CodeField({ label, hint }: { label: string; hint?: string }) {
+type CodeProps = { label: string; hint?: string; autoFocus?: boolean };
+
+export function CodeField({ label, hint, autoFocus = true }: CodeProps) {
   return (
     <Field
       name="code"
@@ -21,9 +23,31 @@ export function CodeField({ label, hint }: { label: string; hint?: string }) {
       maxLength={32}
       label={label}
       hint={hint}
-      autoFocus
+      autoFocus={autoFocus}
       required
     />
+  );
+}
+
+/** What the code is for, and how to get it, for people who have never used one. */
+export function AboutCode() {
+  const t = useTranslations("SecondStep");
+  return (
+    <>
+      <p>{t("about")}</p>
+      <details>
+        <summary>{t("howTitle")}</summary>
+        <ol>
+          {(["howStart", "install", "open", "add", "howScan", "enter", "howCodes"] as const).map(
+            (step) => (
+              <li key={step}>{t(step)}</li>
+            ),
+          )}
+        </ol>
+        <p>{t("howLogin")}</p>
+        <p>{t("lost")}</p>
+      </details>
+    </>
   );
 }
 
@@ -68,22 +92,29 @@ export function SecondStep({ user, onDone }: { user: User; onDone?: () => void }
     return (
       <div className="narrow">
         <h1>{t("title")}</h1>
-        <ol>
+        <ol className="steps">
           <li>{t("install")}</li>
-          <li>{t("scan")}</li>
+          <li>{t("open")}</li>
+          <li>{t("add")}</li>
+          <li>
+            {t("scan")}
+            <Image src={setup.image} alt={t("qr")} width={240} height={240} unoptimized />
+            <details>
+              <summary>{t("manual")}</summary>
+              <p>{t("manualText")}</p>
+              <code className="secret">{setup.secret.match(/.{4}/g)?.join(" ")}</code>
+            </details>
+          </li>
           <li>{t("enter")}</li>
         </ol>
-        <Image src={setup.image} alt={t("qr")} width={240} height={240} unoptimized />
-        <p>
-          {t("manual")} <code className="secret">{setup.secret.match(/.{4}/g)?.join(" ")}</code>
-        </p>
         <Form
           submit={t("confirm")}
           onSubmit={async (body) =>
             setDone(await apiFetch<Done>("/auth/second-step/confirm", { method: "POST", body }))
           }
         >
-          <CodeField label={t("code")} />
+          {/* The cursor would scroll the page past the steps. */}
+          <CodeField label={t("code")} autoFocus={false} />
         </Form>
       </div>
     );
@@ -92,6 +123,7 @@ export function SecondStep({ user, onDone }: { user: User; onDone?: () => void }
   return (
     <div className="narrow">
       <h1>{t("title")}</h1>
+      {!replacing && <p>{t("about")}</p>}
       <p>{t(replacing ? "replaceText" : user.second_step_locked ? "why" : "whyAnyone")}</p>
       {replacing ? (
         <Form submit={t("start")} onSubmit={({ code }) => start(code)}>

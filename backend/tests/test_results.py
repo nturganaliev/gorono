@@ -163,6 +163,9 @@ def test_named_answers_need_a_permission_and_are_audited(world: World) -> None:
         "answered": 5,
         "options": [],
         "texts": None,
+        "scale": None,
+        "leading": [],
+        "before": None,
     }
     assert "пишет" not in export(plain, given, "summary", "csv").content.decode("utf-8-sig")
     assert plain.get(path, params={"school_id": str(one.id)}).status_code == 403

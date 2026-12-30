@@ -39,11 +39,6 @@ export type CurrentSurvey = AssignmentProgress & {
 };
 
 export type Overview = {
-  active_schools: number;
-  staffed_schools: number;
-  staff: number;
-  waiting: number;
-  invited: number;
   surveys: CurrentSurvey[];
   planned: CurrentSurvey[];
   ready: { survey_id: string; title: Text }[];

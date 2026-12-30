@@ -23,7 +23,15 @@ class QuestionType(StrEnum):
     MULTIPLE_CHOICE = "MULTIPLE_CHOICE"
 
 
+class Scale(StrEnum):
+    """For answers that go in order: which end of the list is the good one."""
+
+    BEST_FIRST = "BEST_FIRST"
+    BEST_LAST = "BEST_LAST"
+
+
 CHOICE_TYPES = {QuestionType.SINGLE_CHOICE, QuestionType.DROPDOWN, QuestionType.MULTIPLE_CHOICE}
+SCALE_TYPES = {QuestionType.SINGLE_CHOICE, QuestionType.DROPDOWN}
 
 
 class Line(Input):
@@ -48,11 +56,15 @@ class Question(Input):
     hint: Line = Line()
     required: bool = True
     options: list[Option] = Field(default_factory=list, max_length=100)
+    # Only for showing results, so the draft's value also serves versions published before it.
+    scale: Scale | None = None
 
     @model_validator(mode="after")
     def options_match_type(self) -> "Question":
         if self.options and self.type not in CHOICE_TYPES:
             raise ValueError("Text questions have no options")
+        if self.scale and self.type not in SCALE_TYPES:
+            raise ValueError("Only a question with one answer can have a scale")
         return self
 
 

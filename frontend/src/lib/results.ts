@@ -1,5 +1,6 @@
 import type { AssignmentStatus } from "./assignment";
-import type { Answers, Content, QuestionType, SurveySettings, Text } from "./survey";
+import type { Place } from "./places";
+import type { Answers, Content, QuestionType, Scale, SurveySettings, Text } from "./survey";
 import type { PublicSchool, Role } from "./types";
 
 export type ResultsSummary = {
@@ -26,13 +27,22 @@ export type QuestionResults = {
   type: QuestionType;
   text: Text;
   answered: number;
-  options: { text: Text; count: number }[];
+  options: { id: string; text: Text; count: number }[];
   texts: string[] | null;
+  scale: Scale | null;
+  /** The options whose share speaks for the question. The server chooses them. */
+  leading: string[];
+  before: Share | null;
 };
+
+export type Share = { answered: number; count: number };
 
 export type Results = ResultsSummary & {
   responses: number;
   questions: QuestionResults[];
+  districts: { place: Place; responses: number; shares: Record<string, Share> }[];
+  earlier: { id: string; title: Text; opened_at: string }[];
+  compared_with: string | null;
 };
 
 export type AnswerRow = {
@@ -50,6 +60,12 @@ export type PersonAnswers = { content: Content; answers: Answers };
 
 export const percent = (count: number, total: number) =>
   total ? Math.round((100 * count) / total) : 0;
+
+/** The share of the leading options. */
+export function leadingShare({ options, leading, answered }: QuestionResults): Share {
+  const chosen = options.filter(({ id }) => leading.includes(id));
+  return { answered, count: chosen.reduce((sum, { count }) => sum + count, 0) };
+}
 
 /** "?a=1&b=2" from the values that are set. */
 export function query(values: Record<string, string | null>) {

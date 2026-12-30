@@ -327,10 +327,8 @@ def test_the_schedule_runs_by_day() -> None:
     assert entry["task"] in celery_app.tasks
 
 
-def test_overview_shows_what_needs_attention(world: World) -> None:
-    admin, (one, _) = world.admin(), two_schools(world)
-    person(world, "new", Role.TEACHER, world.school("s3"), UserStatus.PENDING_APPROVAL)
-    person(world, "waiting", Role.TEACHER, one, UserStatus.PENDING_APPROVAL)
+def test_overview_lists_surveys_and_schools(world: World) -> None:
+    admin, _ = world.admin(), two_schools(world)
     item = question()
     teachers = assign(admin, publish(admin, content(item)), roles=["TEACHER"])
     other = question()
@@ -343,8 +341,6 @@ def test_overview_shows_what_needs_attention(world: World) -> None:
 
     found = admin.get(f"{API}/admin/overview")
     body = found.json()
-    assert (body["waiting"], body["invited"]) == (2, 0)
-    assert (body["active_schools"], body["staffed_schools"], body["staff"]) == (3, 2, 8)
     assert {s["id"]: (s["submitted"], s["recipients"]) for s in body["surveys"]} == {
         teachers["id"]: (1, 2),
         directors["id"]: (2, 2),

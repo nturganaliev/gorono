@@ -4,6 +4,7 @@ import { useLocale, useTranslations } from "next-intl";
 import { memo } from "react";
 import {
   anyText,
+  canHaveScale,
   isChoice,
   moved,
   newOption,
@@ -12,6 +13,7 @@ import {
   type Language,
   type Question,
   type QuestionType,
+  type Scale,
 } from "@/lib/survey";
 import { Select } from "../form";
 import { TextFields } from "./text-fields";
@@ -41,7 +43,8 @@ export const QuestionEditor = memo(function QuestionEditor(props: Props) {
       : question.options.length
         ? question.options
         : [newOption(), newOption()];
-    onChange({ ...question, type, options });
+    const scale = canHaveScale(type) ? question.scale : null;
+    onChange({ ...question, type, options, scale });
   }
 
   return (
@@ -94,6 +97,26 @@ export const QuestionEditor = memo(function QuestionEditor(props: Props) {
           </Select>
           {isChoice(question.type) && (
             <OptionsEditor question={question} languages={languages} onChange={onChange} />
+          )}
+          {canHaveScale(question.type) && (
+            <Select
+              label={t("Editor.scale")}
+              hint={t("Editor.scaleHint")}
+              value={question.scale ?? ""}
+              onChange={(event) =>
+                onChange({
+                  ...question,
+                  scale: (event.currentTarget.value || null) as Scale | null,
+                })
+              }
+            >
+              <option value="">{t("Editor.noScale")}</option>
+              {(["BEST_FIRST", "BEST_LAST"] as const).map((scale) => (
+                <option key={scale} value={scale}>
+                  {t(`Scale.${scale}`)}
+                </option>
+              ))}
+            </Select>
           )}
           <TextFields
             label={t("Editor.hint")}

@@ -117,16 +117,17 @@ export function Field({ label, hint, ...input }: FieldProps) {
   );
 }
 
-type SelectProps = Omit<React.ComponentProps<"select">, "id"> & { label: string };
+type SelectProps = Omit<React.ComponentProps<"select">, "id"> & { label: string; hint?: string };
 
-export function Select({ label, children, ...select }: SelectProps) {
+export function Select({ label, hint, children, ...select }: SelectProps) {
   const id = useId();
   return (
     <div className="field">
       <label htmlFor={id}>{label}</label>
-      <select id={id} {...select}>
+      <select id={id} aria-describedby={hint && `${id}-hint`} {...select}>
         {children}
       </select>
+      {hint && <small id={`${id}-hint`}>{hint}</small>}
     </div>
   );
 }

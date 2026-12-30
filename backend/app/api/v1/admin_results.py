@@ -50,8 +50,14 @@ def list_results(
 
 
 @router.get("/{assignment_id}")
-def get_results(assignment_id: UUID, session: DbSession, admin: Admin, audience: Filter) -> Results:
-    return results.view(session, admin, assignment_id, audience)
+def get_results(
+    assignment_id: UUID,
+    session: DbSession,
+    admin: Admin,
+    audience: Filter,
+    compare_with: UUID | None = None,
+) -> Results:
+    return results.view(session, admin, assignment_id, audience, compare_with)
 
 
 @router.get("/{assignment_id}/answers")

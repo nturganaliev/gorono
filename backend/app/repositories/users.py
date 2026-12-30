@@ -49,10 +49,17 @@ def search(
     school_id: UUID | None,
     place_id: UUID | None,
     text: str | None,
+    invited: bool = False,
 ) -> Select[User]:
     query = select(User)
     if status:
         query = query.where(User.status == status)
+    if invited:
+        query = query.where(
+            User.status == UserStatus.ACTIVE,
+            User.email_verified_at.is_(None),
+            User.first_login_at.is_(None),
+        )
     if role or school_id or place_id:
         query = query.join(SchoolMembership, SchoolMembership.user_id == User.id).where(
             SchoolMembership.status != MembershipStatus.ENDED

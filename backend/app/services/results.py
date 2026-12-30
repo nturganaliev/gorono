@@ -6,14 +6,14 @@ assignment is closed for good, and from at least MIN_RESPONDENTS people. While a
 arrive, comparing the totals with the list of who has answered would name the author.
 """
 
-from collections import Counter
+from collections import Counter, defaultdict
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import ColumnElement, Select, and_, exists, func, select, tuple_
+from sqlalchemy import ColumnElement, Select, and_, exists, func, or_, select, tuple_
 from sqlalchemy.orm import Session, joinedload
 
 from app.core.errors import AppError
@@ -32,18 +32,22 @@ from app.models import (
 from app.models.enums import AnonymityMode, AssignmentStatus, Role
 from app.repositories import schools
 from app.schemas.common import Page
-from app.schemas.organization import PublicSchool
+from app.schemas.organization import PlaceOut, PublicSchool
 from app.schemas.results import (
     AnswerRow,
+    DistrictResults,
+    EarlierSurvey,
     Hidden,
     OptionCount,
     PersonAnswers,
     QuestionResults,
     Results,
     ResultsSummary,
+    Share,
 )
-from app.schemas.survey import CHOICE_TYPES, Line, SurveyContent
+from app.schemas.survey import CHOICE_TYPES, Line, Question, QuestionType, Scale, SurveyContent
 from app.services import audit
+from app.services.dashboards import districts
 
 MIN_RESPONDENTS = 5
 SHOWN_TEXTS = 200
@@ -204,15 +208,46 @@ def _answers(
     ).all()
 
 
+def _questions(content: SurveyContent) -> list[Question]:
+    return [question for section in content.sections for question in section.questions]
+
+
+def _scales(session: Session, assignment: SurveyAssignment) -> dict[UUID, Scale | None]:
+    """The draft may say it later: a published version can no longer change."""
+    survey = session.get_one(Survey, assignment.version.survey_id)
+    found = {
+        question.id: question.scale
+        for question in _questions(SurveyContent.model_validate(assignment.version.content))
+    }
+    for question in _questions(SurveyContent.model_validate(survey.draft)):
+        if question.id in found:
+            found[question.id] = question.scale
+    return found
+
+
+def _leading(options: Sequence[OptionCount], scale: Scale | None) -> list[UUID]:
+    if scale:
+        # The better half. The middle one of an odd number is neither good nor bad.
+        half = len(options) // 2
+        best = options[:half] if scale == Scale.BEST_FIRST else options[len(options) - half :]
+        return [option.id for option in best]
+    most = max(options, key=lambda option: option.count, default=None)
+    return [most.id] if most and most.count else []
+
+
 def _count(
-    content: SurveyContent, responses: Iterable[StoredAnswers], *, texts: bool
+    content: SurveyContent,
+    responses: Iterable[StoredAnswers],
+    scales: dict[UUID, Scale | None],
+    *,
+    texts: bool,
 ) -> list[QuestionResults]:
     given: dict[str, list[Any]] = {}
     for response in responses:
         for question_id, value in response.items():
             given.setdefault(question_id, []).append(value)
     found = []
-    for question in (q for section in content.sections for q in section.questions):
+    for question in _questions(content):
         values = given.get(str(question.id), [])
         is_choice = question.type in CHOICE_TYPES
         chosen = Counter(
@@ -225,17 +260,21 @@ def _count(
             # Sorted per question. The order in the table would show who wrote first, and
             # would line up one person's answers to different questions.
             written = sorted(values, key=lambda value: (value.casefold(), value))
+        options = [
+            OptionCount(id=option.id, text=option.text, count=chosen[str(option.id)])
+            for option in question.options
+        ]
+        scale = scales.get(question.id)
         found.append(
             QuestionResults(
                 id=question.id,
                 type=question.type,
                 text=question.text,
                 answered=len(values),
-                options=[
-                    OptionCount(text=option.text, count=chosen[str(option.id)])
-                    for option in question.options
-                ],
+                options=options,
                 texts=written,
+                scale=scale,
+                leading=_leading(options, scale),
             )
         )
     return found
@@ -262,15 +301,137 @@ def results(
         responses=len(responses),
         questions=[]
         if summary.hidden
-        else _count(content, responses, texts=detailed or is_anonymous),
+        else _count(
+            content,
+            responses,
+            _scales(session, assignment),
+            texts=detailed or is_anonymous,
+        ),
     )
 
 
-def view(session: Session, actor: User, assignment_id: UUID, audience: Audience) -> Results:
+def _share(answers: Iterable[StoredAnswers], question: QuestionResults) -> Share:
+    leading = {str(id_) for id_ in question.leading}
+    given = [answer[str(question.id)] for answer in answers if str(question.id) in answer]
+    return Share(
+        answered=len(given),
+        count=sum(
+            not leading.isdisjoint(value if isinstance(value, list) else [value]) for value in given
+        ),
+    )
+
+
+def _by_district(
+    session: Session, assignment: SurveyAssignment, audience: Audience, found: Results
+) -> list[DistrictResults]:
+    district_of = districts(session)
+    rows = session.execute(
+        _submitted(assignment.id, audience)
+        .join(School, School.id == AssignmentRecipient.school_id)
+        .with_only_columns(School.place_id, SurveyResponse.answers)
+    )
+    answers: defaultdict[UUID, list[StoredAnswers]] = defaultdict(list)
+    for place_id, given in rows:
+        if place_id:
+            answers[district_of[place_id].id].append(given)
+    places = {place.id: place for place in district_of.values() if place.id in answers}
+    return [
+        DistrictResults(
+            place=PlaceOut.model_validate(place),
+            responses=len(answers[place.id]),
+            shares={
+                question.id: _share(answers[place.id], question)
+                for question in found.questions
+                if question.leading
+            },
+        )
+        for place in sorted(places.values(), key=lambda place: place.name_ru)
+    ]
+
+
+def _comparable(content: SurveyContent) -> dict[UUID, tuple[bool, frozenset[UUID]]]:
+    """What must be the same for two shares to mean the same."""
+    return {
+        question.id: (
+            question.type == QuestionType.MULTIPLE_CHOICE,
+            frozenset(option.id for option in question.options),
+        )
+        for question in _questions(content)
+        if question.options
+    }
+
+
+def _compare(
+    session: Session,
+    actor: User,
+    assignment: SurveyAssignment,
+    audience: Audience,
+    found: Results,
+    compare_with: UUID | None,
+) -> None:
+    """Adds an earlier survey that asked some of the same questions.
+
+    A copy of a survey and its new versions keep the ids of the questions. Only finished
+    surveys count, and only those whose results this reader could open on their own.
+    """
+    ours = _comparable(SurveyContent.model_validate(assignment.version.content))
+    finished = or_(
+        SurveyAssignment.status == AssignmentStatus.CLOSED, SurveyAssignment.due_at <= now()
+    )
+    earlier = {}
+    for summary in _summaries(
+        session,
+        actor,
+        audience,
+        SurveyAssignment.id != assignment.id,
+        SurveyAssignment.opens_at < assignment.opens_at,
+        finished,
+    ):
+        if summary.hidden or not summary.submitted:
+            continue
+        if audience.is_narrowed and not summary.detailed:
+            continue
+        other = _assignment(session, summary.id)
+        theirs = _comparable(SurveyContent.model_validate(other.version.content))
+        same = {id_ for id_, options in ours.items() if theirs.get(id_) == options}
+        if same:
+            earlier[summary.id] = (summary, other, same)
+    found.earlier = [
+        EarlierSurvey(id=id_, title=summary.title, opened_at=summary.opens_at)
+        for id_, (summary, _, _) in earlier.items()
+    ]
+    chosen = earlier.get(compare_with) if compare_with else next(iter(earlier.values()), None)
+    if not chosen:
+        if compare_with:
+            raise AppError(404, "not_found", "Nothing to compare with")
+        return
+    summary, other, same = chosen
+    found.compared_with = other.id
+    answers = _answers(session, other, audience)
+    for question in found.questions:
+        if question.id in same and question.leading:
+            share = _share(answers, question)
+            question.before = share if share.answered else None
+    if summary.detailed:
+        audit.record(session, "results.viewed", "assignment", other.id, actor=actor.id)
+
+
+def view(
+    session: Session,
+    actor: User,
+    assignment_id: UUID,
+    audience: Audience,
+    compare_with: UUID | None = None,
+) -> Results:
     _, found = results(session, actor, assignment_id, audience)
+    if not found.hidden:
+        assignment = _assignment(session, assignment_id)
+        if found.detailed:
+            found.districts = _by_district(session, assignment, audience, found)
+        _compare(session, actor, assignment, audience, found, compare_with)
     if found.detailed:
         audit.record(session, "results.viewed", "assignment", assignment_id, actor=actor.id)
-        session.commit()
+    session.commit()
     for question in found.questions:
         question.texts = question.texts and question.texts[:SHOWN_TEXTS]
     return found

@@ -14,6 +14,8 @@ const TONES: Record<string, "ok" | "warn" | "bad" | "info"> = {
   REJECTED: "bad",
   SUSPENDED: "bad",
   missed: "bad",
+  STUCK: "bad",
+  SLOW: "warn",
   DRAFT: "info",
   INVITED: "info",
   planned: "info",

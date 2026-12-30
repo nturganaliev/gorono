@@ -9,8 +9,8 @@ from pydantic import BaseModel
 from app.models.enums import AnonymityMode, AssignmentStatus, Role
 from app.schemas.assignment import Answers
 from app.schemas.common import Input
-from app.schemas.organization import PublicSchool
-from app.schemas.survey import Line, QuestionType, SurveyContent
+from app.schemas.organization import PlaceOut, PublicSchool
+from app.schemas.survey import Line, QuestionType, Scale, SurveyContent
 
 
 class Hidden(StrEnum):
@@ -38,8 +38,14 @@ class ResultsSummary(BaseModel):
 
 
 class OptionCount(BaseModel):
+    id: UUID
     text: Line
     count: int
+
+
+class Share(BaseModel):
+    answered: int
+    count: int  # of them, for one of the leading options
 
 
 class QuestionResults(BaseModel):
@@ -50,11 +56,31 @@ class QuestionResults(BaseModel):
     options: list[OptionCount]
     # None: the reader may not see written answers. Otherwise the first ones, sorted.
     texts: list[str] | None
+    scale: Scale | None
+    # The options whose share speaks for the question: the good ones of a scale, otherwise
+    # the most frequent one. Empty for written answers and while nobody has answered.
+    leading: list[UUID]
+    before: Share | None = None  # in the earlier survey, if it had the same question
+
+
+class DistrictResults(BaseModel):
+    place: PlaceOut
+    responses: int
+    shares: dict[UUID, Share]  # by question, for those with leading options
+
+
+class EarlierSurvey(BaseModel):
+    id: UUID
+    title: Line
+    opened_at: datetime
 
 
 class Results(ResultsSummary):
     responses: int
     questions: list[QuestionResults]
+    districts: list[DistrictResults] = []  # only for a reader who may narrow the results
+    earlier: list[EarlierSurvey] = []  # with some of the same questions, the latest first
+    compared_with: UUID | None = None
 
 
 class AnswerRow(BaseModel):

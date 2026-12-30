@@ -43,14 +43,8 @@ class ReadySurvey(BaseModel):
 
 
 class Overview(BaseModel):
-    """How the work is going and what needs an administrator's attention."""
+    """The surveys that go on, wait to start or wait to be assigned."""
 
-    active_schools: int
-    staffed_schools: int  # of them, with at least one of the staff below
-    staff: int  # everyone approved but administrators
-
-    waiting: int  # for approval
-    invited: int  # and not signed in yet
     surveys: list[CurrentSurvey]
     planned: list[CurrentSurvey]  # not open yet
     ready: list[ReadySurvey]

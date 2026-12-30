@@ -5,7 +5,8 @@ import { afterEach, expect, test, vi } from "vitest";
 import ru from "../../../messages/ru.json";
 import ResultsPage from "@/app/[locale]/admin/results/page";
 import AssignmentResultsPage from "@/app/[locale]/admin/results/[id]/page";
-import { query, type Results } from "@/lib/results";
+import { query, type QuestionResults, type Results } from "@/lib/results";
+import { AnswersBoard } from "./answers-board";
 import { QuestionResult } from "./question-result";
 
 vi.mock("@/i18n/navigation", () => ({ Link: "a" }));
@@ -35,7 +36,11 @@ const base: Results = {
   hidden: "NOT_CLOSED",
   responses: 0,
   questions: [],
+  districts: [],
+  earlier: [],
+  compared_with: null,
 };
+const plain = { scale: null, leading: [], before: null };
 
 function show(page: ReactNode, answers: Record<string, unknown> = {}) {
   const requests: string[] = [];
@@ -84,17 +89,29 @@ test("filtering applies to the totals, the people and the downloads", async () =
 
 test("numbers are written next to the bars", () => {
   const options = [
-    { text: text("Да"), count: 2 },
-    { text: text("Нет"), count: 1 },
+    { id: "y", text: text("Да"), count: 2 },
+    { id: "n", text: text("Нет"), count: 1 },
   ];
-  const question = { id: "q", type: "SINGLE_CHOICE", text: text("Удобно?"), texts: null } as const;
+  const question = {
+    id: "q",
+    type: "SINGLE_CHOICE",
+    text: text("Удобно?"),
+    texts: null,
+    ...plain,
+  } as const;
   show(<QuestionResult question={{ ...question, answered: 3, options }} />);
   screen.getByText("2 · 67%");
   screen.getByText("1 · 33%");
 });
 
 test("written answers say when the list is cut", () => {
-  const question = { id: "q", type: "LONG_TEXT", text: text("Почему?"), options: [] } as const;
+  const question = {
+    id: "q",
+    type: "LONG_TEXT",
+    text: text("Почему?"),
+    options: [],
+    ...plain,
+  } as const;
   const { rerender } = render(<div />);
   rerender(
     <NextIntlClientProvider locale="ru" messages={ru}>
@@ -126,4 +143,77 @@ test("the Excel report is downloaded from the list, when there is one", async ()
   await vi.waitFor(() => expect(requests).toContain(file("n", "answers")));
   fireEvent.click(screen.getByRole("button", { name: "Excel: closed" }));
   await vi.waitFor(() => expect(requests).toContain(file("c", "summary")));
+});
+
+const scaled = (id: string, name: string, bad: number, good: number): QuestionResults => ({
+  id,
+  type: "SINGLE_CHOICE",
+  text: text(name),
+  answered: bad + good,
+  options: [
+    { id: `${id}-bad`, text: text("Плохо"), count: bad },
+    { id: `${id}-good`, text: text("Хорошо"), count: good },
+  ],
+  texts: null,
+  scale: "BEST_LAST",
+  leading: [`${id}-good`],
+  before: null,
+});
+
+test("each question gets the picture that suits its type", async () => {
+  const place = (id: string, name: string) => ({ id, parent_id: "o", name_ru: name, name_ky: "" });
+  const heat = { ...scaled("q1", "Тепло?", 1, 3), before: { answered: 4, count: 4 } };
+  const internet = scaled("q2", "Есть интернет?", 3, 1);
+  const free: QuestionResults = {
+    ...plain,
+    id: "q3",
+    type: "LONG_TEXT",
+    text: text("Что изменить?"),
+    answered: 1,
+    options: [],
+    texts: ["Крышу"],
+  };
+  const old = { id: "old", title: text("Опрос"), opened_at: "2025-12-01T00:00:00Z" };
+  const older = { ...old, id: "older", opened_at: "2024-12-01T00:00:00Z" };
+  const results: Results = {
+    ...base,
+    hidden: null,
+    questions: [heat, internet, free],
+    districts: [
+      { place: place("a", "Ближний"), responses: 2, shares: { q1: { answered: 2, count: 1 } } },
+      { place: place("b", "Дальний"), responses: 2, shares: { q1: { answered: 2, count: 2 } } },
+    ],
+    earlier: [old, older],
+    compared_with: "old",
+  };
+  const onCompare = vi.fn();
+  show(<AnswersBoard results={results} onCompare={onCompare} />);
+  expect(screen.getByRole("status").textContent).toBe(
+    "Главное. Хуже всего: «Есть интернет?» — 25% хороших ответов. Лучше всего: «Тепло?» — 75%.",
+  );
+  // Both questions have the same answers, so one legend serves them.
+  expect(screen.getAllByText("Плохо", { selector: ".legend span" })).toHaveLength(1);
+  const parts = document.querySelectorAll<HTMLElement>("details:first-of-type .parts > span");
+  expect([...parts].map(({ dataset, title }) => [dataset.tint, title])).toEqual([
+    ["bad-2", "Плохо: 1 · 25%"],
+    ["good-2", "Хорошо: 3 · 75%"],
+  ]);
+  screen.getByText("Крышу");
+  const row = screen.getByRole("row", { name: /Тепло/ });
+  expect(row.textContent).toBe("Тепло?50%100%");
+  screen.getByText(
+    (_, node) => node?.className === "value" && node.textContent === "100% → 75% −25",
+  );
+  screen.getByText(ru.Results.isNew); // the second question was not there before
+  fireEvent.change(screen.getByLabelText(ru.Results.compareWith), { target: { value: "older" } });
+  expect(onCompare).toHaveBeenCalledWith("older");
+});
+
+test("a survey without marked answers says nothing about good and bad", () => {
+  const question = { ...scaled("q", "Чей класс?", 3, 1), scale: null, leading: ["q-bad"] };
+  show(<AnswersBoard results={{ ...base, questions: [question] }} onCompare={() => {}} />);
+  expect(screen.queryByText(/Главное/)).toBeNull();
+  screen.getByText("75%", { selector: "summary .value" });
+  expect(screen.getByText(ru.Results.setScales).getAttribute("href")).toBe("/admin/surveys/s");
+  screen.getByText(ru.Results.noEarlier);
 });
