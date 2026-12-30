@@ -16,7 +16,7 @@ const survey: Survey = {
   anonymity_mode: "IDENTIFIED",
   status: "DRAFT",
   assessment_type: "SURVEY",
-  marking: { points: {}, correct: [] },
+  marking: { points: {}, correct: [], partial_credit: false, review: "AFTER_END" },
   revision: 1,
   has_unpublished_changes: true,
   problems: [],
@@ -147,7 +147,9 @@ test("questions from Excel are shown first and added when confirmed", async () =
     number: 2,
     text: added.text,
     options: [{ ru: "да", ky: "" }],
+    type: "SINGLE_CHOICE",
     points: [0],
+    correct: [],
     problems: [],
   };
   const bad = { ...row, number: 3, problems: ["formula", "too_few_options"], state: "INVALID" };
@@ -227,4 +229,47 @@ test("a question can keep its order only when the survey shuffles the options", 
   const { content } = requests[0]!.body as { content: Survey["content"] };
   expect(content.shuffle_options).toBe(true);
   expect(content.sections[0]!.questions[0]!.keep_order).toBe(true);
+});
+
+test("correct answers of a test are marked in the editor and sent apart from the questions", async () => {
+  cleanup();
+  backend(() => [200, { ...survey, assessment_type: "TEST" }]);
+  const empty = { ...survey.content, sections: [newSection()] };
+  render(
+    <NextIntlClientProvider locale="ru" messages={ru}>
+      <SurveyEditor
+        initial={{ ...survey, assessment_type: "TEST", content: empty }}
+        reload={() => {}}
+      />
+    </NextIntlClientProvider>,
+  );
+  expect(screen.queryByLabelText(T.anonymity)).toBeNull();
+  click(T.addQuestion);
+  const types = [...(screen.getByLabelText(T.type) as HTMLSelectElement).options];
+  expect(types.map(({ value }) => value)).toEqual(["SINGLE_CHOICE", "DROPDOWN", "MULTIPLE_CHOICE"]);
+  expect(screen.queryByLabelText(T.scale)).toBeNull();
+  const mark = (number: number) =>
+    screen.getByLabelText(`${T.correct}: Вариант ${number}`) as HTMLInputElement;
+  fireEvent.click(mark(1));
+  fireEvent.click(mark(2)); // only one can be correct
+  expect([mark(1).checked, mark(2).checked]).toEqual([false, true]);
+  fireEvent.change(screen.getByLabelText(T.type), { target: { value: "MULTIPLE_CHOICE" } });
+  fireEvent.click(mark(4));
+  click(`${T.up}: Вариант 4`);
+  fireEvent.click(screen.getByRole("checkbox", { name: new RegExp(`^${T.partial}`) }));
+  fireEvent.change(screen.getByLabelText(T.review), { target: { value: "NEVER" } });
+
+  click(T.save);
+  await screen.findByText(new RegExp(T.saved));
+  const { content, marking } = requests[0]!.body as {
+    content: Survey["content"];
+    marking: Survey["marking"];
+  };
+  const options = content.sections[0]!.questions[0]!.options.map(({ id }) => id);
+  expect(marking).toEqual({
+    correct: [options[1], options[2]],
+    partial_credit: true,
+    review: "NEVER",
+  });
+  expect(JSON.stringify(content)).not.toContain("correct");
 });

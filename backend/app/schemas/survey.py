@@ -167,6 +167,13 @@ def problems(content: SurveyContent) -> list[Problem]:
     return found
 
 
+class Review(StrEnum):
+    """Whether those who took a test get to see the correct answers."""
+
+    AFTER_END = "AFTER_END"  # once nobody can take it any more
+    NEVER = "NEVER"
+
+
 class Marking(Input):
     """How answers are counted, by option id. Kept out of SurveyContent, which respondents see."""
 
@@ -174,6 +181,9 @@ class Marking(Input):
     points: dict[UUID, Annotated[int, Field(ge=0, le=1000)]] = Field(default_factory=dict)
     # Tests: the correct options of all questions.
     correct: set[UUID] = Field(default_factory=set)
+    # Tests: a part of the point for some of several correct answers (ADR 0021).
+    partial_credit: bool = False
+    review: Review = Review.AFTER_END
 
 
 def markable(type_: AssessmentType, content: SurveyContent) -> set[UUID]:
@@ -210,7 +220,20 @@ def marking_problems(
     return found
 
 
-RowProblem = ProblemCode | Literal["formula", "date", "too_long", "option_gap"]
+RowProblem = (
+    ProblemCode
+    | Literal[
+        "formula",
+        "date",
+        "too_long",
+        "option_gap",
+        "type_unknown",
+        "letters_unknown",
+        "letters_cyrillic",
+        "letters_empty",
+        "answer_differs",
+    ]
+)
 
 
 class RowState(StrEnum):
@@ -226,7 +249,9 @@ class ImportedRow(BaseModel):
     number: int
     text: Line
     options: list[Line]
+    type: QuestionType
     points: list[int]  # of the options, or empty
+    correct: list[int]  # places of the correct options, in a test
     problems: list[RowProblem]
     state: RowState
 

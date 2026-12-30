@@ -74,7 +74,9 @@ function List({ filter }: { filter: Record<string, string | null> }) {
               <td>
                 <Link href={`/admin/results/${item.id}`}>{anyText(item.title, locale)}</Link>
                 <br />
-                {t(`Anonymity.${item.anonymity_mode}`)}
+                {item.assessment_type === "TEST"
+                  ? t("AssessmentType.TEST")
+                  : t(`Anonymity.${item.anonymity_mode}`)}
                 {item.channel === "PUBLIC" && ` · ${t("Assign.publicLink")}`}
               </td>
               <td data-label={t("Results.opened")}>{formatDateTime(item.opens_at)}</td>

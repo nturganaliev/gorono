@@ -62,6 +62,7 @@ export default function AssignmentResultsPage() {
           content={person.content}
           language={languageFor(person.content, locale)}
           answers={person.answers}
+          correct={person.correct}
         />
       </>
     );
@@ -101,10 +102,15 @@ export default function AssignmentResultsPage() {
                 <dd>
                   {formatNumber(data.average.percent)}%
                   <div className="detail">
-                    {t("Results.averageDetail", {
-                      points: formatNumber(data.average.points),
-                      maximum: formatNumber(data.average.maximum),
-                    })}
+                    {t(
+                      data.assessment_type === "TEST"
+                        ? "Results.testDetail"
+                        : "Results.averageDetail",
+                      {
+                        points: formatNumber(data.average.points),
+                        maximum: formatNumber(data.average.maximum),
+                      },
+                    )}
                   </div>
                 </dd>
               </div>
@@ -164,6 +170,7 @@ function Heading({ results }: { results: Results }) {
       <h1>{anyText(results.title, locale)}</h1>
       <p className="lead">
         {[
+          results.assessment_type === "TEST" && t("AssessmentType.TEST"),
           results.channel === "PUBLIC" && t("Assign.publicLink"),
           t("Surveys.version", { number: results.version_number }),
           t(`AssignmentStatus.${results.status}`),

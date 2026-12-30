@@ -17,9 +17,10 @@ from app.models import (
     AssignmentRecipient,
     SurveyAssignment,
     SurveyResponse,
+    SurveyVersion,
     User,
 )
-from app.models.enums import AnonymityMode, AssignmentStatus, Progress
+from app.models.enums import AnonymityMode, AssessmentType, AssignmentStatus, Progress
 from app.schemas.assignment import (
     AnswerProblem,
     Answers,
@@ -27,10 +28,12 @@ from app.schemas.assignment import (
     MyAssignment,
     MyAssignmentDetail,
     ResponseOut,
+    ReviewState,
     SubmittedResponse,
 )
-from app.schemas.survey import Line, Question, QuestionType, SurveyContent
+from app.schemas.survey import Line, Marking, Question, QuestionType, Review, SurveyContent
 from app.services.option_order import Order, arranged, order_for
+from app.services.scoring import TestScoring
 
 MAX_LENGTH = {QuestionType.SHORT_TEXT: 1000, QuestionType.LONG_TEXT: 5000}
 
@@ -56,6 +59,41 @@ def time_refusal(assignment: SurveyAssignment, *, started: bool) -> AppError | N
     return None
 
 
+def is_over(assignment: SurveyAssignment) -> bool:
+    """Whether not even a late answer can arrive any more."""
+    return assignment.status == AssignmentStatus.CLOSED or bool(
+        assignment.due_at and assignment.due_at + GRACE <= now()
+    )
+
+
+def _is_test(assignment: SurveyAssignment) -> bool:
+    return assignment.version.survey.assessment_type == AssessmentType.TEST
+
+
+def _shows_scores(recipient: AssignmentRecipient) -> bool:
+    """Not while another attempt is left: comparing the scores would give the answers away."""
+    most = recipient.assignment.max_attempts
+    return is_over(recipient.assignment) or bool(most and recipient.attempts_used >= most)
+
+
+def _review(session: Session, assignment: SurveyAssignment) -> ReviewState | None:
+    """The correct answers stay hidden while anybody else is still to take the same test."""
+    if not _is_test(assignment):
+        return None
+    if Marking.model_validate(assignment.version.marking).review == Review.NEVER:
+        return ReviewState.NEVER
+    others = session.scalars(
+        select(SurveyAssignment)
+        .join(SurveyAssignment.version)
+        .where(
+            SurveyVersion.survey_id == assignment.version.survey_id,
+            SurveyAssignment.status != AssignmentStatus.CLOSED,
+        )
+    )
+    over = is_over(assignment) and all(is_over(other) for other in others)
+    return ReviewState.OPEN if over else ReviewState.LATER
+
+
 def _refusal(recipient: AssignmentRecipient, *, started: bool) -> AppError | None:
     assignment = recipient.assignment
     refusal = time_refusal(assignment, started=started)
@@ -72,6 +110,7 @@ def _summary(recipient: AssignmentRecipient, *, has_draft: bool) -> MyAssignment
     return MyAssignment(
         id=assignment.id,
         title=Line.model_validate(assignment.version.content["title"]),
+        assessment_type=assignment.version.survey.assessment_type,
         anonymity_mode=assignment.version.anonymity_mode,
         status=assignment.status,
         due_at=assignment.due_at,
@@ -86,7 +125,11 @@ def mine(session: Session, user: User) -> list[MyAssignment]:
     query = (
         select(AssignmentRecipient)
         .join(AssignmentRecipient.assignment)
-        .options(joinedload(AssignmentRecipient.assignment).joinedload(SurveyAssignment.version))
+        .options(
+            joinedload(AssignmentRecipient.assignment)
+            .joinedload(SurveyAssignment.version)
+            .joinedload(SurveyVersion.survey)
+        )
         .where(AssignmentRecipient.user_id == user.id, SurveyAssignment.opens_at <= now())
         .order_by(SurveyAssignment.opens_at.desc(), SurveyAssignment.id)
     )
@@ -121,6 +164,14 @@ def _content(recipient: AssignmentRecipient) -> SurveyContent:
     return SurveyContent.model_validate(recipient.assignment.version.content)
 
 
+def _scoring(recipient: AssignmentRecipient) -> TestScoring | None:
+    """Only if this person may see what a test has earned. Surveys never tell."""
+    if not _is_test(recipient.assignment) or not _shows_scores(recipient):
+        return None
+    marking = Marking.model_validate(recipient.assignment.version.marking)
+    return TestScoring(_content(recipient), marking)
+
+
 def _order(recipient: AssignmentRecipient) -> Order:
     """For the attempt that comes next, or that has been started."""
     return order_for(
@@ -136,13 +187,23 @@ def detail(session: Session, user: User, assignment_id: UUID) -> MyAssignmentDet
     own = _own(session, recipient)
     draft = next((r for r in own if not r.submitted_at), None)
     due_at = recipient.assignment.due_at
+    scoring = _scoring(recipient)
     return MyAssignmentDetail(
         **_summary(recipient, has_draft=bool(draft)).__dict__,
         content=arranged(_content(recipient), draft.option_order if draft else _order(recipient)),
         draft=draft.answers if draft else {},
         seconds_left=int((due_at - now()).total_seconds()) if due_at else None,
         grace_seconds=int(GRACE.total_seconds()),
-        responses=[SubmittedResponse.model_validate(r) for r in own if r.submitted_at],
+        responses=[
+            SubmittedResponse(
+                attempt_number=r.attempt_number,
+                submitted_at=r.submitted_at,
+                score=scoring.of(r.answers) if scoring else None,
+            )
+            for r in own
+            if r.submitted_at
+        ],
+        review=_review(session, recipient.assignment),
     )
 
 
@@ -151,7 +212,18 @@ def submitted(session: Session, user: User, assignment_id: UUID, attempt: int) -
     for response in _own(session, recipient):
         if response.attempt_number == attempt and response.submitted_at:
             content = arranged(_content(recipient), response.option_order)
-            return ResponseOut.model_validate({"content": content, "answers": response.answers})
+            scoring = _scoring(recipient)
+            is_open = _review(session, recipient.assignment) == ReviewState.OPEN
+            return ResponseOut.model_validate(
+                {
+                    "content": content,
+                    "answers": response.answers,
+                    "score": scoring.of(response.answers) if scoring else None,
+                    "correct": sorted(id_ for ids in scoring.correct.values() for id_ in ids)
+                    if scoring and is_open
+                    else None,
+                }
+            )
     raise AppError(404, "not_found", "Answer not found")
 
 

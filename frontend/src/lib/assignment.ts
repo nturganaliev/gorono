@@ -1,5 +1,5 @@
 import type messages from "../../messages/ru.json";
-import type { Answers, Content, SurveySettings, Text } from "./survey";
+import type { Answers, AssessmentType, Content, SurveySettings, Text } from "./survey";
 import type { Role } from "./types";
 
 export type AssignmentStatus = keyof typeof messages.AssignmentStatus;
@@ -26,9 +26,12 @@ export type Assignment = {
   submitted: number;
 };
 
+export type Score = { points: number; maximum: number; percent: number | null };
+
 export type MyAssignment = {
   id: string;
   title: Text;
+  assessment_type: AssessmentType;
   anonymity_mode: SurveySettings["anonymity_mode"];
   status: AssignmentStatus;
   due_at: string | null;
@@ -44,7 +47,18 @@ export type MyAssignmentDetail = MyAssignment & {
   seconds_left: number | null;
   /** How long after the end a started answer is still accepted. */
   grace_seconds: number;
-  responses: { attempt_number: number; submitted_at: string }[];
+  /** The score only for a test, once it cannot help with another attempt. */
+  responses: { attempt_number: number; submitted_at: string; score: Score | null }[];
+  /** Of the correct answers; null for a survey. */
+  review: "OPEN" | "LATER" | "NEVER" | null;
+};
+
+/** One sent answer, with the correct ones as soon as they may be seen. */
+export type SentAnswer = {
+  content: Content;
+  answers: Answers;
+  score: Score | null;
+  correct: string[] | null;
 };
 
 export type AnswerProblem = { question_id: string; code: "required" | "invalid" };

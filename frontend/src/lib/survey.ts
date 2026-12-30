@@ -9,6 +9,8 @@ export type Option = {
   text: Text;
   /** Only in the editor (see `withPoints`); null while the field is empty. */
   points?: number | null;
+  /** Only in the editor of a test. */
+  correct?: boolean;
 };
 export type Question = {
   id: string;
@@ -41,6 +43,7 @@ export type SurveySettings = {
 export type SurveySummary = SurveySettings & {
   id: string;
   title: Text;
+  assessment_type: AssessmentType;
   status: keyof typeof messages.SurveyStatus;
   has_unpublished_changes: boolean;
   can_unpublish: boolean;
@@ -51,11 +54,13 @@ export type SurveySummary = SurveySettings & {
   }[];
 };
 /** Scores by option id. The server never sends them to those who answer. */
-export type Marking = { points: Record<string, number>; correct: string[] };
+export type Marking = TestRules & { points: Record<string, number>; correct: string[] };
+/** How a test is counted, and whether its correct answers are shown afterwards. */
+export type TestRules = { partial_credit: boolean; review: keyof typeof messages.Review };
+export type AssessmentType = "SURVEY" | "TEST";
 export type Survey = Omit<SurveySummary, "title" | "can_unpublish"> & {
   /** What keeps the saved draft from being published. */
   problems: Problem[];
-  assessment_type: "SURVEY" | "TEST";
   revision: number;
   content: Content;
   marking: Marking;
@@ -84,16 +89,18 @@ export const isChoice = (type: QuestionType) => type !== "SHORT_TEXT" && type !=
 /** Only one answer can be better or worse than another. */
 export const canHaveScale = (type: QuestionType) => type === "SINGLE_CHOICE" || type === "DROPDOWN";
 
-/** The editor keeps the points with the options, so that they are moved and copied together. */
-export const withPoints = ({ content, marking }: Survey): Content => ({
+/** The editor keeps the marking with the options, so that they are moved and copied together. */
+export const withMarking = ({ content, marking }: Survey): Content => ({
   ...content,
   sections: content.sections.map((section) => ({
     ...section,
     questions: section.questions.map((question) => ({
       ...question,
-      options: question.options.map((option) =>
-        option.id in marking.points ? { ...option, points: marking.points[option.id] } : option,
-      ),
+      options: question.options.map((option) => ({
+        ...option,
+        ...(option.id in marking.points && { points: marking.points[option.id] }),
+        ...(marking.correct.includes(option.id) && { correct: true }),
+      })),
     })),
   })),
 });
@@ -101,20 +108,22 @@ export const withPoints = ({ content, marking }: Survey): Content => ({
 export const hasPoints = ({ type, options }: Question) =>
   canHaveScale(type) && options.some(({ points }) => points !== undefined);
 
-/** The reverse: the content as the server knows it, and the points apart from it. */
-export function splitPoints(edited: Content) {
+/** The reverse: the content as the server knows it, and the marking apart from it. */
+export function splitMarking(edited: Content) {
   const points: Marking["points"] = {};
+  const correct: string[] = [];
   const sections = edited.sections.map((section) => ({
     ...section,
     questions: section.questions.map((question) => ({
       ...question,
-      options: question.options.map(({ points: value, ...option }) => {
+      options: question.options.map(({ points: value, correct: isCorrect, ...option }) => {
         if (canHaveScale(question.type) && typeof value === "number") points[option.id] = value;
+        if (isCorrect) correct.push(option.id);
         return option;
       }),
     })),
   }));
-  return { content: { ...edited, sections }, points };
+  return { content: { ...edited, sections }, points, correct };
 }
 
 /** A random UUID. Browsers offer randomUUID only over HTTPS and on localhost. */
@@ -135,6 +144,11 @@ export const newQuestion = (): Question => ({
   hint: emptyText(),
   required: true,
   options: [],
+});
+export const newTestQuestion = (): Question => ({
+  ...newQuestion(),
+  type: "SINGLE_CHOICE",
+  options: [newOption(), newOption(), newOption(), newOption()],
 });
 export const newSection = (): Section => ({
   id: newId(),
@@ -209,7 +223,10 @@ export type ImportedRow = {
   number: number;
   text: Text;
   options: Text[];
+  type: QuestionType;
   points: number[];
+  /** The places of the correct options in a test. */
+  correct: number[];
   problems: (Problem["code"] | keyof typeof messages.QuestionImport.problem)[];
   state: keyof typeof messages.QuestionImport.state | "INVALID";
 };

@@ -64,6 +64,8 @@ export const GROUPS = [
       {
         title: "Texts.parts.kinds",
         holds: [
+          "AssessmentType.",
+          "Review.",
           "QuestionType.",
           "Scale.",
           "SurveyKind.",

@@ -1,5 +1,6 @@
 """Scores and correct answers: kept with the survey, never shown to those who answer."""
 
+from collections.abc import Iterator
 from typing import Any
 
 import pytest
@@ -18,6 +19,17 @@ from tests.world import API, World
 
 def ids(item: Json) -> list[str]:
     return [option["id"] for option in item["options"]]
+
+
+def fields(found: Any) -> Iterator[tuple[str, Any]]:
+    """Every name with its value, however deep."""
+    if isinstance(found, list):
+        for item in found:
+            yield from fields(item)
+    if isinstance(found, dict):
+        for name, value in found.items():
+            yield name, value
+            yield from fields(value)
 
 
 def scores(item: Json) -> Json:
@@ -156,8 +168,15 @@ def test_nobody_who_answers_receives_the_marking(world: World) -> None:
         ]
         for answer in seen:
             assert answer.is_success, answer.text
-            for word in ("marking", "correct", "points"):
-                assert word not in answer.text, answer.request.url
+            if answer.status_code == 204:
+                continue
+            assert "marking" not in answer.text, answer.request.url
+            # The test itself goes on until 2095, so only the score of the sent answer is shown.
+            for word in ("correct", "points"):
+                found = [value for key, value in fields(answer.json()) if key == word]
+                assert set(found) <= ({0, None} if word == "points" else {None})
+            if answer in seen[:5]:
+                assert "points" not in answer.text, answer.request.url
         for client in (teacher, director):
             for path in ("", f"/{id_}", f"/{id_}/versions/1"):
                 assert client.get(f"{SURVEYS}{path}").status_code == 403

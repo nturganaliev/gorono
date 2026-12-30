@@ -1,10 +1,18 @@
 from datetime import datetime
+from enum import StrEnum
 from typing import Annotated, Literal
 from uuid import UUID
 
 from pydantic import AwareDatetime, BaseModel, Field, model_validator
 
-from app.models.enums import AnonymityMode, AssignmentChannel, AssignmentStatus, Progress, Role
+from app.models.enums import (
+    AnonymityMode,
+    AssessmentType,
+    AssignmentChannel,
+    AssignmentStatus,
+    Progress,
+    Role,
+)
 from app.schemas.common import Input, Output
 from app.schemas.organization import RespondentRole
 from app.schemas.survey import Line, SurveyContent
@@ -83,6 +91,7 @@ class AssignmentOut(Output):
 class MyAssignment(BaseModel):
     id: UUID
     title: Line
+    assessment_type: AssessmentType
     anonymity_mode: AnonymityMode
     status: AssignmentStatus
     due_at: datetime | None
@@ -95,14 +104,31 @@ class MyAssignment(BaseModel):
 Answers = dict[UUID, str | list[UUID]]
 
 
-class SubmittedResponse(Output):
+class Score(BaseModel):
+    """What one person's answer has earned."""
+
+    points: int | float  # whole, unless a test gives a part of a point
+    maximum: int  # in a survey, for the questions they answered
+    percent: float | None  # None: no answered question has points
+
+
+class SubmittedResponse(BaseModel):
     attempt_number: int
     submitted_at: datetime
+    score: Score | None = None  # only for a test, once it can no longer help the next attempt
 
 
 class ResponseOut(BaseModel):
     content: SurveyContent  # with the options in the order of that attempt
     answers: Answers
+    score: Score | None = None
+    correct: list[UUID] | None = None  # only while the review of a test is open
+
+
+class ReviewState(StrEnum):
+    OPEN = "OPEN"
+    LATER = "LATER"
+    NEVER = "NEVER"
 
 
 class MyAssignmentDetail(MyAssignment):
@@ -112,6 +138,7 @@ class MyAssignmentDetail(MyAssignment):
     seconds_left: int | None  # until the end; None: no end
     grace_seconds: int  # how long after the end a started answer is still accepted
     responses: list[SubmittedResponse]
+    review: ReviewState | None  # of the correct answers; None: not a test
 
 
 class AnswersInput(Input):

@@ -71,7 +71,14 @@ export default function SurveysPage() {
                       </>
                     )}
                   </td>
-                  <td>{t(`SurveyKind.${survey.kind}`)}</td>
+                  <td>
+                    {survey.assessment_type === "TEST" && (
+                      <div>
+                        <strong>{t("AssessmentType.TEST")}</strong>
+                      </div>
+                    )}
+                    {t(`SurveyKind.${survey.kind}`)}
+                  </td>
                   <td>{t(`Anonymity.${survey.anonymity_mode}`)}</td>
                   <td>
                     <Pill state={survey.status}>{t(`SurveyStatus.${survey.status}`)}</Pill>

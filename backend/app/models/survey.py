@@ -30,6 +30,8 @@ class SurveyVersion(Entity):
     marking: Mapped[dict[str, Any]] = mapped_column(JSONB, server_default=text("'{}'::jsonb"))
     published_by: Mapped[UUID]
 
+    survey: Mapped["Survey"] = relationship(viewonly=True)
+
 
 class Survey(Entity):
     """The lasting identity of a survey, plus the draft of its next version."""

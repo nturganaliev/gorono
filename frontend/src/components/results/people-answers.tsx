@@ -73,6 +73,12 @@ export function PeopleAnswers({ path, filter, busy, onOpen }: Props) {
               {scored && (
                 <td data-label={t("Results.score")}>
                   <ScoreText score={row.score} />
+                  {row.counted === false && (
+                    <>
+                      <br />
+                      <small className="muted">{t("Results.counted")}</small>
+                    </>
+                  )}
                 </td>
               )}
               <td>

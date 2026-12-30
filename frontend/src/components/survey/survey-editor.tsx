@@ -12,6 +12,7 @@ import {
   moveQuestion,
   newQuestion,
   newSection,
+  newTestQuestion,
   type Answers,
   type Content,
   type Language,
@@ -21,9 +22,10 @@ import {
   type Section,
   type Survey,
   type SurveySettings,
-  splitPoints,
+  type TestRules,
+  splitMarking,
   type Version,
-  withPoints,
+  withMarking,
 } from "@/lib/survey";
 import { Link } from "@/i18n/navigation";
 import { useLeaveWarning } from "@/lib/use-leave-warning";
@@ -32,6 +34,7 @@ import { ErrorMessage, Form, useAction } from "../form";
 import { ImportDialog } from "./import-dialog";
 import { QuestionEditor, type QuestionAction } from "./question-editor";
 import { SettingsFields } from "./settings-fields";
+import { TestRulesFields } from "./test-rules-fields";
 import { ProblemsDialog } from "./problems-dialog";
 import { LanguageChoice, SurveyForm } from "./survey-form";
 import { TextFields } from "./text-fields";
@@ -50,7 +53,9 @@ export function SurveyEditor({ initial, reload }: Props) {
   const locale = useLocale();
   const [saved, setSaved] = useState(initial);
   const [settings, setSettings] = useState<SurveySettings>(initial);
-  const [content, setContent] = useState(() => withPoints(initial));
+  const [content, setContent] = useState(() => withMarking(initial));
+  const [rules, setRules] = useState<TestRules>(initial.marking);
+  const isTest = saved.assessment_type === "TEST";
   const [dirty, setDirty] = useState(false);
   const [openId, setOpenId] = useState<string | null>(null);
   const [preview, setPreview] = useState<Content | null>(null);
@@ -122,7 +127,7 @@ export function SurveyEditor({ initial, reload }: Props) {
   }
 
   function addQuestion(section: Section) {
-    const question = newQuestion();
+    const question = isTest ? newTestQuestion() : newQuestion();
     changeSection({ ...section, questions: [...section.questions, question] });
     setOpenId(question.id);
     return question.id;
@@ -158,17 +163,17 @@ export function SurveyEditor({ initial, reload }: Props) {
   async function save(): Promise<Survey> {
     if (!dirty) return saved;
     const { code, kind, anonymity_mode } = settings;
-    const split = splitPoints(content);
+    const { content: plain, points, correct } = splitMarking(content);
+    const { partial_credit, review } = rules;
     const next = await apiFetch<Survey>(`/admin/surveys/${saved.id}`, {
       method: "PUT",
       body: {
         code,
         kind,
         anonymity_mode,
-        content: split.content,
+        content: plain,
         revision: saved.revision,
-        // The correct answers of a test are not edited here; not sent, they stay as they are.
-        ...(saved.assessment_type !== "TEST" && { marking: { points: split.points } }),
+        marking: isTest ? { correct, partial_credit, review } : { points },
       },
     });
     setSaved(next);
@@ -211,7 +216,7 @@ export function SurveyEditor({ initial, reload }: Props) {
     const added = survey.content.sections.flatMap((s) => s.questions);
     setConfirm(null);
     setSaved(survey);
-    setContent(withPoints(survey));
+    setContent(withMarking(survey));
     setProblems((old) => (old.length ? survey.problems : old));
     toast("questionsAdded", { count, skipped });
     const first = added.find((q) => !known.has(q.id));
@@ -225,7 +230,7 @@ export function SurveyEditor({ initial, reload }: Props) {
     });
 
   if (preview) {
-    return <Preview content={preview} onClose={() => setPreview(null)} />;
+    return <Preview content={preview} isTest={isTest} onClose={() => setPreview(null)} />;
   }
 
   const starts = content.sections.map((_, index) =>
@@ -239,6 +244,7 @@ export function SurveyEditor({ initial, reload }: Props) {
       <h1>{content.title[languageFor(content, locale)] || t("Surveys.untitled")}</h1>
       <div className="toolbar">
         <p role="status">
+          {isTest && `${t("AssessmentType.TEST")} · `}
           {t(`SurveyStatus.${saved.status}`)}
           {!archived && ` · ${dirty ? t("Editor.unsaved") : t("Editor.saved")}`}
         </p>
@@ -324,12 +330,22 @@ export function SurveyEditor({ initial, reload }: Props) {
               maxLength={5000}
             />
             <SettingsFields
+              isTest={isTest}
               value={settings}
               onChange={(value) => {
                 setSettings(value);
                 setDirty(true);
               }}
             />
+            {isTest && (
+              <TestRulesFields
+                value={rules}
+                onChange={(value) => {
+                  setRules(value);
+                  setDirty(true);
+                }}
+              />
+            )}
             <fieldset>
               <legend>{t("Editor.languages")}</legend>
               {routing.locales.map((language) => (
@@ -410,7 +426,7 @@ export function SurveyEditor({ initial, reload }: Props) {
                     open={openId === question.id}
                     invalid={invalid.has(question.id)}
                     shuffled={!!content.shuffle_options}
-                    canScore={saved.assessment_type !== "TEST"}
+                    isTest={isTest}
                     onChange={changeQuestion}
                     onAction={act}
                   />
@@ -523,7 +539,9 @@ function showPlace(id: string) {
   place.animate?.([light, light, { ...light, outlineColor: "transparent" }], 2500);
 }
 
-function Preview({ content, onClose }: { content: Content; onClose: () => void }) {
+type PreviewProps = { content: Content; isTest: boolean; onClose: () => void };
+
+function Preview({ content, isTest, onClose }: PreviewProps) {
   const t = useTranslations("Editor");
   const locale = useLocale();
   const [language, setLanguage] = useState(languageFor(content, locale));
@@ -536,7 +554,8 @@ function Preview({ content, onClose }: { content: Content; onClose: () => void }
     <>
       <div className="toolbar">
         <p role="status">
-          {t("previewNote")} {content.shuffle_options && t("previewShuffled")}
+          {t(isTest ? "testPreview" : "previewNote")}{" "}
+          {content.shuffle_options && t("previewShuffled")}
         </p>
         <div className="actions">
           <button type="button" onClick={onClose}>

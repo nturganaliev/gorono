@@ -45,10 +45,11 @@ export function QuestionNumbers({ question }: { question: QuestionResults }) {
             </tr>
           </thead>
           <tbody>
-            {options.map(({ text, count, points }, index) => (
+            {options.map(({ text, count, points, correct }, index) => (
               <tr key={index}>
                 <th scope="row">
                   {anyText(text, locale)}
+                  {correct && <strong className="right"> ✓ {t("correctOption")}</strong>}
                   {points != null && (
                     <span className="muted"> · {t("points", { count: points })}</span>
                   )}

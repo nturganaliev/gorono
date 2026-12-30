@@ -23,18 +23,12 @@ from app.schemas.survey import (
     SurveyContent,
 )
 from app.services import spreadsheet, surveys
-from app.services.question_formats import FORMATS, Parsed, QuestionFormat
+from app.services.question_formats import FORMATS, Parsed
 
 MAX_QUESTIONS = 200
 SHEETS = {Locale.ru: ("Вопросы", "Как заполнить"), Locale.ky: ("Суроолор", "Кантип толтуруу")}
 
 Text = tuple[str, ...]
-
-
-def _format(survey: Survey) -> QuestionFormat:
-    if survey.assessment_type not in FORMATS:
-        raise AppError(409, "import_unavailable", "Questions of this type cannot be imported yet")
-    return FORMATS[survey.assessment_type]
 
 
 def _survey(session: Session, survey_id: UUID) -> Survey:
@@ -49,7 +43,7 @@ def _survey(session: Session, survey_id: UUID) -> Survey:
 def template(session: Session, survey_id: UUID, locale: Locale) -> bytes:
     survey = _survey(session, survey_id)
     languages = SurveyContent.model_validate(survey.draft).languages
-    headings, lines = _format(survey).template(languages, locale)
+    headings, lines = FORMATS[survey.assessment_type].template(languages, locale)
     sheet, help_sheet = SHEETS[locale]
     return spreadsheet.template(sheet, headings, help_sheet, lines)
 
@@ -58,7 +52,7 @@ def _read(survey: Survey, data: bytes, with_points: bool) -> tuple[list[Parsed],
     """What every row says, and what would become of it in this draft."""
     content = SurveyContent.model_validate(survey.draft)
     languages = content.languages
-    form = _format(survey)
+    form = FORMATS[survey.assessment_type]
     rows = spreadsheet.read(
         data,
         form.columns(languages),
@@ -74,28 +68,36 @@ def _read(survey: Survey, data: bytes, with_points: bool) -> tuple[list[Parsed],
         return tuple(spreadsheet.key(getattr(line, one)) for one in languages)
 
     # The same question with the same answers, in any order, is a duplicate.
-    known: dict[Text, list[frozenset[Text]]] = {}
+    known: dict[Text, dict[frozenset[Text], frozenset[Text]]] = {}  # and the correct ones
+    marked = Marking.model_validate(survey.marking).correct
     for section in content.sections:
         for question in section.questions:
             options = frozenset(normal(option.text) for option in question.options)
-            known.setdefault(normal(question.text), []).append(options)
+            correct = frozenset(normal(o.text) for o in question.options if o.id in marked)
+            known.setdefault(normal(question.text), {}).setdefault(options, correct)
     shown = []
     for item in parsed:
-        same_text = known.setdefault(normal(item.text), [])
+        same_text = known.setdefault(normal(item.text), {})
         options = frozenset(normal(text) for text in item.options)
+        correct = frozenset(normal(item.options[place]) for place in item.correct)
+        if not item.problems and same_text.get(options, correct) != correct:
+            # Skipping it silently would leave the old answer in the test.
+            item.problems.append("answer_differs")
         if item.problems:
             state = RowState.INVALID
         elif options in same_text:
             state = RowState.DUPLICATE
         else:
             state = RowState.SIMILAR if same_text else RowState.NEW
-            same_text.append(options)
+            same_text[options] = correct
         shown.append(
             ImportedRow(
                 number=item.number,
                 text=item.text,
                 options=item.options,
+                type=item.type,
                 points=list(item.marking.points.values()),
+                correct=item.correct,
                 problems=item.problems,
                 state=state,
             )

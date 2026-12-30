@@ -20,6 +20,8 @@ const many = {
 const base: MyAssignmentDetail = {
   id: "x",
   title: text("Опрос"),
+  assessment_type: "SURVEY",
+  review: null,
   anonymity_mode: "IDENTIFIED",
   status: "ACTIVE",
   due_at: null,

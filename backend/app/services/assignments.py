@@ -42,6 +42,7 @@ from app.schemas.assignment import (
     TargetOut,
 )
 from app.services import audit
+from app.services.responses import is_over
 
 AUDIENCE_LOCK = 4_001
 
@@ -244,6 +245,13 @@ def update(
     changed = [name for name, value in wanted.items() if getattr(assignment, name) != value]
     if "opens_at" in changed and assignment.opens_at <= now():
         raise AppError(409, "assignment_started", "People already have this survey")
+    if (
+        "due_at" in changed
+        and is_over(assignment)
+        and assignment.version.survey.assessment_type == AssessmentType.TEST
+    ):
+        # People may have seen the correct answers already.
+        raise AppError(409, "test_over", "A finished test does not open again")
     if {"opens_at", "due_at"} & set(changed) and due_at and due_at <= max(opens_at, now()):
         raise AppError(422, "due_date_invalid", "The due date must be later than the start")
     if changed:

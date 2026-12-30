@@ -41,6 +41,7 @@ export function AnswerForm({ assignment, onSubmitted }: Props) {
   const { id, attempts_used, anonymity_mode } = assignment;
   const attempt = attempts_used + 1;
   const t = useTranslations("My");
+  const isTest = assignment.assessment_type === "TEST";
   const anonymous = anonymity_mode === "ANONYMOUS";
   const saveDraft = useCallback(
     (answers: Answers) =>
@@ -50,7 +51,8 @@ export function AnswerForm({ assignment, onSubmitted }: Props) {
   return (
     <AnswerSheet
       sheet={assignment}
-      note={anonymous ? t("anonymous") : t("identified")}
+      note={t(isTest ? "testNote" : anonymous ? "anonymous" : "identified")}
+      isTest={isTest}
       saveDraft={anonymous ? undefined : saveDraft}
       send={(answers) =>
         apiFetch(`/assignments/${id}/submit`, { method: "POST", body: { attempt, answers } })
@@ -69,6 +71,7 @@ type SheetProps = {
   sheet: Sheet;
   /** Who will see the answers. */
   note: string;
+  isTest?: boolean;
   send: (answers: Answers) => Promise<void>;
   /** Without it nothing is saved before the answers are sent. */
   saveDraft?: (answers: Answers) => Promise<void>;
@@ -78,7 +81,8 @@ type SheetProps = {
 };
 
 /** The questions with a button to send the answers. */
-export function AnswerSheet({ sheet, note, send, saveDraft, onSubmitted, children }: SheetProps) {
+export function AnswerSheet(props: SheetProps) {
+  const { sheet, note, isTest, send, saveDraft, onSubmitted, children } = props;
   const { content, due_at } = sheet;
   const phase = usePhase(sheet.seconds_left, sheet.grace_seconds);
   const t = useTranslations("My");
@@ -176,7 +180,9 @@ export function AnswerSheet({ sheet, note, send, saveDraft, onSubmitted, childre
       {phase !== "open" && (
         <div className="time-up">
           <Message tone={phase === "grace" ? "warn" : "bad"}>
-            {phase === "grace" ? t("timeUp", { time: lastMoment ?? "" }) : t("ended")}
+            {phase === "grace"
+              ? t("timeUp", { time: lastMoment ?? "" })
+              : t(isTest ? "testEnded" : "ended")}
           </Message>
         </div>
       )}

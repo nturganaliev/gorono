@@ -75,14 +75,19 @@ def _marking(type_: AssessmentType, data: SurveyInput, current: Marking) -> dict
         raise AppError(422, "test_anonymous", "A test cannot be anonymous")
     allowed = markable(type_, data.content)
     if data.marking is None:
-        marking = Marking(
-            points={id_: points for id_, points in current.points.items() if id_ in allowed},
-            correct=current.correct & allowed,
+        marking = current.model_copy(
+            update={
+                "points": {id_: n for id_, n in current.points.items() if id_ in allowed},
+                "correct": current.correct & allowed,
+            }
         )
     else:
         marking = data.marking
-        unused = marking.points if type_ == AssessmentType.TEST else marking.correct
-        if unused or not marking.points.keys() | marking.correct <= allowed:
+        if type_ == AssessmentType.TEST:
+            foreign = bool(marking.points)
+        else:
+            foreign = marking != Marking(points=marking.points)
+        if foreign or not marking.points.keys() | marking.correct <= allowed:
             raise AppError(422, "marking_invalid", "The scores do not fit these questions")
     return marking.model_dump(mode="json", exclude_defaults=True)
 
@@ -153,8 +158,8 @@ def add_questions(
     last.questions += questions
     old = Marking.model_validate(survey.marking)
     survey.draft = content.model_dump(mode="json")
-    survey.marking = Marking(
-        points=old.points | marking.points, correct=old.correct | marking.correct
+    survey.marking = old.model_copy(
+        update={"points": old.points | marking.points, "correct": old.correct | marking.correct}
     ).model_dump(mode="json", exclude_defaults=True)
     survey.revision += 1
     _record(session, actor, survey, "survey.questions_imported", count=len(questions))

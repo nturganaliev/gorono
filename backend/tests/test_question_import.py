@@ -163,7 +163,7 @@ def test_files_and_drafts_that_cannot_be_used(world: World, monkeypatch: Any) ->
     assert check(admin, to, b"not a file")["code"] == "file_unreadable"
     assert check(admin, to, b"x" * 2_000_001)["code"] == "file_too_large"
     assert check(admin, to, excel(HEAD))["code"] == "file_no_questions"
-    assert check(admin, admin.post(SURVEYS, json=exam).json(), good)["code"] == "import_unavailable"
+    assert check(admin, admin.post(SURVEYS, json=exam).json(), good)["code"] == "file_columns"
     assert check(admin, {"id": uuid4()}, good)["code"] == "not_found"
     monkeypatch.setattr(question_import, "MAX_QUESTIONS", 1)
     two = excel(HEAD, ["Да?", "да", "нет"], ["Нет?", "да", "нет"])

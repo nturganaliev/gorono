@@ -2,11 +2,13 @@
 
 import { useLocale, useTranslations } from "next-intl";
 import { useState } from "react";
+import type messages from "../../../messages/ru.json";
 import { apiFetch, download } from "@/lib/api";
 import { usePaged } from "@/lib/paging";
 import {
   anyText,
   type ImportedRow,
+  type Problem,
   type QuestionCheck,
   type QuestionsImported,
   type Survey,
@@ -16,6 +18,8 @@ import { ErrorMessage, Field, useAction } from "../form";
 import { Message } from "../message";
 import { Pager } from "../pager";
 
+type FileProblem = keyof typeof messages.QuestionImport.problem;
+
 type Props = { survey: Survey; onDone: (done: QuestionsImported) => void; onClose: () => void };
 
 /** Questions from an Excel file: checked and shown first, added only when confirmed. */
@@ -24,7 +28,8 @@ export function ImportDialog({ survey, onDone, onClose }: Props) {
   const locale = useLocale();
   const { busy, error, run } = useAction();
   const [found, setFound] = useState<{ file: File; check: QuestionCheck } | null>(null);
-  const [points, setPoints] = useState(true);
+  const isTest = survey.assessment_type === "TEST";
+  const [points, setPoints] = useState(!isTest);
   const path = `/admin/surveys/${survey.id}/questions`;
 
   const rows = found?.check.rows ?? [];
@@ -67,7 +72,7 @@ export function ImportDialog({ survey, onDone, onClose }: Props) {
       <div className="wide">
         <ol>
           <li>
-            <p>{t("QuestionImport.template")}</p>
+            <p>{t(isTest ? "QuestionImport.testTemplate" : "QuestionImport.template")}</p>
             <button
               type="button"
               className="secondary"
@@ -81,24 +86,26 @@ export function ImportDialog({ survey, onDone, onClose }: Props) {
               {t("Import.download")}
             </button>
           </li>
-          <li>
-            <label className="checkbox">
-              <input
-                type="checkbox"
-                checked={points}
-                disabled={busy}
-                onChange={(event) => {
-                  const wanted = event.currentTarget.checked;
-                  setPoints(wanted);
-                  if (found) void check(found.file, wanted); // shows the file again as chosen
-                }}
-              />
-              <span>
-                {t("QuestionImport.points")}
-                <small>{t("QuestionImport.pointsHint")}</small>
-              </span>
-            </label>
-          </li>
+          {!isTest && (
+            <li>
+              <label className="checkbox">
+                <input
+                  type="checkbox"
+                  checked={points}
+                  disabled={busy}
+                  onChange={(event) => {
+                    const wanted = event.currentTarget.checked;
+                    setPoints(wanted);
+                    if (found) void check(found.file, wanted); // shows the file again as chosen
+                  }}
+                />
+                <span>
+                  {t("QuestionImport.points")}
+                  <small>{t("QuestionImport.pointsHint")}</small>
+                </span>
+              </label>
+            </li>
+          )}
           <li>
             <Field
               type="file"
@@ -147,10 +154,14 @@ export function ImportDialog({ survey, onDone, onClose }: Props) {
                     <td data-label={t("Import.row")}>{row.number}</td>
                     <td>
                       <strong>{anyText(row.text, locale) || "—"}</strong>
+                      {isTest && <div className="muted">{t(`QuestionType.${row.type}`)}</div>}
                       <ol className="letters">
                         {row.options.map((option, index) => (
                           <li key={index}>
                             {anyText(option, locale)}
+                            {row.correct.includes(index) && (
+                              <strong className="right"> ✓ {t("QuestionImport.correct")}</strong>
+                            )}
                             {row.points[index] !== undefined && (
                               <span className="muted">
                                 {" "}
@@ -166,12 +177,10 @@ export function ImportDialog({ survey, onDone, onClose }: Props) {
                         ? t(`QuestionImport.state.${row.state as "NEW"}`)
                         : row.problems.map((problem) => (
                             <div key={problem} className="error">
-                              {problem === "formula" ||
-                              problem === "date" ||
-                              problem === "too_long" ||
-                              problem === "option_gap"
-                                ? t(`QuestionImport.problem.${problem}`)
-                                : t(`Problems.${problem}`)}
+                              {/* Some problems only a file can have, and not a question in the editor. */}
+                              {t.has(`QuestionImport.problem.${problem as FileProblem}`)
+                                ? t(`QuestionImport.problem.${problem as FileProblem}`)
+                                : t(`Problems.${problem as Problem["code"]}`)}
                             </div>
                           ))}
                     </td>

@@ -13,8 +13,9 @@ from app.core.config import get_settings
 from app.core.errors import AppError
 from app.models import User
 from app.models.enums import Locale, Role
+from app.schemas.assignment import Score
 from app.schemas.organization import PersonPassword
-from app.schemas.results import AnswerRow, Average, ExportFormat, ExportKind, QuestionResults, Score
+from app.schemas.results import AnswerRow, Average, ExportFormat, ExportKind, QuestionResults
 from app.schemas.survey import Line, SurveyContent
 from app.services import audit, results
 from app.services.results import Audience, StoredAnswers
@@ -36,6 +37,12 @@ SUMMARY_POINTS = {
     Locale.ru: ["Баллы", "Средний балл", "Максимум"],
     Locale.ky: ["Упай", "Орточо упай", "Эң көбү"],
 }
+SUMMARY_TEST = {
+    Locale.ru: ["Правильный ответ", "Средний балл", "Максимум"],
+    Locale.ky: ["Туура жооп", "Орточо упай", "Эң көбү"],
+}
+COUNTED = {Locale.ru: "Засчитан", Locale.ky: "Эсепке алынды"}
+YES = {Locale.ru: "Да", Locale.ky: "Ооба"}
 AVERAGE = {
     Locale.ru: ["Средний балл", "Средний максимум", "Средний результат, %"],
     Locale.ky: ["Орточо упай", "Орточо эң көп упай", "Орточо жыйынтык, %"],
@@ -71,15 +78,20 @@ def _text(line: Line, locale: Locale) -> str:
 
 def _summary(questions: list[QuestionResults], average: Average | None, locale: Locale) -> Table:
     scored = any(question.maximum_points is not None for question in questions)
-    table: Table = [[*SUMMARY_HEAD[locale], *(SUMMARY_POINTS[locale] if scored else [])]]
+    is_test = any(question.right for question in questions)
+    more = SUMMARY_TEST[locale] if is_test else SUMMARY_POINTS[locale]
+    table: Table = [[*SUMMARY_HEAD[locale], *(more if scored else [])]]
     for number, question in enumerate(questions, 1):
         text = _text(question.text, locale)
         for option in question.options:
             share = round(100 * option.count / question.answered, 1) if question.answered else 0
             row: list[Cell] = [number, text, _text(option.text, locale), option.count, share]
-            if option.points is not None:
+            if question.maximum_points is not None:
+                worth: Cell = option.points or 0
+                if is_test:
+                    worth = YES[locale] if option.correct else ""
                 earned = "" if question.average_points is None else question.average_points
-                row += [option.points, earned, question.maximum_points or 0]
+                row += [worth, earned, question.maximum_points]
             table.append(row)
         if not question.options:
             written = question.texts or []
@@ -113,11 +125,13 @@ def _answers(
         return "; ".join(options[id_] for id_ in chosen) if is_choice and value else str(value)
 
     scored = any(row.score for row, _ in rows)
+    several = any(row.counted is False for row, _ in rows)  # attempts of one person at a test
     table: Table = [
         [
             *ANSWERS_HEAD[locale],
             *(_text(q.text, locale) for q in questions),
             *(ANSWERS_POINTS[locale] if scored else []),
+            *([COUNTED[locale]] if several else []),
         ]
     ]
     for row, given in rows:
@@ -131,6 +145,7 @@ def _answers(
                 f"{row.submitted_at.astimezone(zone):%d.%m.%Y %H:%M}",
                 *(cell(given.get(str(q.id), ""), is_choice=bool(q.options)) for q in questions),
                 *_earned(row.score),
+                *([YES[locale] if row.counted else ""] if several else []),
             ]
         )
     return table

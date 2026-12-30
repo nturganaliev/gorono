@@ -6,8 +6,14 @@ from uuid import UUID
 
 from pydantic import BaseModel
 
-from app.models.enums import AnonymityMode, AssignmentChannel, AssignmentStatus, Role
-from app.schemas.assignment import Answers
+from app.models.enums import (
+    AnonymityMode,
+    AssessmentType,
+    AssignmentChannel,
+    AssignmentStatus,
+    Role,
+)
+from app.schemas.assignment import Answers, Score
 from app.schemas.common import Input
 from app.schemas.organization import PlaceOut, PublicSchool
 from app.schemas.survey import Line, QuestionType, Scale, SurveyContent
@@ -24,6 +30,7 @@ class ResultsSummary(BaseModel):
     code: str
     title: Line
     version_number: int
+    assessment_type: AssessmentType
     anonymity_mode: AnonymityMode
     channel: AssignmentChannel
     status: AssignmentStatus
@@ -38,14 +45,6 @@ class ResultsSummary(BaseModel):
     hidden: Hidden | None
 
 
-class Score(BaseModel):
-    """What one person's answer has earned."""
-
-    points: int
-    maximum: int  # for the questions they answered
-    percent: float | None  # None: no answered question has points
-
-
 class Average(BaseModel):
     responses: int  # those with a percentage
     points: float
@@ -58,6 +57,7 @@ class OptionCount(BaseModel):
     text: Line
     count: int
     points: int | None = None
+    correct: bool | None = None  # only in a test
 
 
 class Share(BaseModel):
@@ -75,10 +75,12 @@ class QuestionResults(BaseModel):
     texts: list[str] | None
     scale: Scale | None
     # The options whose share speaks for the question: the good ones of a scale, otherwise
-    # the most frequent one. Empty for written answers and while nobody has answered.
+    # the most frequent one. In a test, the correct ones. Empty for
+    # written answers and while nobody has answered.
     leading: list[UUID]
-    average_points: float | None = None  # of those who answered; None: no points
+    average_points: float | None = None  # in a survey, of those who answered; None: no points
     maximum_points: int | None = None
+    right: Share | None = None  # in a test: who chose exactly the correct options, of everybody
     before: Share | None = None  # in the earlier survey, if it had the same question
 
 
@@ -113,12 +115,15 @@ class AnswerRow(BaseModel):
     attempt_number: int
     submitted_at: datetime
     score: Score | None = None  # None: the survey has no points
+    # Of several attempts at a test only the best one counts. None: there can be only one.
+    counted: bool | None = None
 
 
 class PersonAnswers(BaseModel):
     content: SurveyContent
     answers: Answers
     score: Score | None
+    correct: list[UUID] | None  # only for a test
 
 
 class AnswersAccessInput(Input):

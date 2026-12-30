@@ -7,9 +7,10 @@ arrive, comparing the totals with the list of who has answered would name the au
 """
 
 from collections import Counter, defaultdict
-from collections.abc import Iterable, Sequence
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
+from fractions import Fraction
 from typing import Any
 from uuid import UUID
 
@@ -30,7 +31,13 @@ from app.models import (
     SurveyVersion,
     User,
 )
-from app.models.enums import AnonymityMode, AssignmentChannel, AssignmentStatus, Role
+from app.models.enums import (
+    AnonymityMode,
+    AssessmentType,
+    AssignmentChannel,
+    AssignmentStatus,
+    Role,
+)
 from app.repositories import public_answers, schools
 from app.schemas.common import Page
 from app.schemas.organization import PlaceOut, PublicSchool
@@ -59,7 +66,7 @@ from app.services import audit
 from app.services.dashboards import districts
 from app.services.option_order import arranged
 from app.services.responses import GRACE
-from app.services.scoring import Scoring
+from app.services.scoring import Scoring, TestScoring, scoring_of
 
 MIN_RESPONDENTS = 5
 SHOWN_TEXTS = 200
@@ -128,6 +135,7 @@ def _summaries(
         select(
             SurveyAssignment,
             Survey.code,
+            Survey.assessment_type,
             func.coalesce(counts.c.recipients, 0),
             func.coalesce(counts.c.started, 0),
             submitted,
@@ -146,6 +154,7 @@ def _summaries(
             code=code,
             title=Line.model_validate(a.version.content["title"]),
             version_number=a.version.version_number,
+            assessment_type=type_,
             anonymity_mode=a.version.anonymity_mode,
             channel=a.channel,
             status=a.status,
@@ -158,7 +167,7 @@ def _summaries(
             detailed=_sees_people(actor, a),
             hidden=_hidden(actor, a, submitted),
         )
-        for a, code, recipients, started, submitted in session.execute(query)
+        for a, code, type_, recipients, started, submitted in session.execute(query)
     ]
 
 
@@ -212,8 +221,10 @@ def _through_link(assignment_id: UUID) -> Select[PublicResponse]:
     return select(PublicResponse).where(PublicResponse.assignment_id == assignment_id)
 
 
-def _submitted(assignment_id: UUID, audience: Audience) -> Select[SurveyResponse]:
-    return (
+def _submitted(
+    assignment_id: UUID, audience: Audience, only: set[UUID] | None = None
+) -> Select[SurveyResponse]:
+    query = (
         select(SurveyResponse)
         .join(
             AssignmentRecipient,
@@ -228,6 +239,21 @@ def _submitted(assignment_id: UUID, audience: Audience) -> Select[SurveyResponse
             *audience.conditions(),
         )
     )
+    return query if only is None else query.where(SurveyResponse.id.in_(only))
+
+
+def _best(session: Session, assignment: SurveyAssignment) -> set[UUID] | None:
+    """The attempt that counts for each person who took a test. None: every answer counts."""
+    scoring = _scoring(assignment)
+    if not isinstance(scoring, TestScoring) or assignment.max_attempts == 1:
+        return None
+    query = _submitted(assignment.id, Audience()).order_by(SurveyResponse.attempt_number)
+    best: dict[UUID, tuple[Fraction, UUID]] = {}
+    for response in session.scalars(query):
+        points = scoring.total(response.answers)
+        if response.user_id not in best or points > best[response.user_id][0]:
+            best[response.user_id] = (points, response.id)
+    return {id_ for _, id_ in best.values()}
 
 
 def _answers(
@@ -244,7 +270,9 @@ def _answers(
             select(PublicResponse.answers).where(PublicResponse.assignment_id == assignment.id)
         ).all()
     return session.scalars(
-        _submitted(assignment.id, audience).with_only_columns(SurveyResponse.answers)
+        _submitted(assignment.id, audience, _best(session, assignment)).with_only_columns(
+            SurveyResponse.answers
+        )
     ).all()
 
 
@@ -254,14 +282,18 @@ def _questions(content: SurveyContent) -> list[Question]:
 
 def _scoring(assignment: SurveyAssignment) -> Scoring:
     version = assignment.version
-    return Scoring(
-        SurveyContent.model_validate(version.content), Marking.model_validate(version.marking)
+    return scoring_of(
+        version.survey.assessment_type,
+        SurveyContent.model_validate(version.content),
+        Marking.model_validate(version.marking),
     )
 
 
 def _scales(session: Session, assignment: SurveyAssignment) -> dict[UUID, Scale | None]:
     """The draft may say it later: a published version can no longer change."""
-    survey = session.get_one(Survey, assignment.version.survey_id)
+    survey = assignment.version.survey
+    if survey.assessment_type == AssessmentType.TEST:
+        return {}  # the correct answers say which ones are good
     found = {
         question.id: question.scale
         for question in _questions(SurveyContent.model_validate(assignment.version.content))
@@ -282,9 +314,28 @@ def _leading(options: Sequence[OptionCount], scale: Scale | None) -> list[UUID]:
     return [most.id] if most and most.count else []
 
 
+def _average_points(
+    question_id: UUID, responses: Sequence[StoredAnswers], scoring: Scoring
+) -> float | None:
+    if question_id not in scoring.maximums:
+        return None
+    given = [scoring.earned(question_id, response) for response in responses]
+    counted = [points for points in given if points is not None]
+    return round(float(sum(counted) / len(counted)), 2) if counted else None
+
+
+def _right(responses: Sequence[StoredAnswers], question_id: UUID, scoring: Scoring) -> Share | None:
+    if not isinstance(scoring, TestScoring):
+        return None
+    return Share(
+        answered=len(responses),
+        count=sum(scoring.earned(question_id, response) == 1 for response in responses),
+    )
+
+
 def _count(
     content: SurveyContent,
-    responses: Iterable[StoredAnswers],
+    responses: Sequence[StoredAnswers],
     scales: dict[UUID, Scale | None],
     scoring: Scoring,
     *,
@@ -295,6 +346,7 @@ def _count(
         for question_id, value in response.items():
             given.setdefault(question_id, []).append(value)
     found = []
+    correct = scoring.correct if isinstance(scoring, TestScoring) else None
     for question in _questions(content):
         values = given.get(str(question.id), [])
         is_choice = question.type in CHOICE_TYPES
@@ -314,11 +366,11 @@ def _count(
                 id=option.id,
                 text=option.text,
                 count=chosen[str(option.id)],
-                points=None if maximum is None else scoring.points[option.id],
+                points=scoring.points.get(option.id) if maximum else None,
+                correct=str(option.id) in correct[question.id] if correct else None,
             )
             for option in question.options
         ]
-        earned = sum(option.count * (option.points or 0) for option in options)
         scale = scales.get(question.id)
         found.append(
             QuestionResults(
@@ -329,11 +381,12 @@ def _count(
                 options=options,
                 texts=written,
                 scale=scale,
-                leading=_leading(options, scale),
-                average_points=None
-                if maximum is None or not values
-                else round(earned / len(values), 2),
+                leading=[option.id for option in options if option.correct]
+                if correct
+                else _leading(options, scale),
+                average_points=_average_points(question.id, responses, scoring),
                 maximum_points=maximum,
+                right=_right(responses, question.id, scoring),
             )
         )
     return found
@@ -372,7 +425,10 @@ def results(
     )
 
 
-def _share(answers: Iterable[StoredAnswers], question: QuestionResults) -> Share:
+def _share(answers: Sequence[StoredAnswers], question: QuestionResults, scoring: Scoring) -> Share:
+    right = _right(answers, question.id, scoring)
+    if right:
+        return right
     leading = {str(id_) for id_ in question.leading}
     given = [answer[str(question.id)] for answer in answers if str(question.id) in answer]
     return Share(
@@ -388,7 +444,7 @@ def _by_district(
 ) -> list[DistrictResults]:
     district_of = districts(session)
     rows = session.execute(
-        _submitted(assignment.id, audience)
+        _submitted(assignment.id, audience, _best(session, assignment))
         .join(School, School.id == AssignmentRecipient.school_id)
         .with_only_columns(School.place_id, SurveyResponse.answers)
     )
@@ -396,13 +452,14 @@ def _by_district(
     for place_id, given in rows:
         if place_id:
             answers[district_of[place_id].id].append(given)
+    scoring = _scoring(assignment)
     places = {place.id: place for place in district_of.values() if place.id in answers}
     return [
         DistrictResults(
             place=PlaceOut.model_validate(place),
             responses=len(answers[place.id]),
             shares={
-                question.id: _share(answers[place.id], question)
+                question.id: _share(answers[place.id], question, scoring)
                 for question in found.questions
                 if question.leading
             },
@@ -472,9 +529,10 @@ def _compare(
     summary, other, same = chosen
     found.compared_with = other.id
     answers = _answers(session, other, audience)
+    scoring = _scoring(assignment)
     for question in found.questions:
         if question.id in same and question.leading:
-            share = _share(answers, question)
+            share = _share(answers, question, scoring)
             question.before = share if share.answered else None
     if summary.detailed:
         audit.record(session, "results.viewed", "assignment", other.id, actor=actor.id)
@@ -502,7 +560,10 @@ def view(
 
 
 def _describe(
-    session: Session, rows: Sequence[SurveyResponse], scoring: Scoring
+    session: Session,
+    rows: Sequence[SurveyResponse],
+    scoring: Scoring,
+    best: set[UUID] | None,
 ) -> list[AnswerRow]:
     keys = [(row.assignment_id, row.user_id) for row in rows]
     query = (
@@ -526,6 +587,7 @@ def _describe(
                 attempt_number=row.attempt_number,
                 submitted_at=row.submitted_at,
                 score=scoring.of(row.answers) if scoring else None,
+                counted=None if best is None else row.id in best,
             )
         )
     return found
@@ -564,7 +626,7 @@ def list_answers(
     else:
         query = _submitted(assignment_id, audience)
         rows, total, page = paginate(session, query, SurveyResponse, pages)
-        found = _describe(session, rows, scoring)
+        found = _describe(session, rows, scoring, _best(session, assignment))
     if scoring:  # without points the list only says who has answered
         audit.record(session, "results.scores_viewed", "assignment", assignment_id, actor=actor.id)
         session.commit()
@@ -592,6 +654,9 @@ def one_answer(
             ),
             "answers": response.answers,
             "score": scoring.of(response.answers) if scoring else None,
+            "correct": [id_ for ids in scoring.correct.values() for id_ in ids]
+            if isinstance(scoring, TestScoring)
+            else None,
         }
     )
     whose: dict[str, Any] = (
@@ -627,5 +692,6 @@ def all_answers(
     else:
         query = _submitted(assignment_id, audience).order_by(SurveyResponse.submitted_at)
         rows = session.scalars(query).all()
-        found, answers = _describe(session, rows, scoring), [row.answers for row in rows]
+        best = _best(session, assignment)
+        found, answers = _describe(session, rows, scoring, best), [row.answers for row in rows]
     return content, list(zip(found, answers, strict=True))
