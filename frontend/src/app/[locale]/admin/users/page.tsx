@@ -11,6 +11,7 @@ import { Pager } from "@/components/pager";
 import { EditDialog, InviteDialog } from "@/components/users/dialogs";
 import { OwnDetailsDialog } from "@/components/users/own-details";
 import { getsInvitation, ResetDialog } from "@/components/users/reset-dialog";
+import { WaitingDialog } from "@/components/users/waiting-dialog";
 import { Pill } from "@/components/pill";
 import { SchoolFilter } from "@/components/place-select";
 import { Link } from "@/i18n/navigation";
@@ -66,6 +67,7 @@ function Users({ status }: { status: string }) {
   const pages = usePage();
   const [open, setOpen] = useState<Open | null>(null);
   const [adding, setAdding] = useState(false);
+  const [waiting, setWaiting] = useState(false);
   const { busy, error, run } = useAction();
 
   // Invited people have an active account; what sets them apart is that nobody has entered it.
@@ -171,6 +173,13 @@ function Users({ status }: { status: string }) {
       <ErrorMessage error={error} />
 
       {!list && <LoadState error={users.error} reload={users.reload} />}
+      {isInvited && !!list?.total && (
+        <div className="actions">
+          <button type="button" className="secondary" onClick={() => setWaiting(true)}>
+            {t("Passwords.open")}
+          </button>
+        </div>
+      )}
       {list?.items.length === 0 && (
         <p role="status" className="empty">
           {t("Users.empty")}
@@ -259,6 +268,24 @@ function Users({ status }: { status: string }) {
       )}
       {list && <Pager {...pages} page={list.page} total={list.total} />}
 
+      {waiting && (
+        <WaitingDialog
+          filter={{
+            place_id: filter.place_id,
+            school_id: filter.school_id,
+            role: filter.role,
+            q: filter.q,
+          }}
+          onClose={() => {
+            setWaiting(false);
+            users.reload();
+          }}
+          onSent={(count) => {
+            toast("invitedAgain", { count });
+            setWaiting(false);
+          }}
+        />
+      )}
       {adding && (
         <InviteDialog
           onClose={() => setAdding(false)}

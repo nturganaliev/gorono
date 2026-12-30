@@ -78,7 +78,7 @@ export const GROUPS = [
     icon: "users",
     parts: [
       { title: "Users.title", holds: ["Users."] },
-      { title: "Nav.import", holds: ["Import."] },
+      { title: "Nav.import", holds: ["Import.", "Passwords."] },
       { title: "Texts.parts.roles", holds: ["Roles.", "UserStatus."] },
     ],
   },

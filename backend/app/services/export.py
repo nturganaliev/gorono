@@ -13,6 +13,7 @@ from app.core.config import get_settings
 from app.core.errors import AppError
 from app.models import User
 from app.models.enums import Locale, Role
+from app.schemas.organization import PersonPassword
 from app.schemas.results import AnswerRow, ExportFormat, ExportKind, QuestionResults
 from app.schemas.survey import Line, SurveyContent
 from app.services import audit, results
@@ -28,6 +29,14 @@ SUMMARY_HEAD = {
 ANSWERS_HEAD = {
     Locale.ru: ["ФИО", "Школа", "Должность", "Попытка", "Отправлено"],
     Locale.ky: ["Аты-жөнү", "Мектеп", "Кызматы", "Аракет", "Жөнөтүлдү"],
+}
+PASSWORDS_HEAD = {
+    Locale.ru: ["ФИО", "Должность", "Школа", "Email", "Временный пароль", "Сообщение"],
+    Locale.ky: ["Аты-жөнү", "Кызматы", "Мектеп", "Email", "Убактылуу сырсөз", "Билдирүү"],
+}
+PASSWORD_MESSAGE = {
+    Locale.ru: "Платформа Гороно: {site}\nEmail: {email}\nВременный пароль: {password}",
+    Locale.ky: "Гороно платформасы: {site}\nEmail: {email}\nУбактылуу сырсөз: {password}",
 }
 ROLES = {
     Role.SCHOOL_DIRECTOR: Line(ru="Директор", ky="Директор"),
@@ -103,6 +112,24 @@ def to_csv(table: Iterable[list[Cell]]) -> bytes:
     file = io.StringIO(newline="")
     csv.writer(file, delimiter=";").writerows([_csv_cell(c) for c in row] for row in table)
     return file.getvalue().encode("utf-8-sig")
+
+
+def passwords(people: list[PersonPassword], locale: Locale) -> bytes:
+    """The list an administrator hands out, with a message ready for each person."""
+    site = get_settings().app_base_url
+    table: Table = [[*PASSWORDS_HEAD[locale]]]
+    for person in people:
+        school = (
+            (person.school.name_ky if locale == Locale.ky else person.school.name_ru)
+            if (person.school)
+            else ""
+        )
+        text = PASSWORD_MESSAGE[person.locale].format(
+            site=site, email=person.email, password=person.password
+        )
+        role = _text(ROLES[person.role], locale)
+        table.append([person.name, role, school, person.email, person.password, text])
+    return to_xlsx(table)
 
 
 def to_xlsx(table: Table) -> bytes:

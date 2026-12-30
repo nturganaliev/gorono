@@ -1,3 +1,4 @@
+import base64
 import io
 import zipfile
 from typing import Any
@@ -191,3 +192,82 @@ def test_a_district_shortens_the_schools_and_is_checked(world: World, locale: st
     book.save(file)
     rows = check(admin, file.getvalue())
     assert [row["problems"] for row in rows] == [[], [], ["district"], ["district"], ["school"]]
+
+
+def many(world: World, *codes: str) -> list[dict[str, Any]]:
+    return [
+        {
+            "email": f"{code}@example.org",
+            "last_name": f"Асанов{code}",
+            "first_name": "Бакыт",
+            "role": "TEACHER",
+            "school_id": str(world.school(code).id),
+            "locale": "ky",
+        }
+        for code in codes
+    ]
+
+
+def test_people_from_a_file_may_get_passwords_to_pass_on(world: World) -> None:
+    admin, people = world.admin(), many(world, "s1", "s2")
+    answer = admin.post(f"{IMPORT}/with-passwords", json={"people": people})
+    assert (answer.status_code, answer.headers["Cache-Control"]) == (201, "no-store")
+    assert world.queued == []  # nobody is written to
+    body = answer.json()
+    passwords = [one["password"] for one in body["people"]]
+    assert len(set(passwords)) == 2
+
+    sheet = load_workbook(io.BytesIO(base64.b64decode(body["file"]))).active
+    rows = list(sheet.iter_rows(values_only=True))
+    assert rows[0][3:5] == ("Email", "Временный пароль")
+    assert [row[3:5] for row in rows[1:]] == [
+        ("s1@example.org", passwords[0]),
+        ("s2@example.org", passwords[1]),
+    ]
+    assert passwords[0] in rows[1][5]
+    assert "Убактылуу сырсөз" in rows[1][5]  # in the language of that person
+
+    client = world.login("s1@example.org", passwords[0])
+    assert client.get(f"{API}/auth/me").json()["must_change_password"] is True
+    assert client.get(f"{API}/assignments").json()["code"] == "password_change_required"
+    events = world.audit()
+    assert [e.action for e in events].count("user.added") == 2
+    assert not any(p in str(e.details) for e in events for p in passwords)
+
+    again = admin.post(f"{IMPORT}/with-passwords", json={"people": people})
+    assert (again.status_code, again.json()["code"]) == (409, "email_taken")
+
+
+def test_everyone_who_has_not_entered_gets_a_password_or_a_letter(world: World) -> None:
+    admin, people = world.admin(), many(world, "s1", "s2", "s3")
+    assert admin.post(IMPORT, json={"people": people}).status_code == 201
+    old_link = link_token(world.deliver())  # to s3
+    world.user("works@example.org", school=world.school("s4"))
+    waiting = f"{API}/admin/users/temporary-passwords"
+
+    only = {"school_id": people[0]["school_id"]}
+    chosen = admin.post(waiting, params=only, json={"change_at_login": False}).json()["people"]
+    assert [one["email"] for one in chosen] == ["s1@example.org"]
+    entered = world.login("s1@example.org", chosen[0]["password"])
+    assert entered.get(f"{API}/auth/me").json()["must_change_password"] is False
+
+    answer = admin.post(waiting, json={})
+    assert answer.headers["Cache-Control"] == "no-store"
+    emails = [one["email"] for one in answer.json()["people"]]
+    assert emails == ["s2@example.org", "s3@example.org"]  # not those already at work
+    data = {"token": old_link, "password": "a brand new password"}
+    assert world.client().post(f"{API}/auth/password/reset", json=data).status_code == 400
+
+    sent = admin.post(f"{API}/admin/users/invitations", params={"q": "s3"})
+    assert sent.json() == {"invited": 1}
+    assert world.deliver()["To"] == "s3@example.org"
+    nobody = admin.post(waiting, params=only, json={})
+    assert (nobody.status_code, nobody.json()["code"]) == (409, "nobody_waiting")
+
+
+def test_administrators_never_get_passwords_from_the_list(world: World) -> None:
+    admin = world.admin()
+    new = {"email": "boss@example.org", "last_name": "А", "first_name": "Б", "locale": "ru"}
+    assert admin.post(f"{API}/admin/users", json=new | {"role": "GORONO_ADMIN"}).is_success
+    answer = admin.post(f"{API}/admin/users/temporary-passwords", json={})
+    assert answer.json()["code"] == "nobody_waiting"

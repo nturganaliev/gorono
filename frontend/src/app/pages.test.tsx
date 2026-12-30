@@ -415,9 +415,53 @@ test("a list from Excel is shown before anyone is invited", async () => {
   fireEvent.change(screen.getByLabelText(ru.Import.choose), { target: { files: [file] } });
   await screen.findByText(ru.Import.problem.school);
   expect(sent("/admin/users/import")).toBeUndefined();
+  fireEvent.click(screen.getByLabelText(ru.Users.sendInvitation));
   fireEvent.click(screen.getByRole("button", { name: "Пригласить 1 человека" }));
   await screen.findByText("Приглашение отправлено 1 человеку.");
   expect(sent("/admin/users/import")).toEqual({ people: [good] });
+});
+
+test("people from Excel get passwords that the administrator passes on", async () => {
+  const good = { email: "a@example.org" };
+  const row = { number: 2, name: "А", role: "Завуч", school: "1", email: good.email };
+  const made = { name: "Асанова Айгүл", role: "TEACHER", school: null, password: "abcd-efgh-jkmn" };
+  const path = "/admin/users/import/with-passwords?locale=ru";
+  backend({
+    "POST /admin/users/import/check": [200, [{ ...row, problems: [], person: good }]],
+    "POST /admin/users/import/with-passwords": [
+      201,
+      { people: [{ ...made, email: good.email }], file: btoa("x") },
+    ],
+  });
+  show(<ImportPage />);
+  const file = new File(["x"], "staff.xlsx");
+  fireEvent.change(screen.getByLabelText(ru.Import.choose), { target: { files: [file] } });
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Добавить 1 человека и показать пароль" }),
+  );
+  await screen.findByText("abcd-efgh-jkmn");
+  screen.getByRole("button", { name: ru.Passwords.download });
+  expect(sent(path)).toEqual({
+    people: [good],
+    change_at_login: true,
+  });
+});
+
+test("everyone in the list who has not signed in gets access at once", async () => {
+  const waiting = { ...person("a", "ACTIVE"), is_invited: true };
+  backend({
+    "POST /auth/refresh": session(person("admin", "ACTIVE")),
+    "GET /admin/users": [200, { items: [waiting], total: 1, page: 1 }],
+    "GET /admin/schools": [200, []],
+    "POST /admin/users/temporary-passwords": [409, { code: "nobody_waiting" }],
+  });
+  show(<UsersPage />);
+  await screen.findByRole("table");
+  expect(screen.queryByRole("button", { name: ru.Passwords.open })).toBeNull();
+  fireEvent.change(screen.getByLabelText(ru.Users.status), { target: { value: "INVITED" } });
+  fireEvent.click(await screen.findByRole("button", { name: ru.Passwords.open }));
+  fireEvent.click(screen.getByText(ru.Passwords.make));
+  await screen.findByText(ru.Errors.nobody_waiting);
 });
 
 test("a person changes their own password", async () => {

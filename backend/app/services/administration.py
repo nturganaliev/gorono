@@ -4,13 +4,13 @@ import secrets
 from collections.abc import Sequence
 from uuid import UUID
 
+from sqlalchemy import Select, func, select, update
 from sqlalchemy import delete as delete_from
-from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.errors import AppError
-from app.core.security import hash_password, now, readable_password
+from app.core.security import hash_password, hash_passwords, now, readable_password
 from app.models import (
     AssignmentRecipient,
     AuthSession,
@@ -36,10 +36,13 @@ from app.models.enums import (
 )
 from app.repositories import users
 from app.schemas.organization import (
+    MAX_IMPORT,
     DetailsInput,
     InvitationInput,
     MembershipInput,
     NewUserInput,
+    PersonPassword,
+    PublicSchool,
     SchoolInput,
     SchoolPoint,
 )
@@ -303,6 +306,85 @@ def invite_many(session: Session, actor: User, people: list[InvitationInput]) ->
     return len(deliveries)
 
 
+def add_many_with_passwords(
+    session: Session, actor: User, people: list[InvitationInput], *, change_at_login: bool
+) -> list[PersonPassword]:
+    """The same people without letters: the administrator passes the passwords on."""
+    passwords = [readable_password() for _ in people]
+    hashes = hash_passwords(passwords)  # before the lock, as it takes seconds
+    assignments.lock_audience(session)
+    added = []
+    for data, password_hash in zip(people, hashes, strict=True):
+        user = _invite(session, actor, data, password_hash, by="password")
+        user.must_change_password = change_at_login
+        added.append(user)
+    session.commit()
+    return _handed_out(added, passwords)
+
+
+def _full_name(user: User) -> str:
+    return " ".join(filter(None, [user.last_name, user.first_name, user.middle_name]))
+
+
+def _handed_out(people: list[User], passwords: list[str]) -> list[PersonPassword]:
+    found = []
+    for user, password in zip(people, passwords, strict=True):
+        membership = user.membership
+        assert membership  # noqa: S101 - everyone here has just been given or checked for one
+        school = PublicSchool.model_validate(membership.school) if membership.school else None
+        found.append(
+            PersonPassword(
+                name=_full_name(user),
+                role=membership.role,
+                school=school,
+                email=user.email,
+                locale=user.preferred_locale,
+                password=password,
+            )
+        )
+    return found
+
+
+def _not_entered(session: Session, query: Select[User]) -> list[User]:
+    """Those of the list who were added but never signed in. Administrators are done singly."""
+    found = [
+        user
+        for user in session.scalars(query.with_for_update(of=User)).unique()
+        if user.is_invited and user.membership and user.membership.role != Role.GORONO_ADMIN
+    ]
+    if not found:
+        raise AppError(409, "nobody_waiting", "Everyone in the list has signed in")
+    if len(found) > MAX_IMPORT:
+        raise AppError(422, "too_many_people", f"More than {MAX_IMPORT} people")
+    return sorted(found, key=_full_name)
+
+
+def resend_invitations(session: Session, actor: User, query: Select[User]) -> int:
+    people = _not_entered(session, query)
+    deliveries = [mail.queue(session, user.id, EmailTemplate.INVITATION) for user in people]
+    for user in people:
+        if user.membership:
+            _record(
+                session, actor, user, user.membership, "user.invited", role=user.membership.role
+            )
+    session.commit()
+    for delivery in deliveries:
+        enqueue_email(delivery, bulk=True)
+    return len(deliveries)
+
+
+def set_temporary_passwords(
+    session: Session, actor: User, query: Select[User], *, change_at_login: bool
+) -> list[PersonPassword]:
+    """For people whose letters never came, or whose list of passwords was lost."""
+    people = _not_entered(session, query)
+    passwords = [readable_password() for _ in people]
+    for user, password_hash in zip(people, hash_passwords(passwords), strict=True):
+        _replace_password(session, actor, user, password_hash, change_at_login=change_at_login)
+    session.commit()
+    return _handed_out(people, passwords)
+
+
 def _invite(
     session: Session, actor: User, data: NewUserInput, password_hash: str, by: str = "email"
 ) -> User:
@@ -409,7 +491,17 @@ def set_temporary_password(
     if user.status in WAITING:  # a new password for someone means letting them in
         _let_in(session, actor, user, membership)
     password = readable_password()
-    user.password_hash = hash_password(password)
+    _replace_password(
+        session, actor, user, hash_password(password), change_at_login=change_at_login
+    )
+    session.commit()
+    return password
+
+
+def _replace_password(
+    session: Session, actor: User, user: User, password_hash: str, *, change_at_login: bool
+) -> None:
+    user.password_hash = password_hash
     user.must_change_password = change_at_login
     accounts.spend_tokens(session, user, TokenPurpose.RESET_PASSWORD, TokenPurpose.INVITATION)
     sessions.revoke_all(session, user.id)
@@ -419,11 +511,9 @@ def set_temporary_password(
         "user",
         user.id,
         actor=actor.id,
-        school_id=membership.school_id,
+        school_id=user.membership.school_id if user.membership else None,
         change_at_login=change_at_login,
     )
-    session.commit()
-    return password
 
 
 def set_second_step(session: Session, actor: User, user_id: UUID, *, on: bool) -> User:

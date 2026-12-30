@@ -1,5 +1,6 @@
 import hashlib
 import secrets
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from functools import lru_cache
 from uuid import UUID
@@ -25,6 +26,12 @@ def readable_password() -> str:
 
 def hash_password(password: str) -> str:
     return _hasher.hash(password)
+
+
+def hash_passwords(passwords: list[str]) -> list[str]:
+    """Hashing is slow on purpose, so hundreds are done several at a time."""
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        return list(pool.map(hash_password, passwords))
 
 
 @lru_cache

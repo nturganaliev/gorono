@@ -120,7 +120,7 @@ docker compose exec db psql -U gorono_owner -d postgres -c 'DROP DATABASE gorono
 1. Закрыть сайт: `docker compose stop web`. Ничего не удалять.
 2. Сохранить журналы: `docker compose logs > incident.txt`.
 3. Завершить все входы: заменить `JWT_SECRET` в `.env` новым случайным значением и выполнить `docker compose exec db psql -U gorono_owner -d gorono -c 'UPDATE auth_sessions SET revoked_at = now() WHERE revoked_at IS NULL'`.
-4. Сменить пароль почтового ящика и записать новый в `.env`.
+4. Сменить пароль почтового ящика и записать новый: `sh mail.sh` (сначала отправляет пробное письмо, потом меняет `.env`).
 5. Открывать сайт (`docker compose up -d --wait`), только когда причина понятна.
 
 ## Кому давать доступ к серверу
