@@ -6,7 +6,7 @@ import { useAuth, useSignedInUser } from "@/components/auth-provider";
 import { ChangePassword } from "@/components/change-password";
 import { Dialog } from "@/components/dialog";
 import { Form, Select } from "@/components/form";
-import { CodeField } from "@/components/second-step";
+import { AboutCode, CodeField } from "@/components/second-step";
 import { OwnDetailsDialog } from "@/components/users/own-details";
 import { Link, useRouter } from "@/i18n/navigation";
 import { LANGUAGE_NAMES, routing } from "@/i18n/routing";
@@ -117,6 +117,7 @@ function PhoneCode({ user }: { user: User }) {
     <section className="status narrow">
       <h2>{t("Settings.secondStep")}</h2>
       <p role="status">{t(on ? "Account.codeOn" : "Account.codeOff")}</p>
+      <AboutCode />
       {user.second_step_locked && (
         <p>
           {t("Account.codeLocked")} <Link href="/admin/settings">{t("Nav.settings")}</Link>

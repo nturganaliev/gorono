@@ -6,7 +6,7 @@ import { useAuth } from "@/components/auth-provider";
 import { Dialog } from "@/components/dialog";
 import { Form } from "@/components/form";
 import { LoadState } from "@/components/load-state";
-import { CodeField } from "@/components/second-step";
+import { AboutCode, CodeField } from "@/components/second-step";
 import { apiFetch } from "@/lib/api";
 import type { User } from "@/lib/types";
 import { useApi } from "@/lib/use-api";
@@ -30,6 +30,7 @@ export default function SettingsPage() {
         <section className="status narrow">
           <h2>{t("Settings.secondStep")}</h2>
           <p role="status">{t(on ? "Settings.on" : "Settings.off")}</p>
+          <AboutCode />
           <p>{t("Settings.scope")}</p>
           <button
             type="button"

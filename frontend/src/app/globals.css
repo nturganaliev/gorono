@@ -1860,6 +1860,30 @@ main > .status:first-child {
 
 .secret {
   overflow-wrap: anywhere;
+  /* One press selects the whole key, to copy it into the app. */
+  user-select: all;
+}
+
+.steps li {
+  margin-bottom: 1rem;
+}
+
+.steps img {
+  display: block;
+  margin: 0.75rem 0;
+}
+
+.status details {
+  margin-bottom: 1.25rem;
+}
+
+summary {
+  color: var(--accent);
+  cursor: pointer;
+}
+
+details[open] > summary {
+  margin-bottom: 0.75rem;
 }
 
 /* Fingers need more room than a mouse pointer. */
