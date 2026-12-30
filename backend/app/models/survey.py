@@ -2,12 +2,12 @@ from datetime import datetime
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import ForeignKey, String, UniqueConstraint, func
+from sqlalchemy import CheckConstraint, ForeignKey, String, UniqueConstraint, func, text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.models.base import Entity, enum_type
-from app.models.enums import AnonymityMode, SurveyKind, SurveyStatus
+from app.models.enums import AnonymityMode, AssessmentType, SurveyKind, SurveyStatus
 
 
 class SurveyVersion(Entity):
@@ -26,6 +26,8 @@ class SurveyVersion(Entity):
         enum_type(AnonymityMode, "anonymity_mode")
     )
     content: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    # Scores and correct answers. Never a part of `content`, which respondents receive (ADR 0015).
+    marking: Mapped[dict[str, Any]] = mapped_column(JSONB, server_default=text("'{}'::jsonb"))
     published_by: Mapped[UUID]
 
 
@@ -33,8 +35,17 @@ class Survey(Entity):
     """The lasting identity of a survey, plus the draft of its next version."""
 
     __tablename__ = "surveys"
+    __table_args__ = (
+        CheckConstraint(
+            "assessment_type <> 'TEST' OR anonymity_mode = 'IDENTIFIED'", name="tests_have_names"
+        ),
+    )
 
     code: Mapped[str] = mapped_column(String(32), unique=True)
+    # Chosen when it is created and never changed.
+    assessment_type: Mapped[AssessmentType] = mapped_column(
+        enum_type(AssessmentType, "assessment_type"), server_default=AssessmentType.SURVEY
+    )
     kind: Mapped[SurveyKind] = mapped_column(enum_type(SurveyKind, "kind"))
     anonymity_mode: Mapped[AnonymityMode] = mapped_column(
         enum_type(AnonymityMode, "anonymity_mode")
@@ -43,6 +54,7 @@ class Survey(Entity):
         enum_type(SurveyStatus, "status"), default=SurveyStatus.DRAFT
     )
     draft: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    marking: Mapped[dict[str, Any]] = mapped_column(JSONB, server_default=text("'{}'::jsonb"))
     # Grows on every save, so two editors cannot silently overwrite each other.
     revision: Mapped[int] = mapped_column(default=1)
     published_revision: Mapped[int | None]

@@ -46,4 +46,4 @@
 Независимая проверка (pentest) не проводилась.
 
 ## Mandatory security tests
-Pending/suspended access denied; teacher cannot read another's data; director/deputy cannot read staff answers; cross-school isolation; no self-role escalation; anonymous response has no respondent ID; attempt limit cannot be bypassed.
+Pending/suspended access denied; teacher cannot read another's data; director/deputy cannot read staff answers; cross-school isolation; no self-role escalation; anonymous response has no respondent ID; attempt limit cannot be bypassed; баллы и правильные ответы не попадают к отвечающим (`tests/test_marking.py`).

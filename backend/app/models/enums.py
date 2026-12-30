@@ -60,6 +60,13 @@ class EmailStatus(StrEnum):
     REFUSED = "REFUSED"  # no such address: trying again is pointless
 
 
+class AssessmentType(StrEnum):
+    """A survey asks for opinions; a test has correct answers (ADR 0015)."""
+
+    SURVEY = "SURVEY"
+    TEST = "TEST"
+
+
 class SurveyKind(StrEnum):
     PERMANENT = "PERMANENT"
     PERIODIC = "PERIODIC"

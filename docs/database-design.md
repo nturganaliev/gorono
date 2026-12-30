@@ -9,8 +9,8 @@
 - `users`: id, email unique, password_hash, names, preferred_locale, status, email_verified_at, timestamps.
 - `school_memberships`: id, user_id, school_id (NULL только у GORONO_ADMIN и DEVELOPMENT_SPECIALIST), role, status (PENDING/ACTIVE/REJECTED/ENDED), can_view_answers (только GORONO_ADMIN, ADR 0007), approved_by, approved_at, ended_at. Смена роли или школы завершает строку и создаёт новую.
 - `auth_sessions`, `refresh_tokens`, `user_tokens`: входы и одноразовые токены, только hash (ADR 0003).
-- `surveys`: id, code, kind, anonymity_mode, status (DRAFT/PUBLISHED/ARCHIVED), draft (JSON: языки, тексты, разделы, вопросы), revision, published_revision, created_by.
-- `survey_versions`: id, survey_id, version_number, anonymity_mode, content (неизменяемый снимок, защищён триггером), published_by, created_at; unique(survey_id, version_number).
+- `surveys`: id, code, assessment_type (SURVEY/TEST), kind, anonymity_mode, status (DRAFT/PUBLISHED/ARCHIVED), draft (JSON: языки, тексты, разделы, вопросы), marking (JSON: баллы и правильные ответы по id варианта, ADR 0015), revision, published_revision, created_by.
+- `survey_versions`: id, survey_id, version_number, anonymity_mode, content и marking (неизменяемый снимок, защищён триггером), published_by, created_at; unique(survey_id, version_number).
 - `survey_assignments`: id, survey_version_id, status (ACTIVE/PAUSED/CLOSED), opens_at, due_at, max_attempts (NULL — без ограничений), created_by.
 - `assignment_targets`: assignment_id и ровно одно из school_id, role, user_id.
 - `assignment_recipients`: PK(assignment_id, user_id), school_id и role на момент назначения, attempts_used.

@@ -12,7 +12,7 @@ from app.schemas.survey import (
     CopyInput,
     Line,
     RevisionInput,
-    SurveyInput,
+    SurveyCreate,
     SurveyListItem,
     SurveyOut,
     SurveySummary,
@@ -39,7 +39,7 @@ def list_surveys(session: DbSession) -> list[SurveyListItem]:
 
 
 @router.post("", status_code=201)
-def create_survey(data: SurveyInput, session: DbSession, admin: Admin) -> SurveyOut:
+def create_survey(data: SurveyCreate, session: DbSession, admin: Admin) -> SurveyOut:
     return SurveyOut.model_validate(surveys.create(session, admin, data))
 
 

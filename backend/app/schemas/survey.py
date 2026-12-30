@@ -9,7 +9,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field, computed_field, model_validator
 
-from app.models.enums import AnonymityMode, Locale, SurveyKind, SurveyStatus
+from app.models.enums import AnonymityMode, AssessmentType, Locale, SurveyKind, SurveyStatus
 from app.schemas.common import Code, Input, Output, text_type
 
 
@@ -106,6 +106,9 @@ ProblemCode = Literal[
     "too_few_options",
     "option_text_missing",
     "options_repeat",
+    "points_incomplete",
+    "not_a_choice",
+    "correct_missing",
 ]
 
 
@@ -158,11 +161,60 @@ def problems(content: SurveyContent) -> list[Problem]:
     return found
 
 
+class Marking(Input):
+    """How answers are counted, by option id. Kept out of SurveyContent, which respondents see."""
+
+    # Surveys: what choosing the option adds.
+    points: dict[UUID, Annotated[int, Field(ge=0, le=1000)]] = Field(default_factory=dict)
+    # Tests: the correct options of all questions.
+    correct: set[UUID] = Field(default_factory=set)
+
+
+def markable(type_: AssessmentType, content: SurveyContent) -> set[UUID]:
+    """The options that may have points in a survey, or be correct in a test."""
+    types = CHOICE_TYPES if type_ == AssessmentType.TEST else SCALE_TYPES
+    return {
+        option.id
+        for section in content.sections
+        for question in section.questions
+        if question.type in types
+        for option in question.options
+    }
+
+
+def marking_problems(
+    type_: AssessmentType, content: SurveyContent, marking: Marking
+) -> list[Problem]:
+    found = []
+    for section in content.sections:
+        for question in section.questions:
+            options = {option.id for option in question.options}
+            code: ProblemCode | None = None
+            if type_ == AssessmentType.TEST:
+                correct = len(options & marking.correct)
+                several = question.type == QuestionType.MULTIPLE_CHOICE
+                if question.type not in CHOICE_TYPES:
+                    code = "not_a_choice"
+                elif correct < 2 if several else correct != 1:
+                    code = "correct_missing"
+            elif 0 < len(options & marking.points.keys()) < len(options):
+                code = "points_incomplete"
+            if code:
+                found.append(Problem(code=code, section_id=section.id, question_id=question.id))
+    return found
+
+
 class SurveyInput(Input):
     code: Code
     kind: SurveyKind
     anonymity_mode: AnonymityMode
     content: SurveyContent
+    # Not given: stays as it is, less the options that are gone.
+    marking: Marking | None = None
+
+
+class SurveyCreate(SurveyInput):
+    assessment_type: AssessmentType = AssessmentType.SURVEY
 
 
 class CopyInput(Input):
@@ -185,11 +237,13 @@ class VersionSummary(Output):
 
 class VersionOut(VersionSummary):
     content: SurveyContent
+    marking: Marking
 
 
 class SurveySummary(Output):
     id: UUID
     code: str
+    assessment_type: AssessmentType
     kind: SurveyKind
     anonymity_mode: AnonymityMode
     status: SurveyStatus
@@ -211,9 +265,12 @@ class SurveyListItem(SurveySummary):
 
 class SurveyOut(SurveySummary):
     content: Annotated[SurveyContent, Field(validation_alias="draft")]
+    marking: Marking
 
     @computed_field  # type: ignore[prop-decorator]
     @property
     def problems(self) -> list[Problem]:
         """What still keeps this draft from being published."""
-        return problems(self.content)
+        return problems(self.content) + marking_problems(
+            self.assessment_type, self.content, self.marking
+        )

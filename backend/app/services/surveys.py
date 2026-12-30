@@ -1,5 +1,6 @@
 """Survey drafts and their immutable published versions."""
 
+from typing import Any
 from uuid import UUID
 
 from sqlalchemy import delete as delete_from
@@ -19,8 +20,17 @@ from app.models import (
     SurveyVersion,
     User,
 )
-from app.models.enums import SurveyStatus
-from app.schemas.survey import SurveyContent, SurveyInput, SurveyUpdate, problems
+from app.models.enums import AnonymityMode, AssessmentType, SurveyStatus
+from app.schemas.survey import (
+    Marking,
+    SurveyContent,
+    SurveyCreate,
+    SurveyInput,
+    SurveyUpdate,
+    markable,
+    marking_problems,
+    problems,
+)
 from app.services import assignments, audit
 
 
@@ -53,9 +63,29 @@ def _editable(session: Session, survey_id: UUID, revision: int) -> Survey:
     return survey
 
 
-def create(session: Session, actor: User, data: SurveyInput) -> Survey:
+def _marking(type_: AssessmentType, data: SurveyInput, current: Marking) -> dict[str, Any]:
+    """What to store. Surveys have no correct answers, tests no points for single options."""
+    if type_ == AssessmentType.TEST and data.anonymity_mode == AnonymityMode.ANONYMOUS:
+        raise AppError(422, "test_anonymous", "A test cannot be anonymous")
+    allowed = markable(type_, data.content)
+    if data.marking is None:
+        marking = Marking(
+            points={id_: points for id_, points in current.points.items() if id_ in allowed},
+            correct=current.correct & allowed,
+        )
+    else:
+        marking = data.marking
+        unused = marking.points if type_ == AssessmentType.TEST else marking.correct
+        if unused or not marking.points.keys() | marking.correct <= allowed:
+            raise AppError(422, "marking_invalid", "The scores do not fit these questions")
+    return marking.model_dump(mode="json", exclude_defaults=True)
+
+
+def create(session: Session, actor: User, data: SurveyCreate) -> Survey:
     survey = Survey(
         code=data.code,
+        assessment_type=data.assessment_type,
+        marking=_marking(data.assessment_type, data, Marking()),
         kind=data.kind,
         anonymity_mode=data.anonymity_mode,
         draft=data.content.model_dump(mode="json"),
@@ -75,6 +105,8 @@ def copy(session: Session, actor: User, survey_id: UUID, code: str) -> Survey:
         raise AppError(404, "not_found", "Survey not found")
     survey = Survey(
         code=code,
+        assessment_type=source.assessment_type,
+        marking=source.marking,
         kind=source.kind,
         anonymity_mode=source.anonymity_mode,
         draft=source.draft,
@@ -89,6 +121,7 @@ def copy(session: Session, actor: User, survey_id: UUID, code: str) -> Survey:
 
 def update(session: Session, actor: User, survey_id: UUID, data: SurveyUpdate) -> Survey:
     survey = _editable(session, survey_id, data.revision)
+    survey.marking = _marking(survey.assessment_type, data, Marking.model_validate(survey.marking))
     survey.code = data.code
     survey.kind = data.kind
     survey.anonymity_mode = data.anonymity_mode
@@ -104,7 +137,10 @@ def publish(session: Session, actor: User, survey_id: UUID, revision: int) -> Su
     survey = _editable(session, survey_id, revision)
     if survey.published_revision == survey.revision:
         raise AppError(409, "nothing_to_publish", "The latest changes are already published")
-    found = problems(SurveyContent.model_validate(survey.draft))
+    content = SurveyContent.model_validate(survey.draft)
+    found = problems(content) + marking_problems(
+        survey.assessment_type, content, Marking.model_validate(survey.marking)
+    )
     if found:
         raise AppError(
             422,
@@ -120,6 +156,7 @@ def publish(session: Session, actor: User, survey_id: UUID, revision: int) -> Su
             version_number=number,
             anonymity_mode=survey.anonymity_mode,
             content=survey.draft,
+            marking=survey.marking,
             published_by=actor.id,
         )
     )
