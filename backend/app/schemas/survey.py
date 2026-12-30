@@ -34,6 +34,10 @@ CHOICE_TYPES = {QuestionType.SINGLE_CHOICE, QuestionType.DROPDOWN, QuestionType.
 SCALE_TYPES = {QuestionType.SINGLE_CHOICE, QuestionType.DROPDOWN}
 
 
+MAX_QUESTIONS = 200  # in a section
+MAX_SECTIONS = 50
+
+
 class Line(Input):
     ru: Annotated[str, text_type(1000, 0)] = ""
     ky: Annotated[str, text_type(1000, 0)] = ""
@@ -72,14 +76,14 @@ class Section(Input):
     id: UUID
     title: Line = Line()
     description: Paragraph = Paragraph()
-    questions: list[Question] = Field(default_factory=list, max_length=200)
+    questions: list[Question] = Field(default_factory=list, max_length=MAX_QUESTIONS)
 
 
 class SurveyContent(Input):
     languages: Annotated[list[Locale], Field(min_length=1)]
     title: Line
     description: Paragraph = Paragraph()
-    sections: list[Section] = Field(default_factory=list, max_length=50)
+    sections: list[Section] = Field(default_factory=list, max_length=MAX_SECTIONS)
 
     @model_validator(mode="after")
     def no_duplicates(self) -> "SurveyContent":
@@ -204,6 +208,33 @@ def marking_problems(
     return found
 
 
+RowProblem = ProblemCode | Literal["formula", "date", "too_long", "option_gap"]
+
+
+class RowState(StrEnum):
+    """What becomes of one row of an Excel file."""
+
+    NEW = "NEW"
+    SIMILAR = "SIMILAR"  # new, but the same question has other answers already
+    DUPLICATE = "DUPLICATE"  # skipped
+    INVALID = "INVALID"  # nothing is imported until it is corrected
+
+
+class ImportedRow(BaseModel):
+    number: int
+    text: Line
+    options: list[Line]
+    problems: list[RowProblem]
+    state: RowState
+
+
+class QuestionCheck(BaseModel):
+    # Both come back with the confirmation: the same file, into the same draft.
+    digest: str
+    revision: int
+    rows: list[ImportedRow]
+
+
 class SurveyInput(Input):
     code: Code
     kind: SurveyKind
@@ -274,3 +305,10 @@ class SurveyOut(SurveySummary):
         return problems(self.content) + marking_problems(
             self.assessment_type, self.content, self.marking
         )
+
+
+class QuestionsImported(BaseModel):
+    survey: SurveyOut
+    total: int
+    imported: int
+    skipped: int

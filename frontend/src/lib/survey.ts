@@ -158,5 +158,21 @@ export function pasteOptions(
   return result;
 }
 
+/** One row of an Excel file with questions, and what would become of it. */
+export type ImportedRow = {
+  number: number;
+  text: Text;
+  options: Text[];
+  problems: (Problem["code"] | keyof typeof messages.QuestionImport.problem)[];
+  state: keyof typeof messages.QuestionImport.state | "INVALID";
+};
+export type QuestionCheck = { digest: string; revision: number; rows: ImportedRow[] };
+export type QuestionsImported = {
+  survey: Survey;
+  total: number;
+  imported: number;
+  skipped: number;
+};
+
 /** Text, one option id, or several option ids, by question id. */
 export type Answers = Record<string, string | string[]>;

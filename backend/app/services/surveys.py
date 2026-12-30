@@ -1,7 +1,7 @@
 """Survey drafts and their immutable published versions."""
 
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from sqlalchemy import delete as delete_from
 from sqlalchemy import exists, or_, select
@@ -22,7 +22,11 @@ from app.models import (
 )
 from app.models.enums import AnonymityMode, AssessmentType, SurveyStatus
 from app.schemas.survey import (
+    MAX_QUESTIONS,
+    MAX_SECTIONS,
     Marking,
+    Question,
+    Section,
     SurveyContent,
     SurveyCreate,
     SurveyInput,
@@ -54,7 +58,7 @@ def _locked(session: Session, survey_id: UUID) -> Survey:
     return survey
 
 
-def _editable(session: Session, survey_id: UUID, revision: int) -> Survey:
+def editable(session: Session, survey_id: UUID, revision: int) -> Survey:
     survey = _locked(session, survey_id)
     if survey.status == SurveyStatus.ARCHIVED:
         raise AppError(409, "survey_archived", "Restore the survey first")
@@ -120,7 +124,7 @@ def copy(session: Session, actor: User, survey_id: UUID, code: str) -> Survey:
 
 
 def update(session: Session, actor: User, survey_id: UUID, data: SurveyUpdate) -> Survey:
-    survey = _editable(session, survey_id, data.revision)
+    survey = editable(session, survey_id, data.revision)
     survey.marking = _marking(survey.assessment_type, data, Marking.model_validate(survey.marking))
     survey.code = data.code
     survey.kind = data.kind
@@ -133,8 +137,30 @@ def update(session: Session, actor: User, survey_id: UUID, data: SurveyUpdate) -
     return survey
 
 
+def add_questions(
+    session: Session, actor: User, survey: Survey, questions: list[Question], marking: Marking
+) -> None:
+    """At the end of the draft that `editable` has locked."""
+    content = SurveyContent.model_validate(survey.draft)
+    last = content.sections[-1] if content.sections else None
+    if not last or len(last.questions) + len(questions) > MAX_QUESTIONS:
+        if len(content.sections) >= MAX_SECTIONS:
+            raise AppError(422, "import_no_room", "The survey has too many sections")
+        last = Section(id=uuid4())
+        content.sections.append(last)
+    last.questions += questions
+    old = Marking.model_validate(survey.marking)
+    survey.draft = content.model_dump(mode="json")
+    survey.marking = Marking(
+        points=old.points | marking.points, correct=old.correct | marking.correct
+    ).model_dump(mode="json", exclude_defaults=True)
+    survey.revision += 1
+    _record(session, actor, survey, "survey.questions_imported", count=len(questions))
+    session.commit()
+
+
 def publish(session: Session, actor: User, survey_id: UUID, revision: int) -> Survey:
-    survey = _editable(session, survey_id, revision)
+    survey = editable(session, survey_id, revision)
     if survey.published_revision == survey.revision:
         raise AppError(409, "nothing_to_publish", "The latest changes are already published")
     content = SurveyContent.model_validate(survey.draft)

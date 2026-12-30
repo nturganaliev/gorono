@@ -9,7 +9,7 @@ from openpyxl import DEFUSEDXML, Workbook, load_workbook
 
 from app.models import Place
 from app.models.enums import Role
-from app.services import staff_import
+from app.services import spreadsheet
 from tests.world import API, World, link_token
 
 pytestmark = pytest.mark.integration
@@ -137,7 +137,7 @@ def test_files_that_cannot_be_used(world: World, monkeypatch: pytest.MonkeyPatch
     assert check(admin, excel(["Имя", "Телефон"], ["А", "1"]))["code"] == "file_columns"
     assert check(admin, excel(HEAD))["code"] == "file_empty"
     assert check(admin, excel(HEAD, *[GOOD] * 501))["code"] == "file_too_many"
-    monkeypatch.setattr(staff_import, "MAX_UNPACKED", 1000)
+    monkeypatch.setattr(spreadsheet, "MAX_UNPACKED", 1000)
     assert check(admin, excel(HEAD, GOOD))["code"] == "file_too_large"
     assert DEFUSEDXML
 

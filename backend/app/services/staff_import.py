@@ -5,12 +5,9 @@ the people back to be invited.
 """
 
 import io
-import zipfile
 from collections import Counter
-from collections.abc import Iterable
 from uuid import UUID
 
-from openpyxl import load_workbook
 from pydantic import ValidationError
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -21,11 +18,10 @@ from app.models import Place, School, User
 from app.models.enums import SCHOOLLESS_ROLES, Locale, Role, UserStatus
 from app.repositories import users
 from app.schemas.organization import MAX_IMPORT, ImportRow, InvitationInput
+from app.services import spreadsheet
 from app.services.export import ROLES
+from app.services.spreadsheet import key
 
-MAX_BYTES = 2_000_000
-MAX_UNPACKED = 30_000_000  # a small file can unpack to gigabytes
-HEADING_ROWS = 10  # a title may stand above the headings
 TEMPLATE_ROWS = 1000
 
 COLUMNS = {
@@ -44,17 +40,6 @@ SCHOOL_DISTRICT = {Locale.ru: "Район школы", Locale.ky: "Мектеп�
 SHEETS = {Locale.ru: ("Сотрудники", "Списки"), Locale.ky: ("Кызматкерлер", "Тизмелер")}
 
 
-def _key(text: str) -> str:
-    """Spelling that differs only in case, spaces or ё is the same name."""
-    return " ".join(text.split()).casefold().replace("ё", "е")
-
-
-def _cell(value: object) -> str:
-    if isinstance(value, float) and value.is_integer():
-        value = int(value)  # Excel keeps the school code 5 as 5.0
-    return "" if value is None else " ".join(str(value).split())
-
-
 def _active_schools(session: Session) -> list[School]:
     query = select(School).where(School.is_active).order_by(School.name_ru, School.code)
     return list(session.scalars(query))
@@ -62,7 +47,7 @@ def _active_schools(session: Session) -> list[School]:
 
 def _school_label(school: School, locale: Locale, names: Counter[str]) -> str:
     name = school.name_ky if locale == Locale.ky else school.name_ru
-    return name if names[_key(name)] == 1 else school.code
+    return name if names[key(name)] == 1 else school.code
 
 
 def _districts(session: Session) -> dict[UUID, Place]:
@@ -88,7 +73,7 @@ def template(session: Session, locale: Locale) -> bytes:
 
     # The schools of one district stand together, so that the table can show only them.
     schools = sorted(_active_schools(session), key=lambda s: (not district_of(s), district_of(s)))
-    names = Counter(_key(s.name_ky if locale == Locale.ky else s.name_ru) for s in schools)
+    names = Counter(key(s.name_ky if locale == Locale.ky else s.name_ru) for s in schools)
     choices = {
         "role": [str(getattr(line, locale)) for line in ROLES.values()],
         "district": sorted({district_of(school) for school in schools} - {""}),
@@ -130,62 +115,32 @@ def template(session: Session, locale: Locale) -> bytes:
 
 def _table(data: bytes) -> list[tuple[int, dict[str, str]]]:
     """(row number in Excel, column -> text) for every filled row under the headings."""
-    unreadable = AppError(422, "file_unreadable", "Not an Excel file (.xlsx)")
-    if len(data) > MAX_BYTES:
-        raise AppError(413, "file_too_large", "The file is too large")
-    try:
-        with zipfile.ZipFile(io.BytesIO(data)) as archive:
-            if sum(part.file_size for part in archive.infolist()) > MAX_UNPACKED:
-                raise AppError(413, "file_too_large", "The file is too large")
-        book = load_workbook(io.BytesIO(data), read_only=True, data_only=True)
-        sheet = book.worksheets[0]
-        sheet.reset_dimensions()  # some programs write a wrong size
-        return _rows(sheet.iter_rows(values_only=True))
-    except AppError:
-        raise
-    except Exception as exc:  # a damaged file can fail anywhere inside the parser
-        raise unreadable from exc
-
-
-def _rows(cells: Iterable[tuple[object, ...]]) -> list[tuple[int, dict[str, str]]]:
-    headings = {_key(text): name for name, texts in COLUMNS.items() for text in texts.values()}
-    columns: dict[int, str] = {}
-    found: list[tuple[int, dict[str, str]]] = []
-    for number, values in enumerate(cells, 1):
-        texts = [_cell(value) for value in values]
-        if not columns:
-            names = {x: headings[_key(t)] for x, t in enumerate(texts) if _key(t) in headings}
-            if set(names.values()) >= REQUIRED:
-                columns = names
-            elif number >= HEADING_ROWS:
-                break
-            continue
-        row = {name: texts[x] if x < len(texts) else "" for x, name in columns.items()}
+    rows = spreadsheet.read(
+        data,
+        {name: headings.values() for name, headings in COLUMNS.items()},
+        required=REQUIRED,
+        maximum=MAX_IMPORT,
+        too_many=AppError(422, "file_too_many", f"More than {MAX_IMPORT} people"),
+        empty=AppError(422, "file_empty", "No people in the file"),
         # The chosen district or language alone is not a person.
-        if any(text for name, text in row.items() if name not in ("district", "locale")):
-            found.append((number, row))
-        if len(found) > MAX_IMPORT:
-            raise AppError(422, "file_too_many", f"More than {MAX_IMPORT} people")
-    if not columns:
-        raise AppError(422, "file_columns", "The headings are missing")
-    if not found:
-        raise AppError(422, "file_empty", "No people in the file")
-    return found
+        not_enough=("district", "locale"),
+    )
+    return [(row.number, {name: cell.text for name, cell in row.cells.items()}) for row in rows]
 
 
 def check(session: Session, data: bytes, default_locale: Locale) -> list[ImportRow]:
     table = _table(data)
-    roles = {_key(text): role for role, line in ROLES.items() for text in (line.ru, line.ky)}
-    languages = {_key(name): locale for locale, name in LANGUAGES.items()}
+    roles = {key(text): role for role, line in ROLES.items() for text in (line.ru, line.ky)}
+    languages = {key(name): locale for locale, name in LANGUAGES.items()}
     schools: dict[str, set[UUID]] = {}
     in_district: dict[str, set[UUID]] = {}
     districts = _districts(session)
     for school in _active_schools(session):
         if place := districts.get(school.place_id) if school.place_id else None:
             for name in (place.name_ru, place.name_ky):
-                in_district.setdefault(_key(name), set()).add(school.id)
+                in_district.setdefault(key(name), set()).add(school.id)
         for name in (school.code, school.name_ru, school.name_ky):
-            schools.setdefault(_key(name), set()).add(school.id)
+            schools.setdefault(key(name), set()).add(school.id)
 
     emails = Counter(row["email"].lower() for _, row in table)
     taken = set(
@@ -231,12 +186,12 @@ def _check_row(
     taken: set[str],
     default_locale: Locale,
 ) -> ImportRow:
-    role = roles.get(_key(row["role"]))
-    matches = schools.get(_key(row["school"]), set())
+    role = roles.get(key(row["role"]))
+    matches = schools.get(key(row["school"]), set())
     district = row.get("district", "")  # tables downloaded earlier have no such column
-    nearby = matches & in_district.get(_key(district), set()) if district else matches
+    nearby = matches & in_district.get(key(district), set()) if district else matches
     email, language = row["email"].lower(), row.get("locale", "")
-    locale = languages.get(_key(language)) if language else default_locale
+    locale = languages.get(key(language)) if language else default_locale
     problems = []
     if not role:
         problems.append("role")

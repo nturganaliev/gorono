@@ -138,3 +138,45 @@ test("closing the preview returns to the same place in the editor", async () => 
   screen.getByRole("button", { name: T.preview });
   await vi.waitFor(() => expect(scrollTo).toHaveBeenLastCalledWith(0, 640));
 });
+
+test("questions from Excel are shown first and added when confirmed", async () => {
+  const added = { ...newQuestion(), text: { ru: "Из файла?", ky: "" } };
+  const row = { number: 2, text: added.text, options: [{ ru: "да", ky: "" }], problems: [] };
+  const bad = { ...row, number: 3, problems: ["formula", "too_few_options"], state: "INVALID" };
+  let rows: object[] = [{ ...row, state: "NEW" }, bad];
+  const [section] = survey.content.sections;
+  const after = {
+    ...survey,
+    revision: 3,
+    content: {
+      ...survey.content,
+      sections: [{ ...section!, questions: [question, added] }],
+    },
+  };
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string, init: { body?: unknown }) => {
+      requests.push({ path: url.replace(/^.*\/admin\/surveys/, ""), body: {} });
+      if (url.endsWith("/check")) return Response.json({ digest: "d1", revision: 2, rows });
+      expect(init.body).toBeInstanceOf(File); // the same file again, not what was shown
+      return Response.json({ survey: after, total: 1, imported: 1, skipped: 0 });
+    }),
+  );
+  click(T.importQuestions);
+  const file = new File(["x"], "q.xlsx");
+  const choose = async () => {
+    const field = await screen.findByLabelText(ru.QuestionImport.choose);
+    fireEvent.change(field, { target: { files: [file] } });
+  };
+  await choose();
+  await screen.findByText(ru.QuestionImport.problem.formula);
+  screen.getByText(ru.Problems.too_few_options);
+  expect(screen.queryByText(/^Добавить 1 вопрос$/)).toBeNull();
+
+  rows = [{ ...row, state: "NEW" }];
+  await choose();
+  fireEvent.click(await screen.findByText(/^Добавить 1 вопрос$/));
+  await screen.findByText(/Из файла\?/);
+  expect(requests.at(-1)!.path).toBe("/s/questions/import?digest=d1&revision=2");
+  expect(screen.queryByText(ru.QuestionImport.title)).toBeNull();
+});

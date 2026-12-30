@@ -58,6 +58,7 @@ export const GROUPS = [
       { title: "Surveys.title", holds: ["Surveys."] },
       { title: "Texts.parts.editor", holds: ["Editor."] },
       { title: "Texts.parts.problems", holds: ["Problems."] },
+      { title: "QuestionImport.title", holds: ["QuestionImport."] },
       { title: "Assign.title", holds: ["Assign."] },
       {
         title: "Texts.parts.kinds",

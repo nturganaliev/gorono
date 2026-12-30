@@ -985,6 +985,16 @@ dialog {
   color: inherit;
 }
 
+dialog:has(.wide) {
+  width: min(52rem, calc(100vw - 2rem));
+}
+
+.letters {
+  margin: 0.25rem 0 0;
+  padding-left: 1.5rem;
+  list-style: upper-alpha;
+}
+
 dialog::backdrop {
   background: rgb(23 38 58 / 50%);
 }

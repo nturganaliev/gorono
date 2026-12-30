@@ -17,6 +17,7 @@ import {
   type Language,
   type Problem,
   type Question,
+  type QuestionsImported,
   type Section,
   type Survey,
   type SurveySettings,
@@ -26,6 +27,7 @@ import { Link } from "@/i18n/navigation";
 import { useLeaveWarning } from "@/lib/use-leave-warning";
 import { Dialog } from "../dialog";
 import { ErrorMessage, Form, useAction } from "../form";
+import { ImportDialog } from "./import-dialog";
 import { QuestionEditor, type QuestionAction } from "./question-editor";
 import { SettingsFields } from "./settings-fields";
 import { ProblemsDialog } from "./problems-dialog";
@@ -35,7 +37,11 @@ import { Message } from "@/components/message";
 import { clearToast, toast } from "@/components/toasts";
 
 type Props = { initial: Survey; reload: () => void };
-type Confirm = { kind: "publish" } | { kind: "problems" } | { kind: "section"; section: Section };
+type Confirm =
+  | { kind: "publish" }
+  | { kind: "import" }
+  | { kind: "problems" }
+  | { kind: "section"; section: Section };
 
 export function SurveyEditor({ initial, reload }: Props) {
   const t = useTranslations();
@@ -182,6 +188,25 @@ export function SurveyEditor({ initial, reload }: Props) {
     }
   }
 
+  /** The questions go into the saved draft, so what is on the page is saved first. */
+  async function askForFile() {
+    clearToast();
+    await save();
+    setConfirm({ kind: "import" });
+  }
+
+  function imported({ survey, imported: count, skipped }: QuestionsImported) {
+    const known = new Set(content.sections.flatMap((s) => s.questions.map((q) => q.id)));
+    const added = survey.content.sections.flatMap((s) => s.questions);
+    setConfirm(null);
+    setSaved(survey);
+    setContent(survey.content);
+    setProblems((old) => (old.length ? survey.problems : old));
+    toast("questionsAdded", { count, skipped });
+    const first = added.find((q) => !known.has(q.id));
+    if (first) setTarget({ id: first.id });
+  }
+
   const setArchived = (action: "archive" | "restore") =>
     run(async () => {
       setSaved(await apiFetch<Survey>(`/admin/surveys/${saved.id}/${action}`, { method: "POST" }));
@@ -308,7 +333,6 @@ export function SurveyEditor({ initial, reload }: Props) {
               ))}
             </fieldset>
           </section>
-
           {content.sections.map((section, index) => (
             <section className="panel" key={section.id} id={section.id}>
               <div className="question-head">
@@ -376,6 +400,14 @@ export function SurveyEditor({ initial, reload }: Props) {
             onClick={() => edit((c) => ({ ...c, sections: [...c.sections, newSection()] }))}
           >
             {t("Editor.addSection")}
+          </button>{" "}
+          <button
+            type="button"
+            className="secondary"
+            disabled={busy}
+            onClick={() => run(askForFile)}
+          >
+            {t("Editor.importQuestions")}
           </button>
         </>
       )}
@@ -414,7 +446,10 @@ export function SurveyEditor({ initial, reload }: Props) {
           onClose={() => setConfirm(null)}
         />
       )}
-      {confirm && confirm.kind !== "problems" && (
+      {confirm?.kind === "import" && (
+        <ImportDialog survey={saved} onDone={imported} onClose={() => setConfirm(null)} />
+      )}
+      {(confirm?.kind === "publish" || confirm?.kind === "section") && (
         <Dialog
           title={
             confirm.kind === "publish"
