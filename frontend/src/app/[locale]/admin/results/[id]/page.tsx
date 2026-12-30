@@ -9,10 +9,11 @@ import { AnswersBoard } from "@/components/results/answers-board";
 import { AudienceFilter } from "@/components/results/audience-filter";
 import { DownloadButtons } from "@/components/results/download-buttons";
 import { PeopleAnswers } from "@/components/results/people-answers";
+import { ScoreText } from "@/components/results/score-text";
 import { SurveyForm } from "@/components/survey/survey-form";
 import { Link } from "@/i18n/navigation";
 import { apiFetch } from "@/lib/api";
-import { formatDateTime } from "@/lib/format";
+import { formatDateTime, formatNumber } from "@/lib/format";
 import { query, type AnswerRow, type PersonAnswers, type Results } from "@/lib/results";
 import { anyText, languageFor } from "@/lib/survey";
 import { fullName } from "@/lib/types";
@@ -44,6 +45,12 @@ export default function AssignmentResultsPage() {
         </button>
         <p className="note">
           {fullName(person.row)} · {formatDateTime(person.row.submitted_at)}
+          {person.score && (
+            <>
+              {" · "}
+              <ScoreText score={person.score} />
+            </>
+          )}
         </p>
         <SurveyForm
           content={person.content}
@@ -79,6 +86,20 @@ export default function AssignmentResultsPage() {
                 <dd>{data[key]}</dd>
               </div>
             ))}
+            {data.average && (
+              <div className="average">
+                <dt>{t("Results.average")}</dt>
+                <dd>
+                  {formatNumber(data.average.percent)}%
+                  <div className="detail">
+                    {t("Results.averageDetail", {
+                      points: formatNumber(data.average.points),
+                      maximum: formatNumber(data.average.maximum),
+                    })}
+                  </div>
+                </dd>
+              </div>
+            )}
           </dl>
           {data.hidden ? (
             <Message tone="info">

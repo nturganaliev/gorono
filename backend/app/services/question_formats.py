@@ -42,7 +42,7 @@ class QuestionFormat(Protocol):
 
     def required(self, languages: Sequence[Locale]) -> set[str]: ...
 
-    def parse(self, row: Row, languages: Sequence[Locale]) -> Parsed: ...
+    def parse(self, row: Row, languages: Sequence[Locale], *, with_points: bool) -> Parsed: ...
 
     def template(
         self, languages: Sequence[Locale], locale: Locale
@@ -60,6 +60,7 @@ HELP = {
         ["Одна строка — один вопрос с одним ответом."],
         ["Нужны хотя бы два варианта. Заполняйте их по порядку, без пропусков."],
         ["Вариантов может быть до десяти: добавьте столбцы «Вариант E», «Вариант F» и дальше."],
+        ["Баллы сайт ставит сам: A — 0, B — 1, C — 2, D — 3. Это можно выключить при загрузке."],
         ["Не используйте формулы. До 200 вопросов в одном файле."],
         [],
         ["Пример (этот лист не загружается):"],
@@ -71,6 +72,7 @@ HELP = {
             "Варианттар онго чейин болушу мүмкүн: «Вариант E», «Вариант F» жана андан ары"
             " тилкелерин кошуңуз."
         ],
+        ["Упайларды сайт өзү коёт: A — 0, B — 1, C — 2, D — 3. Жүктөөдө муну өчүрсө болот."],
         ["Формулаларды колдонбоңуз. Бир файлда 200гө чейин суроо."],
         [],
         ["Үлгү (бул барак жүктөлбөйт):"],
@@ -118,7 +120,7 @@ class SurveyQuestions:
         example = [text for both in texts for text in both]
         return headings, [*HELP[locale], headings, example]
 
-    def parse(self, row: Row, languages: Sequence[Locale]) -> Parsed:
+    def parse(self, row: Row, languages: Sequence[Locale], *, with_points: bool) -> Parsed:
         def line(name: str) -> dict[str, str]:
             return {
                 one: row.cells[f"{name}_{one}"].text if f"{name}_{one}" in row.cells else ""
@@ -147,7 +149,11 @@ class SurveyQuestions:
             options=[Option(id=uuid4(), text=text) for text in shown[1:]],
         )
         found += question_problems(question, languages)
-        return Parsed(row.number, shown[0], shown[1:], found, None if found else question)
+        if found:
+            return Parsed(row.number, shown[0], shown[1:], found)
+        # A is 0, B is 1 and so on. Kept by the id of the option, whatever its place later.
+        points = {option.id: n for n, option in enumerate(question.options)} if with_points else {}
+        return Parsed(row.number, shown[0], shown[1:], [], question, Marking(points=points))
 
 
 def question_problems(question: Question, languages: Sequence[Locale]) -> list[RowProblem]:

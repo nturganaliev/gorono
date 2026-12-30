@@ -16,6 +16,11 @@ const date = new Intl.DateTimeFormat("ru-RU", {
   timeZone: "Asia/Bishkek",
 });
 
+const number = new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 2 });
+
+/** 66,7: the same in both languages. */
+export const formatNumber = (value: number) => number.format(value);
+
 export const formatDate = (iso: string) => date.format(new Date(iso));
 
 // Bishkek has no daylight saving time. A due date includes the whole day.

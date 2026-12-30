@@ -86,15 +86,25 @@ def question_template(survey_id: UUID, session: DbSession, locale: Locale = Loca
 
 
 @router.post("/{survey_id}/questions/check")
-def check_questions(survey_id: UUID, file: ExcelFile, session: DbSession) -> QuestionCheck:
-    return question_import.check(session, survey_id, file)
+def check_questions(
+    survey_id: UUID, file: ExcelFile, session: DbSession, with_points: bool = True
+) -> QuestionCheck:
+    return question_import.check(session, survey_id, file, with_points=with_points)
 
 
 @router.post("/{survey_id}/questions/import", status_code=201)
 def import_questions(
-    survey_id: UUID, file: ExcelFile, digest: str, revision: int, session: DbSession, admin: Admin
+    survey_id: UUID,
+    file: ExcelFile,
+    digest: str,
+    revision: int,
+    session: DbSession,
+    admin: Admin,
+    with_points: bool = True,
 ) -> QuestionsImported:
-    survey, rows = question_import.confirm(session, admin, survey_id, file, digest, revision)
+    survey, rows = question_import.confirm(
+        session, admin, survey_id, file, digest, revision, with_points=with_points
+    )
     skipped = sum(row.state == RowState.DUPLICATE for row in rows)
     return QuestionsImported(
         survey=SurveyOut.model_validate(survey),

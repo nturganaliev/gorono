@@ -54,7 +54,7 @@ def template(session: Session, survey_id: UUID, locale: Locale) -> bytes:
     return spreadsheet.template(sheet, headings, help_sheet, lines)
 
 
-def _read(survey: Survey, data: bytes) -> tuple[list[Parsed], list[ImportedRow]]:
+def _read(survey: Survey, data: bytes, with_points: bool) -> tuple[list[Parsed], list[ImportedRow]]:
     """What every row says, and what would become of it in this draft."""
     content = SurveyContent.model_validate(survey.draft)
     languages = content.languages
@@ -68,7 +68,7 @@ def _read(survey: Survey, data: bytes) -> tuple[list[Parsed], list[ImportedRow]]
         empty=AppError(422, "file_no_questions", "No questions in the file"),
         formulas=True,
     )
-    parsed = [form.parse(row, languages) for row in rows]
+    parsed = [form.parse(row, languages, with_points=with_points) for row in rows]
 
     def normal(line: Line) -> Text:
         return tuple(spreadsheet.key(getattr(line, one)) for one in languages)
@@ -95,6 +95,7 @@ def _read(survey: Survey, data: bytes) -> tuple[list[Parsed], list[ImportedRow]]
                 number=item.number,
                 text=item.text,
                 options=item.options,
+                points=list(item.marking.points.values()),
                 problems=item.problems,
                 state=state,
             )
@@ -102,23 +103,31 @@ def _read(survey: Survey, data: bytes) -> tuple[list[Parsed], list[ImportedRow]]
     return parsed, shown
 
 
-def _digest(data: bytes) -> str:
-    return hashlib.sha256(data).hexdigest()
+def _digest(data: bytes, with_points: bool) -> str:
+    """Of the file and of the choice made for it: both must be the ones that were shown."""
+    return hashlib.sha256(data + bytes([with_points])).hexdigest()
 
 
-def check(session: Session, survey_id: UUID, data: bytes) -> QuestionCheck:
+def check(session: Session, survey_id: UUID, data: bytes, *, with_points: bool) -> QuestionCheck:
     survey = _survey(session, survey_id)
-    _, rows = _read(survey, data)
-    return QuestionCheck(digest=_digest(data), revision=survey.revision, rows=rows)
+    _, rows = _read(survey, data, with_points)
+    return QuestionCheck(digest=_digest(data, with_points), revision=survey.revision, rows=rows)
 
 
 def confirm(
-    session: Session, actor: User, survey_id: UUID, data: bytes, digest: str, revision: int
+    session: Session,
+    actor: User,
+    survey_id: UUID,
+    data: bytes,
+    digest: str,
+    revision: int,
+    *,
+    with_points: bool,
 ) -> tuple[Survey, list[ImportedRow]]:
     survey = surveys.editable(session, survey_id, revision)
-    if _digest(data) != digest:
+    if _digest(data, with_points) != digest:
         raise AppError(409, "file_changed", "This is not the file that was checked")
-    parsed, rows = _read(survey, data)
+    parsed, rows = _read(survey, data, with_points)
     if any(row.state == RowState.INVALID for row in rows):
         raise AppError(422, "import_invalid", "Correct the rows with errors first")
     new = [item for item, row in zip(parsed, rows, strict=True) if row.state != RowState.DUPLICATE]

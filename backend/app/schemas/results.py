@@ -37,10 +37,26 @@ class ResultsSummary(BaseModel):
     hidden: Hidden | None
 
 
+class Score(BaseModel):
+    """What one person's answer has earned."""
+
+    points: int
+    maximum: int  # for the questions they answered
+    percent: float | None  # None: no answered question has points
+
+
+class Average(BaseModel):
+    responses: int  # those with a percentage
+    points: float
+    maximum: float
+    percent: float
+
+
 class OptionCount(BaseModel):
     id: UUID
     text: Line
     count: int
+    points: int | None = None
 
 
 class Share(BaseModel):
@@ -60,6 +76,8 @@ class QuestionResults(BaseModel):
     # The options whose share speaks for the question: the good ones of a scale, otherwise
     # the most frequent one. Empty for written answers and while nobody has answered.
     leading: list[UUID]
+    average_points: float | None = None  # of those who answered; None: no points
+    maximum_points: int | None = None
     before: Share | None = None  # in the earlier survey, if it had the same question
 
 
@@ -78,6 +96,7 @@ class EarlierSurvey(BaseModel):
 class Results(ResultsSummary):
     responses: int
     questions: list[QuestionResults]
+    average: Average | None = None  # None: no points, or the results are hidden
     districts: list[DistrictResults] = []  # only for a reader who may narrow the results
     earlier: list[EarlierSurvey] = []  # with some of the same questions, the latest first
     compared_with: UUID | None = None
@@ -92,11 +111,13 @@ class AnswerRow(BaseModel):
     role: Role
     attempt_number: int
     submitted_at: datetime
+    score: Score | None = None  # None: the survey has no points
 
 
 class PersonAnswers(BaseModel):
     content: SurveyContent
     answers: Answers
+    score: Score | None
 
 
 class AnswersAccessInput(Input):

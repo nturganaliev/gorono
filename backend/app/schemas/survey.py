@@ -224,6 +224,7 @@ class ImportedRow(BaseModel):
     number: int
     text: Line
     options: list[Line]
+    points: list[int]  # of the options, or empty
     problems: list[RowProblem]
     state: RowState
 

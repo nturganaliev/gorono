@@ -21,7 +21,9 @@ import {
   type Section,
   type Survey,
   type SurveySettings,
+  splitPoints,
   type Version,
+  withPoints,
 } from "@/lib/survey";
 import { Link } from "@/i18n/navigation";
 import { useLeaveWarning } from "@/lib/use-leave-warning";
@@ -48,7 +50,7 @@ export function SurveyEditor({ initial, reload }: Props) {
   const locale = useLocale();
   const [saved, setSaved] = useState(initial);
   const [settings, setSettings] = useState<SurveySettings>(initial);
-  const [content, setContent] = useState(initial.content);
+  const [content, setContent] = useState(() => withPoints(initial));
   const [dirty, setDirty] = useState(false);
   const [openId, setOpenId] = useState<string | null>(null);
   const [preview, setPreview] = useState<Content | null>(null);
@@ -156,9 +158,18 @@ export function SurveyEditor({ initial, reload }: Props) {
   async function save(): Promise<Survey> {
     if (!dirty) return saved;
     const { code, kind, anonymity_mode } = settings;
+    const split = splitPoints(content);
     const next = await apiFetch<Survey>(`/admin/surveys/${saved.id}`, {
       method: "PUT",
-      body: { code, kind, anonymity_mode, content, revision: saved.revision },
+      body: {
+        code,
+        kind,
+        anonymity_mode,
+        content: split.content,
+        revision: saved.revision,
+        // The correct answers of a test are not edited here; not sent, they stay as they are.
+        ...(saved.assessment_type !== "TEST" && { marking: { points: split.points } }),
+      },
     });
     setSaved(next);
     setDirty(false);
@@ -200,7 +211,7 @@ export function SurveyEditor({ initial, reload }: Props) {
     const added = survey.content.sections.flatMap((s) => s.questions);
     setConfirm(null);
     setSaved(survey);
-    setContent(survey.content);
+    setContent(withPoints(survey));
     setProblems((old) => (old.length ? survey.problems : old));
     toast("questionsAdded", { count, skipped });
     const first = added.find((q) => !known.has(q.id));
@@ -384,6 +395,7 @@ export function SurveyEditor({ initial, reload }: Props) {
                     languages={content.languages}
                     open={openId === question.id}
                     invalid={invalid.has(question.id)}
+                    canScore={saved.assessment_type !== "TEST"}
                     onChange={changeQuestion}
                     onAction={act}
                   />

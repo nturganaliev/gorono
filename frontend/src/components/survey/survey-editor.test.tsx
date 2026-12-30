@@ -15,6 +15,8 @@ const survey: Survey = {
   kind: "PERIODIC",
   anonymity_mode: "IDENTIFIED",
   status: "DRAFT",
+  assessment_type: "SURVEY",
+  marking: { points: {}, correct: [] },
   revision: 1,
   has_unpublished_changes: true,
   problems: [],
@@ -141,7 +143,13 @@ test("closing the preview returns to the same place in the editor", async () => 
 
 test("questions from Excel are shown first and added when confirmed", async () => {
   const added = { ...newQuestion(), text: { ru: "Из файла?", ky: "" } };
-  const row = { number: 2, text: added.text, options: [{ ru: "да", ky: "" }], problems: [] };
+  const row = {
+    number: 2,
+    text: added.text,
+    options: [{ ru: "да", ky: "" }],
+    points: [0],
+    problems: [],
+  };
   const bad = { ...row, number: 3, problems: ["formula", "too_few_options"], state: "INVALID" };
   let rows: object[] = [{ ...row, state: "NEW" }, bad];
   const [section] = survey.content.sections;
@@ -157,7 +165,7 @@ test("questions from Excel are shown first and added when confirmed", async () =
     "fetch",
     vi.fn(async (url: string, init: { body?: unknown }) => {
       requests.push({ path: url.replace(/^.*\/admin\/surveys/, ""), body: {} });
-      if (url.endsWith("/check")) return Response.json({ digest: "d1", revision: 2, rows });
+      if (url.includes("/check?")) return Response.json({ digest: "d1", revision: 2, rows });
       expect(init.body).toBeInstanceOf(File); // the same file again, not what was shown
       return Response.json({ survey: after, total: 1, imported: 1, skipped: 0 });
     }),
@@ -177,6 +185,31 @@ test("questions from Excel are shown first and added when confirmed", async () =
   await choose();
   fireEvent.click(await screen.findByText(/^Добавить 1 вопрос$/));
   await screen.findByText(/Из файла\?/);
-  expect(requests.at(-1)!.path).toBe("/s/questions/import?digest=d1&revision=2");
+  expect(requests.at(-1)!.path).toBe("/s/questions/import?digest=d1&revision=2&with_points=true");
   expect(screen.queryByText(ru.QuestionImport.title)).toBeNull();
+});
+
+test("points stay with their options and are sent apart from the questions", async () => {
+  backend(() => [200, survey]);
+  click(/^Изменить: Вопрос 1/);
+  fireEvent.change(screen.getByLabelText(T.type), { target: { value: "SINGLE_CHOICE" } });
+  expect(screen.queryByLabelText(/^Баллы: /)).toBeNull();
+  fireEvent.click(screen.getByRole("checkbox", { name: new RegExp(`^${T.points}`) }));
+  click(T.addOption);
+  const values = () =>
+    screen.getAllByLabelText(/^Баллы: /).map((field) => (field as HTMLInputElement).value);
+  expect(values()).toEqual(["0", "1", ""]);
+  fireEvent.change(screen.getByLabelText("Баллы: Вариант 3"), { target: { value: "7" } });
+  click(`${T.up}: Вариант 3`);
+  expect(values()).toEqual(["0", "7", "1"]);
+
+  click(T.save);
+  await screen.findByText(new RegExp(T.saved));
+  const { content, marking } = requests[0]!.body as {
+    content: Survey["content"];
+    marking: { points: Record<string, number> };
+  };
+  const options = content.sections[0]!.questions[0]!.options;
+  expect(options.map(({ id }) => marking.points[id])).toEqual([0, 7, 1]);
+  expect(JSON.stringify(content)).not.toContain("points");
 });

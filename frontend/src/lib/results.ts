@@ -27,19 +27,24 @@ export type QuestionResults = {
   type: QuestionType;
   text: Text;
   answered: number;
-  options: { id: string; text: Text; count: number }[];
+  options: { id: string; text: Text; count: number; points: number | null }[];
   texts: string[] | null;
   scale: Scale | null;
   /** The options whose share speaks for the question. The server chooses them. */
   leading: string[];
+  /** Null when the question has no points. */
+  average_points: number | null;
+  maximum_points: number | null;
   before: Share | null;
 };
 
+export type Score = { points: number; maximum: number; percent: number | null };
 export type Share = { answered: number; count: number };
 
 export type Results = ResultsSummary & {
   responses: number;
   questions: QuestionResults[];
+  average: { responses: number; points: number; maximum: number; percent: number } | null;
   districts: { place: Place; responses: number; shares: Record<string, Share> }[];
   earlier: { id: string; title: Text; opened_at: string }[];
   compared_with: string | null;
@@ -54,9 +59,11 @@ export type AnswerRow = {
   role: Role;
   attempt_number: number;
   submitted_at: string;
+  /** Null when the survey has no points. */
+  score: Score | null;
 };
 
-export type PersonAnswers = { content: Content; answers: Answers };
+export type PersonAnswers = { content: Content; answers: Answers; score: Score | null };
 
 export const percent = (count: number, total: number) =>
   total ? Math.round((100 * count) / total) : 0;

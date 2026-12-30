@@ -1123,6 +1123,24 @@ fieldset .checkbox {
   align-items: end;
 }
 
+.muted {
+  color: var(--muted);
+  font-weight: 400;
+}
+
+.option .points {
+  width: 5rem;
+}
+
+.option .translations {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+}
+
+.checkbox span > small {
+  display: block;
+  color: var(--muted);
+}
+
 .option .actions {
   margin-bottom: 1.25rem;
 }
@@ -1279,6 +1297,11 @@ fieldset .checkbox input {
 .totals dd {
   font-size: 1.75rem;
   font-weight: 700;
+}
+
+/* A whole row, so that it does not stand alone under the four counts. */
+.totals > .average {
+  grid-column: 1 / -1;
 }
 
 .totals .detail {

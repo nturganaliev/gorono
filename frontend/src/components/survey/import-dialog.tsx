@@ -24,6 +24,7 @@ export function ImportDialog({ survey, onDone, onClose }: Props) {
   const locale = useLocale();
   const { busy, error, run } = useAction();
   const [found, setFound] = useState<{ file: File; check: QuestionCheck } | null>(null);
+  const [points, setPoints] = useState(true);
   const path = `/admin/surveys/${survey.id}/questions`;
 
   const rows = found?.check.rows ?? [];
@@ -36,11 +37,11 @@ export function ImportDialog({ survey, onDone, onClose }: Props) {
   const order = ["INVALID", "SIMILAR", "DUPLICATE", "NEW"];
   const paged = usePaged(rows.toSorted((a, b) => order.indexOf(a.state) - order.indexOf(b.state)));
 
-  const check = (file: File | undefined) =>
+  const check = (file: File | undefined, withPoints = points) =>
     run(async () => {
       setFound(null);
       if (!file) return;
-      const answer = await apiFetch<QuestionCheck>(`${path}/check`, {
+      const answer = await apiFetch<QuestionCheck>(`${path}/check?with_points=${withPoints}`, {
         method: "POST",
         body: file,
         slow: true,
@@ -51,6 +52,7 @@ export function ImportDialog({ survey, onDone, onClose }: Props) {
   const add = ({ file, check: { digest, revision } }: NonNullable<typeof found>) =>
     run(async () => {
       const query = new URLSearchParams({ digest, revision: String(revision) });
+      query.set("with_points", String(points));
       onDone(
         await apiFetch<QuestionsImported>(`${path}/import?${query}`, {
           method: "POST",
@@ -78,6 +80,24 @@ export function ImportDialog({ survey, onDone, onClose }: Props) {
             >
               {t("Import.download")}
             </button>
+          </li>
+          <li>
+            <label className="checkbox">
+              <input
+                type="checkbox"
+                checked={points}
+                disabled={busy}
+                onChange={(event) => {
+                  const wanted = event.currentTarget.checked;
+                  setPoints(wanted);
+                  if (found) void check(found.file, wanted); // shows the file again as chosen
+                }}
+              />
+              <span>
+                {t("QuestionImport.points")}
+                <small>{t("QuestionImport.pointsHint")}</small>
+              </span>
+            </label>
           </li>
           <li>
             <Field
@@ -129,7 +149,15 @@ export function ImportDialog({ survey, onDone, onClose }: Props) {
                       <strong>{anyText(row.text, locale) || "—"}</strong>
                       <ol className="letters">
                         {row.options.map((option, index) => (
-                          <li key={index}>{anyText(option, locale)}</li>
+                          <li key={index}>
+                            {anyText(option, locale)}
+                            {row.points[index] !== undefined && (
+                              <span className="muted">
+                                {" "}
+                                · {t("Results.points", { count: row.points[index] })}
+                              </span>
+                            )}
+                          </li>
                         ))}
                       </ol>
                     </td>

@@ -165,6 +165,8 @@ def test_named_answers_need_a_permission_and_are_audited(world: World) -> None:
         "texts": None,
         "scale": None,
         "leading": [],
+        "average_points": None,
+        "maximum_points": None,
         "before": None,
     }
     assert "пишет" not in export(plain, given, "summary", "csv").content.decode("utf-8-sig")

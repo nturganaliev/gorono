@@ -4,7 +4,12 @@ import type { routing } from "@/i18n/routing";
 export type Language = (typeof routing.locales)[number];
 export type Text = Record<Language, string>;
 export type QuestionType = keyof typeof messages.QuestionType;
-export type Option = { id: string; text: Text };
+export type Option = {
+  id: string;
+  text: Text;
+  /** Only in the editor (see `withPoints`); null while the field is empty. */
+  points?: number | null;
+};
 export type Question = {
   id: string;
   type: QuestionType;
@@ -41,11 +46,15 @@ export type SurveySummary = SurveySettings & {
     anonymity_mode: SurveySettings["anonymity_mode"];
   }[];
 };
+/** Scores by option id. The server never sends them to those who answer. */
+export type Marking = { points: Record<string, number>; correct: string[] };
 export type Survey = Omit<SurveySummary, "title" | "can_unpublish"> & {
   /** What keeps the saved draft from being published. */
   problems: Problem[];
+  assessment_type: "SURVEY" | "TEST";
   revision: number;
   content: Content;
+  marking: Marking;
 };
 export type Version = {
   version_number: number;
@@ -70,6 +79,39 @@ export const isChoice = (type: QuestionType) => type !== "SHORT_TEXT" && type !=
 
 /** Only one answer can be better or worse than another. */
 export const canHaveScale = (type: QuestionType) => type === "SINGLE_CHOICE" || type === "DROPDOWN";
+
+/** The editor keeps the points with the options, so that they are moved and copied together. */
+export const withPoints = ({ content, marking }: Survey): Content => ({
+  ...content,
+  sections: content.sections.map((section) => ({
+    ...section,
+    questions: section.questions.map((question) => ({
+      ...question,
+      options: question.options.map((option) =>
+        option.id in marking.points ? { ...option, points: marking.points[option.id] } : option,
+      ),
+    })),
+  })),
+});
+
+export const hasPoints = ({ type, options }: Question) =>
+  canHaveScale(type) && options.some(({ points }) => points !== undefined);
+
+/** The reverse: the content as the server knows it, and the points apart from it. */
+export function splitPoints(edited: Content) {
+  const points: Marking["points"] = {};
+  const sections = edited.sections.map((section) => ({
+    ...section,
+    questions: section.questions.map((question) => ({
+      ...question,
+      options: question.options.map(({ points: value, ...option }) => {
+        if (canHaveScale(question.type) && typeof value === "number") points[option.id] = value;
+        return option;
+      }),
+    })),
+  }));
+  return { content: { ...edited, sections }, points };
+}
 
 /** A random UUID. Browsers offer randomUUID only over HTTPS and on localhost. */
 function id() {
@@ -163,6 +205,7 @@ export type ImportedRow = {
   number: number;
   text: Text;
   options: Text[];
+  points: number[];
   problems: (Problem["code"] | keyof typeof messages.QuestionImport.problem)[];
   state: keyof typeof messages.QuestionImport.state | "INVALID";
 };

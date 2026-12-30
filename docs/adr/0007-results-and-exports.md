@@ -28,7 +28,7 @@
 - Если таких не осталось: `python -m app.cli grant-answers --email EMAIL` на сервере.
 
 ### Аудит
-`results.viewed` (итоги опроса с именами), `results.answer_viewed` (с id человека), `results.exported`, `user.answers_granted`, `user.answers_revoked`. Содержимое ответов в журнал не попадает.
+`results.viewed` (итоги опроса с именами), `results.answer_viewed` (с id человека), `results.scores_viewed` (список людей с баллами, ADR 0017), `results.exported`, `user.answers_granted`, `user.answers_revoked`. Содержимое ответов в журнал не попадает.
 
 ### Выгрузки
 - CSV: UTF-8 с BOM, разделитель `;`, десятичная запятая — так файл правильно открывает Excel с русскими настройками.

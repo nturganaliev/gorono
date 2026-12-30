@@ -45,9 +45,18 @@ from app.schemas.results import (
     ResultsSummary,
     Share,
 )
-from app.schemas.survey import CHOICE_TYPES, Line, Question, QuestionType, Scale, SurveyContent
+from app.schemas.survey import (
+    CHOICE_TYPES,
+    Line,
+    Marking,
+    Question,
+    QuestionType,
+    Scale,
+    SurveyContent,
+)
 from app.services import audit
 from app.services.dashboards import districts
+from app.services.scoring import Scoring
 
 MIN_RESPONDENTS = 5
 SHOWN_TEXTS = 200
@@ -212,6 +221,13 @@ def _questions(content: SurveyContent) -> list[Question]:
     return [question for section in content.sections for question in section.questions]
 
 
+def _scoring(assignment: SurveyAssignment) -> Scoring:
+    version = assignment.version
+    return Scoring(
+        SurveyContent.model_validate(version.content), Marking.model_validate(version.marking)
+    )
+
+
 def _scales(session: Session, assignment: SurveyAssignment) -> dict[UUID, Scale | None]:
     """The draft may say it later: a published version can no longer change."""
     survey = session.get_one(Survey, assignment.version.survey_id)
@@ -239,6 +255,7 @@ def _count(
     content: SurveyContent,
     responses: Iterable[StoredAnswers],
     scales: dict[UUID, Scale | None],
+    scoring: Scoring,
     *,
     texts: bool,
 ) -> list[QuestionResults]:
@@ -260,10 +277,17 @@ def _count(
             # Sorted per question. The order in the table would show who wrote first, and
             # would line up one person's answers to different questions.
             written = sorted(values, key=lambda value: (value.casefold(), value))
+        maximum = scoring.maximums.get(question.id)
         options = [
-            OptionCount(id=option.id, text=option.text, count=chosen[str(option.id)])
+            OptionCount(
+                id=option.id,
+                text=option.text,
+                count=chosen[str(option.id)],
+                points=None if maximum is None else scoring.points[option.id],
+            )
             for option in question.options
         ]
+        earned = sum(option.count * (option.points or 0) for option in options)
         scale = scales.get(question.id)
         found.append(
             QuestionResults(
@@ -275,6 +299,10 @@ def _count(
                 texts=written,
                 scale=scale,
                 leading=_leading(options, scale),
+                average_points=None
+                if maximum is None or not values
+                else round(earned / len(values), 2),
+                maximum_points=maximum,
             )
         )
     return found
@@ -296,15 +324,18 @@ def results(
     content = SurveyContent.model_validate(assignment.version.content)
     is_anonymous = assignment.version.anonymity_mode == AnonymityMode.ANONYMOUS
     responses = [] if summary.hidden else _answers(session, assignment, audience)
+    scoring = _scoring(assignment)
     return content, Results(
         **summary.__dict__,
         responses=len(responses),
+        average=scoring.average(responses),
         questions=[]
         if summary.hidden
         else _count(
             content,
             responses,
             _scales(session, assignment),
+            scoring,
             texts=detailed or is_anonymous,
         ),
     )
@@ -437,7 +468,9 @@ def view(
     return found
 
 
-def _describe(session: Session, rows: Sequence[SurveyResponse]) -> list[AnswerRow]:
+def _describe(
+    session: Session, rows: Sequence[SurveyResponse], scoring: Scoring
+) -> list[AnswerRow]:
     keys = [(row.assignment_id, row.user_id) for row in rows]
     query = (
         select(User, AssignmentRecipient.role, School)
@@ -459,6 +492,7 @@ def _describe(session: Session, rows: Sequence[SurveyResponse]) -> list[AnswerRo
                 role=role,
                 attempt_number=row.attempt_number,
                 submitted_at=row.submitted_at,
+                score=scoring.of(row.answers) if scoring else None,
             )
         )
     return found
@@ -471,10 +505,14 @@ def list_answers(
     audience: Audience,
     pages: PageParams,
 ) -> Page[AnswerRow]:
-    _require_people(session, actor, assignment_id)
+    scoring = _scoring(_require_people(session, actor, assignment_id))
     query = _submitted(assignment_id, audience)
     rows, total, page = paginate(session, query, SurveyResponse, pages)
-    return Page(items=_describe(session, rows), total=total, page=page)
+    found = _describe(session, rows, scoring)
+    if scoring:  # without points the list only says who has answered
+        audit.record(session, "results.scores_viewed", "assignment", assignment_id, actor=actor.id)
+        session.commit()
+    return Page(items=found, total=total, page=page)
 
 
 def one_answer(
@@ -485,8 +523,13 @@ def one_answer(
     response = session.scalars(query).one_or_none()
     if not response:
         raise AppError(404, "not_found", "Answer not found")
+    scoring = _scoring(assignment)
     found = PersonAnswers.model_validate(
-        {"content": assignment.version.content, "answers": response.answers}
+        {
+            "content": assignment.version.content,
+            "answers": response.answers,
+            "score": scoring.of(response.answers) if scoring else None,
+        }
     )
     audit.record(
         session,
@@ -507,5 +550,7 @@ def all_answers(
     query = _submitted(assignment_id, audience).order_by(SurveyResponse.submitted_at)
     rows = session.scalars(query).all()
     content = SurveyContent.model_validate(assignment.version.content)
-    pairs = zip(_describe(session, rows), (row.answers for row in rows), strict=True)
+    pairs = zip(
+        _describe(session, rows, _scoring(assignment)), (row.answers for row in rows), strict=True
+    )
     return content, list(pairs)

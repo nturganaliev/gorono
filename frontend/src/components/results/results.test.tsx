@@ -36,11 +36,18 @@ const base: Results = {
   hidden: "NOT_CLOSED",
   responses: 0,
   questions: [],
+  average: null,
   districts: [],
   earlier: [],
   compared_with: null,
 };
-const plain = { scale: null, leading: [], before: null };
+const plain = {
+  scale: null,
+  leading: [],
+  before: null,
+  average_points: null,
+  maximum_points: null,
+};
 
 function show(page: ReactNode, answers: Record<string, unknown> = {}) {
   const requests: string[] = [];
@@ -89,8 +96,8 @@ test("filtering applies to the totals, the people and the downloads", async () =
 
 test("numbers are written next to the bars", () => {
   const options = [
-    { id: "y", text: text("Да"), count: 2 },
-    { id: "n", text: text("Нет"), count: 1 },
+    { id: "y", text: text("Да"), count: 2, points: null },
+    { id: "n", text: text("Нет"), count: 1, points: null },
   ];
   const question = {
     id: "q",
@@ -151,13 +158,15 @@ const scaled = (id: string, name: string, bad: number, good: number): QuestionRe
   text: text(name),
   answered: bad + good,
   options: [
-    { id: `${id}-bad`, text: text("Плохо"), count: bad },
-    { id: `${id}-good`, text: text("Хорошо"), count: good },
+    { id: `${id}-bad`, text: text("Плохо"), count: bad, points: null },
+    { id: `${id}-good`, text: text("Хорошо"), count: good, points: null },
   ],
   texts: null,
   scale: "BEST_LAST",
   leading: [`${id}-good`],
   before: null,
+  average_points: null,
+  maximum_points: null,
 });
 
 test("each question gets the picture that suits its type", async () => {
@@ -216,4 +225,17 @@ test("a survey without marked answers says nothing about good and bad", () => {
   screen.getByText("75%", { selector: "summary .value" });
   expect(screen.getByText(ru.Results.setScales).getAttribute("href")).toBe("/admin/surveys/s");
   screen.getByText(ru.Results.noEarlier);
+});
+
+test("an average result is shown only when the survey has points", async () => {
+  const open: Results = { ...base, status: "CLOSED", hidden: null };
+  show(<AssignmentResultsPage />, { "/admin/results/a": open });
+  await screen.findByText(ru.Results.download);
+  expect(screen.queryByText(ru.Results.average)).toBeNull();
+  cleanup();
+  const average = { responses: 7, points: 8.1, maximum: 12, percent: 67.5 };
+  show(<AssignmentResultsPage />, { "/admin/results/a": { ...open, average } });
+  await screen.findByText(ru.Results.average);
+  screen.getByText(/^67,5%/);
+  screen.getByText(/^В среднем 8,1 из 12 баллов/);
 });

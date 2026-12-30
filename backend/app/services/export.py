@@ -14,7 +14,7 @@ from app.core.errors import AppError
 from app.models import User
 from app.models.enums import Locale, Role
 from app.schemas.organization import PersonPassword
-from app.schemas.results import AnswerRow, ExportFormat, ExportKind, QuestionResults
+from app.schemas.results import AnswerRow, Average, ExportFormat, ExportKind, QuestionResults, Score
 from app.schemas.survey import Line, SurveyContent
 from app.services import audit, results
 from app.services.results import Audience, StoredAnswers
@@ -29,6 +29,19 @@ SUMMARY_HEAD = {
 ANSWERS_HEAD = {
     Locale.ru: ["ФИО", "Школа", "Должность", "Попытка", "Отправлено"],
     Locale.ky: ["Аты-жөнү", "Мектеп", "Кызматы", "Аракет", "Жөнөтүлдү"],
+}
+# Only if the survey has points.
+SUMMARY_POINTS = {
+    Locale.ru: ["Баллы", "Средний балл", "Максимум"],
+    Locale.ky: ["Упай", "Орточо упай", "Эң көбү"],
+}
+AVERAGE = {
+    Locale.ru: ["Средний балл", "Средний максимум", "Средний результат, %"],
+    Locale.ky: ["Орточо упай", "Орточо эң көп упай", "Орточо жыйынтык, %"],
+}
+ANSWERS_POINTS = {
+    Locale.ru: ["Баллы", "Максимум", "Результат, %"],
+    Locale.ky: ["Упай", "Эң көбү", "Жыйынтык, %"],
 }
 PASSWORDS_HEAD = {
     Locale.ru: ["ФИО", "Должность", "Школа", "Email", "Временный пароль", "Сообщение"],
@@ -55,20 +68,36 @@ def _text(line: Line, locale: Locale) -> str:
     return str(getattr(line, locale)) or line.ru or line.ky
 
 
-def _summary(questions: list[QuestionResults], locale: Locale) -> Table:
-    table: Table = [[*SUMMARY_HEAD[locale]]]
+def _summary(questions: list[QuestionResults], average: Average | None, locale: Locale) -> Table:
+    scored = any(question.maximum_points is not None for question in questions)
+    table: Table = [[*SUMMARY_HEAD[locale], *(SUMMARY_POINTS[locale] if scored else [])]]
     for number, question in enumerate(questions, 1):
         text = _text(question.text, locale)
         for option in question.options:
             share = round(100 * option.count / question.answered, 1) if question.answered else 0
-            table.append([number, text, _text(option.text, locale), option.count, share])
+            row: list[Cell] = [number, text, _text(option.text, locale), option.count, share]
+            if option.points is not None:
+                earned = "" if question.average_points is None else question.average_points
+                row += [option.points, earned, question.maximum_points or 0]
+            table.append(row)
         if not question.options:
             written = question.texts or []
             # Without the texts, at least how many people wrote something.
             table += [[number, text, value, "", ""] for value in written] or [
                 [number, text, "", question.answered, ""]
             ]
+    if average:
+        values = (average.points, average.maximum, average.percent)
+        table += [
+            ["", name, "", value] for name, value in zip(AVERAGE[locale], values, strict=True)
+        ]
     return table
+
+
+def _earned(score: Score | None) -> list[Cell]:
+    if not score:
+        return []
+    return [score.points, score.maximum, "" if score.percent is None else score.percent]
 
 
 def _answers(
@@ -82,7 +111,14 @@ def _answers(
         chosen = value if isinstance(value, list) else [value]
         return "; ".join(options[id_] for id_ in chosen) if is_choice and value else str(value)
 
-    table: Table = [[*ANSWERS_HEAD[locale], *(_text(q.text, locale) for q in questions)]]
+    scored = any(row.score for row, _ in rows)
+    table: Table = [
+        [
+            *ANSWERS_HEAD[locale],
+            *(_text(q.text, locale) for q in questions),
+            *(ANSWERS_POINTS[locale] if scored else []),
+        ]
+    ]
     for row, given in rows:
         school = Line(ru=row.school.name_ru, ky=row.school.name_ky) if row.school else Line()
         table.append(
@@ -93,6 +129,7 @@ def _answers(
                 row.attempt_number,
                 f"{row.submitted_at.astimezone(zone):%d.%m.%Y %H:%M}",
                 *(cell(given.get(str(q.id), ""), is_choice=bool(q.options)) for q in questions),
+                *_earned(row.score),
             ]
         )
     return table
@@ -166,7 +203,7 @@ def export(
         _, found = results.results(session, actor, assignment_id, audience)
         if found.hidden:
             raise AppError(409, "results_hidden", "These results are not available yet")
-        table = _summary(found.questions, locale)
+        table = _summary(found.questions, found.average, locale)
     audit.record(
         session,
         "results.exported",
