@@ -14,6 +14,7 @@ from app.models.enums import Locale, Role, UserStatus
 from app.repositories import users
 from app.schemas.auth import SecondStepRequiredInput, SiteSettingsOut
 from app.schemas.common import Page
+from app.schemas.dashboards import Areas, Today
 from app.schemas.organization import (
     AuditEventOut,
     DetailsInput,
@@ -33,7 +34,15 @@ from app.schemas.organization import (
 from app.schemas.progress import Overview
 from app.schemas.results import AnswersAccessInput, ExportFormat
 from app.schemas.texts import TextInput, TextsOut
-from app.services import administration, audit, progress, second_step, staff_import, texts
+from app.services import (
+    administration,
+    audit,
+    dashboards,
+    progress,
+    second_step,
+    staff_import,
+    texts,
+)
 
 # The router-level check covers every endpoint, including ones added later.
 router = APIRouter(prefix="/admin", tags=["admin"], dependencies=[Depends(gorono_admin)])
@@ -45,6 +54,18 @@ router.include_router(admin_results.router)
 @router.get("/overview")
 def overview(session: DbSession) -> Overview:
     return progress.overview(session)
+
+
+@router.get("/today")
+def today(
+    session: DbSession, assignment_id: UUID | None = None, place_id: UUID | None = None
+) -> Today:
+    return dashboards.today(session, assignment_id, place_id)
+
+
+@router.get("/areas")
+def areas(session: DbSession, assignment_id: UUID | None = None, role: Role | None = None) -> Areas:
+    return dashboards.areas(session, assignment_id, role)
 
 
 @router.get("/settings")
@@ -107,8 +128,16 @@ def list_users(
     school_id: UUID | None = None,
     place_id: UUID | None = None,
     q: Annotated[str | None, Query(max_length=100)] = None,
+    invited: bool = False,
 ) -> Page[UserOut]:
-    query = users.search(status=status, role=role, school_id=school_id, place_id=place_id, text=q)
+    query = users.search(
+        status=status,
+        role=role,
+        school_id=school_id,
+        place_id=place_id,
+        text=q,
+        invited=invited,
+    )
     rows, total, page = paginate(session, query, User, pages)
     return Page(items=[UserOut.model_validate(row) for row in rows], total=total, page=page)
 

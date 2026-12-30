@@ -106,7 +106,7 @@ test("a missing answer is marked at its question until it is changed", async () 
   fireEvent.click(screen.getByRole("button", { name: ru.My.submit }));
   await vi.waitFor(() => screen.getByText(ru.My.required));
   const input = screen.getByLabelText(/^Имя/);
-  expect(document.activeElement).toBe(input);
+  await vi.waitFor(() => expect(document.activeElement).toBe(input));
   expect(submitted).not.toHaveBeenCalled();
   fireEvent.change(input, { target: { value: "Бакыт" } });
   expect(screen.queryByText(ru.My.required)).toBeNull();

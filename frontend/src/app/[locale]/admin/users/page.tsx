@@ -68,8 +68,11 @@ function Users({ status }: { status: string }) {
   const [adding, setAdding] = useState(false);
   const { busy, error, run } = useAction();
 
+  // Invited people have an active account; what sets them apart is that nobody has entered it.
+  const isInvited = filter.status === "INVITED";
+  const wanted = isInvited ? { ...filter, status: "", invited: "true" } : filter;
   const users = useApi<Page<User>>(
-    `/admin/users${query({ ...filter, page: String(pages.page), limit: String(pages.size) })}`,
+    `/admin/users${query({ ...wanted, page: String(pages.page), limit: String(pages.size) })}`,
   );
   const list = users.latest;
   const schools = useApi<School[]>("/admin/schools");
@@ -160,6 +163,7 @@ function Users({ status }: { status: string }) {
               {t(`UserStatus.${status}`)}
             </option>
           ))}
+          <option value="INVITED">{t("Users.invited")}</option>
         </Select>
         <Field name="q" type="search" label={t("Users.search")} maxLength={100} />
         <button type="submit">{t("Users.find")}</button>

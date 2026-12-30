@@ -130,15 +130,16 @@ const shots = (role) =>
   role === "admin"
     ? {
         1.1: ["admin-settings", 1],
-        2: ["admin-home", 1],
-        "2b": ["admin-map", 4],
-        "2c": ["admin-texts", 3],
+        2: ["admin-home", 3],
+        "2b": ["admin-areas", 4],
+        "2c": ["admin-texts", 5],
+        "2d": ["admin-map", 6],
         5.1: ["admin-add", 2, "tall"],
         5.4: ["admin-users", 1],
-        6.2: ["admin-editor", 3],
+        6.2: ["admin-editor", 4],
         6.4: ["admin-assign", 2],
-        7: ["admin-result3", 3],
-        "7b": ["admin-results", 4],
+        7: ["admin-result3", 5],
+        "7b": ["admin-results", 6],
       }
     : role === "server"
       ? {}
@@ -244,7 +245,7 @@ function page(role, lang) {
     body.push(block(lines));
     count += 1;
     const place = sub ? `${section}.${sub}` : `${section}`;
-    for (const key of [place, `${place}b`, `${place}c`])
+    for (const key of [place, `${place}b`, `${place}c`, `${place}d`])
       if (wanted[key]?.[1] === count) body.push(picture(key));
   }
   const missed = Object.keys(wanted).filter((key) => !used.has(key));

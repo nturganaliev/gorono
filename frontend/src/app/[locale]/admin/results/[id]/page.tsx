@@ -5,10 +5,10 @@ import { useParams } from "next/navigation";
 import { useState } from "react";
 import { ErrorMessage, useAction } from "@/components/form";
 import { LoadState } from "@/components/load-state";
+import { AnswersBoard } from "@/components/results/answers-board";
 import { AudienceFilter } from "@/components/results/audience-filter";
 import { DownloadButtons } from "@/components/results/download-buttons";
 import { PeopleAnswers } from "@/components/results/people-answers";
-import { QuestionResult } from "@/components/results/question-result";
 import { SurveyForm } from "@/components/survey/survey-form";
 import { Link } from "@/i18n/navigation";
 import { apiFetch } from "@/lib/api";
@@ -26,7 +26,11 @@ export default function AssignmentResultsPage() {
   const path = `/admin/results/${id}`;
   const [filter, setFilter] = useState<Record<string, string>>({});
   const [person, setPerson] = useState<(PersonAnswers & { row: AnswerRow }) | null>(null);
-  const { data, error, reload } = useApi<Results>(`${path}${query(filter)}`);
+  const [compareWith, setCompareWith] = useState("");
+  const found = useApi<Results>(`${path}${query({ ...filter, compare_with: compareWith })}`);
+  const { error, reload } = found;
+  // The old numbers stay in sight until the new ones arrive.
+  const data = error ? undefined : found.latest;
   // Only people who see individual answers can filter, so the filter must outlive a reload.
   const [canFilter, setCanFilter] = useState(false);
   if (data?.detailed && !canFilter) setCanFilter(true);
@@ -58,9 +62,10 @@ export default function AssignmentResultsPage() {
       {data && <Heading results={data} />}
       {canFilter && (
         <AudienceFilter
-          onChange={({ place_id = "", school_id = "", role = "" }) =>
-            setFilter({ place_id, school_id, role })
-          }
+          onChange={({ place_id = "", school_id = "", role = "" }) => {
+            setFilter({ place_id, school_id, role });
+            setCompareWith("");
+          }}
         />
       )}
       {!data ? (
@@ -88,9 +93,7 @@ export default function AssignmentResultsPage() {
             <>
               <DownloadButtons results={data} filter={filter} />
               <br />
-              {data.questions.map((question) => (
-                <QuestionResult key={question.id} question={question} />
-              ))}
+              <AnswersBoard results={data} onCompare={setCompareWith} />
             </>
           )}
           {data.detailed && (

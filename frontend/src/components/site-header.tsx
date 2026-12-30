@@ -101,7 +101,15 @@ function Sections({ role }: { role: NonNullable<User["membership"]>["role"] | un
   const sections: Section[] =
     role === "GORONO_ADMIN"
       ? [
-          { href: "/", icon: "overview", text: t("home") },
+          {
+            href: "/",
+            icon: "overview",
+            text: t("home"),
+            pages: [
+              { href: "/", text: t("today") },
+              { href: "/admin/areas", text: t("areas") },
+            ],
+          },
           {
             href: "/admin/surveys",
             icon: "surveys",

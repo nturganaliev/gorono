@@ -15,7 +15,7 @@ from app.schemas.assignment import (
     AudienceSize,
 )
 from app.schemas.progress import AssignmentPeople, Reminded, SchoolProgress
-from app.services import assignments, notifications, progress
+from app.services import assignments, dashboards, notifications, progress
 
 router = APIRouter(prefix="/assignments", tags=["assignments"])
 
@@ -58,5 +58,13 @@ def list_people(
 
 
 @router.post("/{assignment_id}/remind")
-def remind(assignment_id: UUID, session: DbSession, admin: Admin) -> Reminded:
-    return Reminded(reminded=notifications.remind(session, admin, assignment_id, true()))
+def remind(
+    assignment_id: UUID,
+    session: DbSession,
+    admin: Admin,
+    silent_schools: bool = False,
+    place_id: UUID | None = None,
+) -> Reminded:
+    """Everybody who has not answered, or only schools (of a place) without a single answer."""
+    scope = dashboards.silent_scope(assignment_id, place_id) if silent_schools else true()
+    return Reminded(reminded=notifications.remind(session, admin, assignment_id, scope))

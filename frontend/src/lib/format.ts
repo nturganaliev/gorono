@@ -25,4 +25,7 @@ export const endOfDay = (date: string) => (date ? `${date}T23:59:59+06:00` : nul
 export const dateValue = (iso: string | null) =>
   iso ? new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Bishkek" }).format(new Date(iso)) : "";
 
+/** "2026-12-23" as 23.12: the year is clear from the page. */
+export const formatDay = (day: string) => day.split("-").slice(1).reverse().join(".");
+
 export const formatDateTime = (iso: string) => dateTime.format(new Date(iso));

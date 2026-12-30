@@ -5,12 +5,21 @@ import { percent, type QuestionResults } from "@/lib/results";
 import { anyText } from "@/lib/survey";
 
 export function QuestionResult({ question }: { question: QuestionResults }) {
+  return (
+    <section className="result">
+      <h3>{anyText(question.text, useLocale())}</h3>
+      <QuestionNumbers question={question} />
+    </section>
+  );
+}
+
+/** Everything about the question but its text. */
+export function QuestionNumbers({ question }: { question: QuestionResults }) {
   const t = useTranslations("Results");
   const locale = useLocale();
   const { answered, options, texts } = question;
   return (
-    <section className="result">
-      <h3>{anyText(question.text, locale)}</h3>
+    <>
       <small>
         {t("answered", { count: answered })}
         {question.type === "MULTIPLE_CHOICE" && ` · ${t("multiple")}`}
@@ -61,6 +70,6 @@ export function QuestionResult({ question }: { question: QuestionResults }) {
           )}
         </>
       )}
-    </section>
+    </>
   );
 }

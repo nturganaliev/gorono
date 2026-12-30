@@ -241,7 +241,7 @@ test("an administrator adds a person, who gets an invitation", async () => {
     school_id: "s1",
     locale: "ru",
   });
-  await screen.findByText(ru.Users.invited);
+  await screen.findByText(ru.Users.invited, { selector: ".pill" });
   const buttons = screen.getAllByRole("button", { name: /: new/ });
   expect(buttons.map((button) => button.textContent)).toEqual([
     ru.Users.change,
@@ -436,6 +436,23 @@ test("a person changes their own password", async () => {
   expect(screen.getByLabelText<HTMLInputElement>(ru.Account.current).value).toBe("");
 });
 
+const TODAY = {
+  surveys: [],
+  survey: null,
+  recipients: 0,
+  submitted: 0,
+  days_running: 0,
+  days_left: null,
+  days: [],
+  today: null,
+  yesterday: null,
+  forecast: null,
+  waiting: 0,
+  waiting_days: null,
+  attention: [],
+};
+const WAITING = { kind: "WAITING", urgent: false, count: 2, schools: [] };
+
 test("an administrator starts with the overview", async () => {
   const admin = person("boss", "ACTIVE");
   admin.membership = { role: "GORONO_ADMIN", school: null, can_view_answers: false };
@@ -445,11 +462,6 @@ test("an administrator starts with the overview", async () => {
     "GET /admin/overview": [
       200,
       {
-        active_schools: 1,
-        staffed_schools: 1,
-        staff: 4,
-        waiting: 2,
-        invited: 0,
         surveys: [
           {
             id: "as1",
@@ -465,17 +477,16 @@ test("an administrator starts with the overview", async () => {
         ],
         planned: [],
         ready: [{ survey_id: "su2", title: { ru: "Лето", ky: "" } }],
-        schools: [{ school: SCHOOL, recipients: 4, submitted: 1 }],
+        schools: [],
       },
     ],
+    "GET /admin/today": [200, { ...TODAY, waiting: 2, attention: [WAITING] }],
+    "GET /places": [200, []],
   });
   show(<HomePage />);
-  const waiting = await screen.findByText(ru.Overview.openWaiting);
+  const waiting = await screen.findByText(ru.Today.WAITING.action);
   expect(waiting.getAttribute("href")).toBe("/admin/users?status=PENDING_APPROVAL");
-  const answered = screen.getByText(ru.Overview.answered, { selector: "dt" }).nextElementSibling;
-  expect(answered?.textContent).toBe("1");
-  expect(answered?.nextElementSibling?.textContent).toBe("Получено 1 из 4 · 25%");
-  const link = screen.getByRole("link", { name: "Весна" });
+  const link = await screen.findByRole("link", { name: "Весна" });
   expect(link.getAttribute("href")).toBe("/admin/surveys/su1/assignments/as1");
   expect(link.closest("tr")!.textContent).toContain("Преподаватель1 школаАктивный01.12.2026");
   fireEvent.click(screen.getByRole("button", { name: `${ru.Overview.more}: Весна` }));
@@ -484,9 +495,6 @@ test("an administrator starts with the overview", async () => {
   const ready = screen.getByRole("link", { name: "Лето" });
   expect(ready.closest("tr")!.textContent).toContain(ru.Overview.ready);
   expect(ready.getAttribute("href")).toBe("/admin/surveys/su2/assignments");
-  const school = screen.getByText("Школа 1").closest("li")!;
-  expect(school.textContent).toContain("1 из 4 · 25%");
-  expect(school.querySelector<HTMLElement>(".bar")!.style.width).toBe("25%");
 });
 
 test("a survey is copied under a new code", async () => {

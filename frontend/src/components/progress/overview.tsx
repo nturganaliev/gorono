@@ -1,9 +1,10 @@
 "use client";
 
 import { useLocale, useTranslations } from "next-intl";
-import { useState, type ReactNode } from "react";
+import { useState } from "react";
+import { Today } from "@/components/dashboard/today";
 import { Hero } from "@/components/hero";
-import { Icon, type IconName } from "@/components/icon";
+import { Icon } from "@/components/icon";
 import { LoadState } from "@/components/load-state";
 import { Menu } from "@/components/menu";
 import { Pager } from "@/components/pager";
@@ -12,12 +13,10 @@ import { CreateDialog } from "@/components/survey/create-dialog";
 import { Link } from "@/i18n/navigation";
 import { formatDate } from "@/lib/format";
 import { usePaged } from "@/lib/paging";
-import { counts, type CurrentSurvey, type Overview as Data } from "@/lib/progress";
+import type { CurrentSurvey, Overview as Data } from "@/lib/progress";
 import { percent } from "@/lib/results";
 import { anyText } from "@/lib/survey";
-import { schoolName } from "@/lib/types";
 import { useApi } from "@/lib/use-api";
-import { Shares } from "./shares";
 
 /** The administrator's first page. */
 export function Overview() {
@@ -30,88 +29,9 @@ export function Overview() {
         <p className="slogan">{t("App.slogan")}</p>
         <p className="lead">{t("App.purpose")}</p>
       </Hero>
-      {data ? <Numbers data={data} /> : <LoadState error={error} reload={reload} />}
+      <Today />
+      {data ? <Surveys data={data} /> : <LoadState error={error} reload={reload} />}
     </>
-  );
-}
-
-function Numbers({ data }: { data: Data }) {
-  const t = useTranslations();
-  const locale = useLocale();
-  const sum = (key: "recipients" | "submitted") =>
-    data.surveys.reduce((total, survey) => total + survey[key], 0);
-  const [done, total] = [sum("submitted"), sum("recipients")];
-  return (
-    <>
-      <dl className="totals stats">
-        <Stat
-          tone="blue"
-          icon="schools"
-          label={t("Overview.activeSchools")}
-          value={data.active_schools}
-        >
-          {t("Overview.staffIn", { staff: data.staff, count: data.staffed_schools })}
-        </Stat>
-        <Stat
-          tone="green"
-          icon="surveys"
-          label={t("Overview.openSurveys")}
-          value={data.surveys.length}
-        >
-          {data.planned.length > 0 && t("Overview.plannedCount", { count: data.planned.length })}
-        </Stat>
-        <Stat tone="violet" icon="answered" label={t("Overview.answered")} value={done}>
-          {total > 0 && `${t("Overview.answeredNote", { done, total })} · ${percent(done, total)}%`}
-        </Stat>
-        <Stat tone="orange" icon="waiting" label={t("Overview.waiting")} value={data.waiting}>
-          {data.waiting > 0 && (
-            <Link href="/admin/users?status=PENDING_APPROVAL">{t("Overview.openWaiting")}</Link>
-          )}
-          {data.waiting > 0 && data.invited > 0 && " · "}
-          {data.invited > 0 && t("Overview.invitedCount", { count: data.invited })}
-        </Stat>
-      </dl>
-      <Surveys data={data} />
-      {data.schools.length > 0 && (
-        <section className="card">
-          <div className="card-head">
-            <Icon name="results" />
-            <div>
-              <h2>{t("Overview.schools")}</h2>
-              <p>{t("Overview.schoolsText")}</p>
-            </div>
-          </div>
-          <Shares
-            rows={data.schools.map((row) => ({
-              ...counts(row),
-              id: row.school?.id ?? "",
-              label: row.school ? schoolName(row.school, locale) : t("School.noSchool"),
-            }))}
-          />
-        </section>
-      )}
-    </>
-  );
-}
-
-type StatProps = {
-  tone: string;
-  icon: IconName;
-  label: string;
-  value: number;
-  children: ReactNode;
-};
-
-function Stat({ tone, icon, label, value, children }: StatProps) {
-  return (
-    <div data-tone={tone}>
-      <dt>{label}</dt>
-      <dd>
-        <Icon name={icon} />
-        {value}
-      </dd>
-      {children && <dd className="detail">{children}</dd>}
-    </div>
   );
 }
 

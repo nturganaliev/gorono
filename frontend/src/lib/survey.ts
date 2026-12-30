@@ -12,7 +12,10 @@ export type Question = {
   hint: Text;
   required: boolean;
   options: Option[];
+  /** For answers that go in order: where the good ones are. */
+  scale?: Scale | null;
 };
+export type Scale = keyof typeof messages.Scale;
 export type Section = { id: string; title: Text; description: Text; questions: Question[] };
 export type Content = {
   languages: Language[];
@@ -64,6 +67,9 @@ export const QUESTION_TYPES: QuestionType[] = [
   "MULTIPLE_CHOICE",
 ];
 export const isChoice = (type: QuestionType) => type !== "SHORT_TEXT" && type !== "LONG_TEXT";
+
+/** Only one answer can be better or worse than another. */
+export const canHaveScale = (type: QuestionType) => type === "SINGLE_CHOICE" || type === "DROPDOWN";
 
 /** A random UUID. Browsers offer randomUUID only over HTTPS and on localhost. */
 function id() {

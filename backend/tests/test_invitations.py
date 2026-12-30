@@ -71,14 +71,14 @@ def test_an_invited_person_can_enter_with_a_temporary_password(world: World) -> 
     assert choose_password(world, invitation) == 400  # the letter may lie in a wrong mailbox
     waiting = admin.get(path).json()
     assert (waiting["is_invited"], waiting["can_be_deleted"]) == (True, True)
-    assert admin.get(f"{API}/admin/overview").json()["invited"] == 1
+    assert admin.get(USERS, params={"invited": True}).json()["total"] == 1
 
     client = world.login(EMAIL, password)
     own = {"current_password": password, "password": "my own password"}
     assert client.post(f"{API}/auth/password/change", json=own).is_success
     entered = admin.get(path).json()
     assert (entered["is_invited"], entered["can_be_deleted"]) == (False, False)
-    assert admin.get(f"{API}/admin/overview").json()["invited"] == 0
+    assert admin.get(USERS, params={"invited": True}).json()["total"] == 0
 
     # They may become an administrator without opening any letter.
     admin_role = {"role": "GORONO_ADMIN"}
