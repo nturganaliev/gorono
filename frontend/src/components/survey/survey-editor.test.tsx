@@ -17,6 +17,7 @@ const survey: Survey = {
   status: "DRAFT",
   revision: 1,
   has_unpublished_changes: true,
+  problems: [],
   versions: [],
   content: {
     languages: ["ru"],
@@ -71,6 +72,7 @@ test("publishing saves first and sends the new revision", async () => {
   fireEvent.change(screen.getByLabelText(T.questionText), { target: { value: "Новый текст" } });
   screen.getByText(new RegExp(T.unsaved));
   click(T.publish);
+  await screen.findByText(T.publishText);
   fireEvent.click(screen.getAllByRole("button", { name: T.publish, hidden: true }).at(-1)!);
   await vi.waitFor(() => expect(requests.map((r) => r.path)).toEqual(["/s", "/s/publish"]));
   expect(requests[0]?.body).toMatchObject({
@@ -88,10 +90,30 @@ test("problems name the question and open it", async () => {
   };
   backend(() => [422, { code: "survey_incomplete", details: [problem] }]);
   click(T.publish);
+  await screen.findByText(T.publishText);
   fireEvent.click(screen.getAllByRole("button", { name: T.publish, hidden: true }).at(-1)!);
-  fireEvent.click(await screen.findByRole("link", { name: "Вопрос 1" }));
-  screen.getByText(new RegExp(ru.Problems.too_few_options));
+  await screen.findByText(ru.Problems.too_few_options);
+  fireEvent.click(screen.getByRole("button", { name: `${T.fix}: Вопрос 1`, hidden: true }));
+  expect(screen.queryByText(ru.Problems.too_few_options)).toBeNull();
   screen.getByLabelText(T.questionText);
+  screen.getByText(T.unready);
+});
+
+test("without questions a pop-up offers to add the first one", async () => {
+  const empty = survey.content.sections[0]!;
+  const problems = [
+    { code: "no_questions", section_id: null, question_id: null },
+    { code: "section_empty", section_id: empty.id, question_id: null },
+  ];
+  backend(() => [200, { ...survey, revision: 2, problems }]);
+  click(`${T.remove}: Вопрос 1`);
+  click(T.publish);
+  await screen.findByText(ru.Problems.no_questions);
+  expect(screen.queryByText(ru.Problems.section_empty)).toBeNull(); // the same thing twice
+  expect(requests.map((r) => r.path)).toEqual(["/s"]); // saved, not published
+  const add = `${T.fix}: ${T.noQuestions}`;
+  fireEvent.click(screen.getByRole("button", { name: add, hidden: true }));
+  expect(document.activeElement).toBe(screen.getByLabelText(T.questionText));
 });
 
 test("adding a language adds its fields and the last one cannot be removed", () => {

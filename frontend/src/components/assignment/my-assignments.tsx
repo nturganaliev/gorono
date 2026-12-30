@@ -17,7 +17,11 @@ export function MyAssignments() {
     <section>
       <h2>{t("My.title")}</h2>
       {!data && <LoadState error={error} reload={reload} />}
-      {data?.length === 0 && <p role="status">{t("My.empty")}</p>}
+      {data?.length === 0 && (
+        <p role="status" className="empty">
+          {t("My.empty")}
+        </p>
+      )}
       {!!data?.length && (
         <ul className="cards">
           {data.map((item) => (

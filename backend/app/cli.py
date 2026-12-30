@@ -3,6 +3,7 @@
 python -m app.cli create-admin: make the first Gorono administrator.
 python -m app.cli grant-answers: let an administrator see individual answers.
 python -m app.cli reset-second-step: for an administrator who lost the phone and the codes.
+python -m app.cli set-password: for an administrator who cannot sign in or get a link.
 python -m app.cli load-schools < FILE: add the schools of Naryn oblast from an Excel file.
 python -m app.cli status: say what needs attention; fails if anything does.
 """
@@ -17,9 +18,13 @@ from sqlalchemy.orm import Session
 from app.core.database import get_engine
 from app.core.errors import AppError
 from app.schemas.common import Email, Name, NewPassword
-from app.services import school_import, second_step
+from app.services import accounts, school_import, second_step
 from app.services.administration import bootstrap_admin, restore_answers_access
 from app.services.monitor import problems
+
+
+class PasswordInput(BaseModel):
+    password: NewPassword
 
 
 class AdminInput(BaseModel):
@@ -48,6 +53,7 @@ def main() -> None:
     create.add_argument("--first-name", required=True)
     commands.add_parser("grant-answers").add_argument("--email", required=True)
     commands.add_parser("reset-second-step").add_argument("--email", required=True)
+    commands.add_parser("set-password").add_argument("--email", required=True)
     commands.add_parser("load-schools")
     commands.add_parser("status")
     args = parser.parse_args()
@@ -75,6 +81,12 @@ def main() -> None:
             with Session(get_engine()) as session:
                 second_step.reset(session, args.email.lower())
             print("Done: they will set it up again at the next sign-in")
+            return
+        if args.command == "set-password":
+            password = PasswordInput(password=read_password()).password
+            with Session(get_engine()) as session:
+                accounts.set_password(session, args.email.lower(), password)
+            print("Password set")
             return
         data = AdminInput(
             email=args.email,

@@ -5,6 +5,7 @@ import { notFound } from "next/navigation";
 import { AuthProvider } from "@/components/auth-provider";
 import { EntryGate } from "@/components/change-password";
 import { SiteHeader } from "@/components/site-header";
+import { Toasts } from "@/components/toasts";
 import { routing } from "@/i18n/routing";
 import "../globals.css";
 
@@ -34,6 +35,7 @@ export default async function LocaleLayout({ children, params }: LayoutProps<"/[
             <main>
               <EntryGate>{children}</EntryGate>
             </main>
+            <Toasts />
           </AuthProvider>
         </NextIntlClientProvider>
       </body>

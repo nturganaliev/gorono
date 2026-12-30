@@ -14,6 +14,7 @@ import { stateOf, type MyAssignmentDetail } from "@/lib/assignment";
 import { formatDateTime } from "@/lib/format";
 import { anyText, languageFor, type Answers } from "@/lib/survey";
 import { useApi } from "@/lib/use-api";
+import { Message } from "@/components/message";
 
 export default function AssignmentPage() {
   const t = useTranslations();
@@ -72,9 +73,11 @@ function MyAssignment({ id }: { id: string }) {
   return (
     <>
       <h1>{anyText(data.title, locale)}</h1>
-      <p role="status" className="lead">
-        {data.attempts_used ? t("My.thanks") : t(`My.${stateOf(data)}`)}
-      </p>
+      {data.attempts_used ? (
+        <Message tone="ok">{t("My.thanks")}</Message>
+      ) : (
+        <Message tone="info">{t(`My.${stateOf(data)}`)}</Message>
+      )}
       {data.can_answer && (
         <button type="button" onClick={() => setAgain(attempt)}>
           {t("My.answerAgain")}

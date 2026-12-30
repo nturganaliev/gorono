@@ -19,6 +19,8 @@ import {
 import { PlaceSelect, usePlaces } from "../place-select";
 import { Dialog } from "../dialog";
 import { ErrorMessage, Field, Form, useAction } from "../form";
+import { Message } from "@/components/message";
+import { toast } from "@/components/toasts";
 
 type Props = { survey: Survey; schools: School[]; onCreated: () => void };
 
@@ -141,6 +143,7 @@ export function AssignForm({ survey, schools, onCreated }: Props) {
             submit={t("submit")}
             onSubmit={async () => {
               await apiFetch("/admin/assignments", { method: "POST", body: confirm.body });
+              toast("assigned", { count: confirm.count });
               onCreated();
             }}
             actions={
@@ -150,7 +153,7 @@ export function AssignForm({ survey, schools, onCreated }: Props) {
             }
           >
             <p>{t("confirmText", { count: confirm.count })}</p>
-            {anonymous && confirm.count < 5 && <p>{t("fewAnonymous")}</p>}
+            {anonymous && confirm.count < 5 && <Message tone="warn">{t("fewAnonymous")}</Message>}
           </Form>
         </Dialog>
       )}

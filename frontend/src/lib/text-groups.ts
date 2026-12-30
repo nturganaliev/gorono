@@ -106,6 +106,7 @@ export const GROUPS = [
     parts: [
       { title: "Texts.parts.buttons", holds: ["Common.", "App.loading", "Pages."] },
       { title: "Texts.parts.fields", holds: ["Fields."] },
+      { title: "Texts.parts.toasts", holds: ["Toast."] },
       { title: "Texts.parts.errors", holds: ["Errors.", "NotFound.", "PageError."] },
     ],
   },

@@ -11,6 +11,7 @@ import { Link, useRouter } from "@/i18n/navigation";
 import { apiFetch } from "@/lib/api";
 import { hasSchool, RESPONDENT_ROLES, type SchoolChoice, type Role } from "@/lib/types";
 import { useApi } from "@/lib/use-api";
+import { Message } from "@/components/message";
 
 export default function RegisterPage() {
   const t = useTranslations();
@@ -25,7 +26,7 @@ export default function RegisterPage() {
       <h1>{t("Register.title")}</h1>
       <p className="lead">{t("Register.lead")}</p>
       {!schools.data && <LoadState error={schools.error} reload={schools.reload} />}
-      {schools.data?.length === 0 && <p role="status">{t("Register.noSchools")}</p>}
+      {schools.data?.length === 0 && <Message tone="warn">{t("Register.noSchools")}</Message>}
       {!!schools.data?.length && (
         <Form
           submit={t("Register.submit")}

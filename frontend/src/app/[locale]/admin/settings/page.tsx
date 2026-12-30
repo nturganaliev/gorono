@@ -10,6 +10,7 @@ import { CodeField } from "@/components/second-step";
 import { apiFetch } from "@/lib/api";
 import type { User } from "@/lib/types";
 import { useApi } from "@/lib/use-api";
+import { toast } from "@/components/toasts";
 
 type Settings = { second_step_required: boolean };
 
@@ -52,6 +53,7 @@ export default function SettingsPage() {
                 body: { required: !on, code },
               });
               setAsking(false);
+              toast(on ? "codeForAllOff" : "codeForAllOn");
               reload();
               // Whoever turned it on without a phone has to connect one now.
               update(await apiFetch<User>("/auth/me"));

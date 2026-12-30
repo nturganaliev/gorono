@@ -155,6 +155,7 @@ docker compose exec backend python -m app.cli status
 | Каттар кетпейт | `docker compose logs worker`, `SMTP_*` жөндөөлөрүн текшерүү |
 | `.env` өзгөртүлдү | `docker compose up -d --wait` |
 | Администратор телефонун жана коддорун жоготту | Өзү сурап жатканына ынануу: `docker compose exec backend python -m app.cli reset-second-step --email EMAIL` |
+| Биринчи администратор сырсөзүн унутту, кат келбейт | `docker compose exec backend python -m app.cli set-password --email EMAIL` |
 
 ## Болбойт
 - `docker compose down -v` буйругун аткарууга: ал **базаны өчүрөт**.

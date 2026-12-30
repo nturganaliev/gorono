@@ -114,6 +114,8 @@ class User(Entity):
     mfa_last_step: Mapped[int] = mapped_column(BigInteger, server_default="0", default=0)
     # Asked of this person whatever the role: their own choice or an administrator's.
     second_step_on: Mapped[bool] = mapped_column(default=False, server_default=false())
+    # Made on the server. Nobody but this person changes the account.
+    is_first_admin: Mapped[bool] = mapped_column(default=False, server_default=false())
     updated_at: Mapped[datetime] = mapped_column(server_default=func.now(), onupdate=func.now())
 
     # The one row that is not ENDED; the partial unique index guarantees at most one.

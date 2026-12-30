@@ -10,7 +10,9 @@ import { LANGUAGE_NAMES, routing } from "@/i18n/routing";
 import { apiFetch } from "@/lib/api";
 import { hasSchool, ROLES, type Role, type School, type User } from "@/lib/types";
 import { useApi } from "@/lib/use-api";
+import { NameFields } from "./own-details";
 import { ChangeField, PasswordShown, WayField, type Way } from "./reset-dialog";
+import { Message } from "@/components/message";
 
 type EditProps = { user: User; onClose: () => void; onSaved: (user: User) => void };
 
@@ -39,7 +41,7 @@ export function EditDialog({ user, onClose, onSaved }: EditProps) {
             const path = `/admin/users/${user.id}`;
             const saved = await apiFetch<User>(`${path}/details`, {
               method: "PUT",
-              body: { email: user.email, ...details },
+              body: details,
             });
             await apiFetch(`${path}/membership`, { method: "PUT", body: { role, school_id } });
             if (code !== user.second_step_on) {
@@ -53,26 +55,7 @@ export function EditDialog({ user, onClose, onSaved }: EditProps) {
             </button>
           }
         >
-          <Field
-            name="last_name"
-            label={t("Fields.lastName")}
-            defaultValue={user.last_name}
-            maxLength={100}
-            required
-          />
-          <Field
-            name="first_name"
-            label={t("Fields.firstName")}
-            defaultValue={user.first_name}
-            maxLength={100}
-            required
-          />
-          <Field
-            name="middle_name"
-            label={t("Fields.middleName")}
-            defaultValue={user.middle_name}
-            maxLength={100}
-          />
+          <NameFields user={user} />
           <RoleAndSchool
             roles={ROLES}
             schools={schools.data}
@@ -84,12 +67,13 @@ export function EditDialog({ user, onClose, onSaved }: EditProps) {
             name="email"
             type="email"
             label={t("Fields.email")}
-            hint={t(isAdmin ? "Users.adminEmailHint" : "Users.newEmailHint")}
+            hint={t("Users.newEmailHint")}
             defaultValue={user.email}
-            disabled={isAdmin}
             required
           />
-          {role === "GORONO_ADMIN" && !isAdmin && <p role="alert">{t("Users.newAdminNote")}</p>}
+          {role === "GORONO_ADMIN" && !isAdmin && (
+            <Message tone="warn">{t("Users.newAdminNote")}</Message>
+          )}
           <fieldset>
             <legend>{t("Settings.secondStep")}</legend>
             <label className="checkbox">
@@ -210,7 +194,7 @@ export function InviteDialog({ onClose, onSaved }: InviteProps) {
               </option>
             ))}
           </Select>
-          {isAdmin && <p role="alert">{t("Users.newAdminNote")}</p>}
+          {isAdmin && <Message tone="warn">{t("Users.newAdminNote")}</Message>}
           <WayField way={way} setWay={setWay} linkText="sendInvitation" />
           {way === "password" ? (
             <ChangeField change={change} setChange={(value) => setKeep(!value)} />

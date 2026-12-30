@@ -17,6 +17,7 @@ import { query, type AnswerRow, type PersonAnswers, type Results } from "@/lib/r
 import { anyText, languageFor } from "@/lib/survey";
 import { fullName } from "@/lib/types";
 import { useApi } from "@/lib/use-api";
+import { Message } from "@/components/message";
 
 export default function AssignmentResultsPage() {
   const t = useTranslations();
@@ -75,14 +76,14 @@ export default function AssignmentResultsPage() {
             ))}
           </dl>
           {data.hidden ? (
-            <p role="status">
+            <Message tone="info">
               {t(`Results.${data.hidden}`)}{" "}
               {data.hidden === "NOT_CLOSED" && (
                 <Link href={`/admin/surveys/${data.survey_id}/assignments`}>
                   {t("Results.toAssignments")}
                 </Link>
               )}
-            </p>
+            </Message>
           ) : (
             <>
               <DownloadButtons results={data} filter={filter} />

@@ -150,6 +150,7 @@ def test_database_refuses_to_change_a_version(world: World) -> None:
 def test_incomplete_survey_is_not_published(world: World) -> None:
     admin, broken = world.admin(), question("SINGLE_CHOICE", 1)
     created = admin.post(SURVEYS, json=survey(content(broken))).json()
+    assert [problem["code"] for problem in created["problems"]] == ["too_few_options"]
     response = admin.post(f"{SURVEYS}/{created['id']}/publish", json={"revision": 1})
     assert (response.status_code, response.json()["code"]) == (422, "survey_incomplete")
     assert response.json()["details"][0]["question_id"] == broken["id"]

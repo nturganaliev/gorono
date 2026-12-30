@@ -155,6 +155,7 @@ docker compose exec backend python -m app.cli status
 | Письма не уходят | `docker compose logs worker`, проверить `SMTP_*` |
 | Изменили `.env` | `docker compose up -d --wait` |
 | Администратор потерял телефон и коды | Убедиться, что просит он сам: `docker compose exec backend python -m app.cli reset-second-step --email EMAIL` |
+| Первый администратор забыл пароль, письмо не приходит | `docker compose exec backend python -m app.cli set-password --email EMAIL` |
 
 ## Нельзя
 - Выполнять `docker compose down -v`: команда **удаляет базу**.

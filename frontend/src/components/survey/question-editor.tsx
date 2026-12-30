@@ -49,9 +49,7 @@ export const QuestionEditor = memo(function QuestionEditor(props: Props) {
       <div className="question-head">
         <div>
           <strong>{name}</strong> · {t(`QuestionType.${question.type}`)}
-          {!open && (
-            <div>{anyText(question.text, locale) || <em>{t("Editor.emptyText")}</em>}</div>
-          )}
+          {!open && <div>{anyText(question.text, locale) || <em>{t("Editor.emptyText")}</em>}</div>}
         </div>
         <div className="actions">
           {([open ? "close" : "open", "up", "down", "copy", "remove"] as const).map((action) => {

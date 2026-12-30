@@ -3,7 +3,7 @@ from typing import Annotated
 from fastapi import APIRouter, Cookie, Depends, Request, Response
 from sqlalchemy.orm import Session
 
-from app.api.deps import ActiveUser, Admin, ApprovedUser, DbSession, SignedInUser
+from app.api.deps import ActiveUser, ApprovedUser, DbSession, SignedInUser
 from app.core.config import get_settings
 from app.core.errors import AppError
 from app.core.rate_limit import Limit, enforce
@@ -23,7 +23,7 @@ from app.schemas.auth import (
     VerifyEmailInput,
 )
 from app.schemas.common import Accepted
-from app.schemas.organization import NameInput
+from app.schemas.organization import OwnDetailsInput
 from app.services import accounts, second_step, sessions
 from app.services.sessions import IssuedSession
 
@@ -171,6 +171,10 @@ def set_language(data: LanguageInput, user: SignedInUser, session: DbSession) ->
     return second_step.describe(session, accounts.set_language(session, user, data.locale))
 
 
-@router.put("/me/name")
-def correct_own_name(data: NameInput, admin: Admin, session: DbSession) -> SignedInUserOut:
-    return second_step.describe(session, accounts.correct_name(session, admin, data))
+@router.put("/me/details")
+def correct_own_details(
+    data: OwnDetailsInput, user: ActiveUser, session: DbSession
+) -> SignedInUserOut:
+    if data.current_password:  # as many guesses as when changing the password
+        enforce(Limit("change-password", str(user.id), 10))
+    return second_step.describe(session, accounts.correct_own_details(session, user.id, data))

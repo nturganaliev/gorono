@@ -39,6 +39,8 @@ export type SurveySummary = SurveySettings & {
   }[];
 };
 export type Survey = Omit<SurveySummary, "title" | "can_unpublish"> & {
+  /** What keeps the saved draft from being published. */
+  problems: Problem[];
   revision: number;
   content: Content;
 };

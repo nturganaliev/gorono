@@ -5,7 +5,17 @@ from uuid import UUID
 from pydantic import BaseModel, Field, model_validator
 
 from app.models.enums import SCHOOLLESS_ROLES, Locale, MembershipStatus, Role, UserStatus
-from app.schemas.common import Address, Code, Email, Input, Name, OptionalName, Output, Title
+from app.schemas.common import (
+    Address,
+    Code,
+    Email,
+    Input,
+    Name,
+    OptionalName,
+    Output,
+    Password,
+    Title,
+)
 
 MAX_IMPORT = 500
 
@@ -82,6 +92,7 @@ class UserOut(Output):
     must_change_password: bool
     is_invited: bool
     can_be_deleted: bool
+    is_first_admin: bool
     membership: MembershipOut | None
 
 
@@ -147,6 +158,10 @@ class NameInput(Input):
 
 class DetailsInput(NameInput):
     email: Email
+
+
+class OwnDetailsInput(DetailsInput):
+    current_password: Password | None = None  # needed for a new email
 
 
 class ImportRow(BaseModel):

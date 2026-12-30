@@ -14,6 +14,8 @@ import { usePaged } from "@/lib/paging";
 import { fullAddress, isWithin, pathTo, placeLine, type Place } from "@/lib/places";
 import { schoolName, type School } from "@/lib/types";
 import { useApi } from "@/lib/use-api";
+import { Message } from "@/components/message";
+import { toast } from "@/components/toasts";
 
 export default function SchoolsPage() {
   const t = useTranslations();
@@ -43,7 +45,11 @@ export default function SchoolsPage() {
         </button>
       </div>
       {!schools.data && <LoadState error={schools.error} reload={schools.reload} />}
-      {schools.data?.length === 0 && <p role="status">{t("Schools.empty")}</p>}
+      {schools.data?.length === 0 && (
+        <p role="status" className="empty">
+          {t("Schools.empty")}
+        </p>
+      )}
       {!!schools.data?.length && (
         <div className="filters">
           <Field
@@ -66,7 +72,11 @@ export default function SchoolsPage() {
           />
         </div>
       )}
-      {!!schools.data?.length && !found.length && <p role="status">{t("Schools.notFound")}</p>}
+      {!!schools.data?.length && !found.length && (
+        <p role="status" className="empty">
+          {t("Schools.notFound")}
+        </p>
+      )}
       {found.length > 0 && (
         <table>
           <thead>
@@ -128,6 +138,7 @@ export default function SchoolsPage() {
           onClose={() => setDeleting(null)}
           onConfirm={async () => {
             await apiFetch(`/admin/schools/${deleting.id}`, { method: "DELETE" });
+            toast("schoolDeleted", { name: schoolName(deleting, locale) });
             setDeleting(null);
             schools.reload();
           }}
@@ -202,6 +213,8 @@ function SchoolDialog({ places, schools, school, onEdit, onClose, onSaved }: Pro
             method: school ? "PUT" : "POST",
             body: { ...values, place_id: place || null, is_active: !school || is_active === "on" },
           });
+          const name = (locale === "ky" ? values.name_ky : values.name_ru) ?? "";
+          toast(school ? "schoolSaved" : "schoolAdded", { name });
           onSaved();
         }}
         actions={
@@ -228,7 +241,7 @@ function SchoolDialog({ places, schools, school, onEdit, onClose, onSaved }: Pro
             ))}
           </Select>
         )}
-        {known && <p role="status">{t("Schools.known")}</p>}
+        {known && <Message tone="info">{t("Schools.known")}</Message>}
         <Field
           name="address"
           label={t("Schools.address")}
