@@ -6,7 +6,7 @@ from fastapi import APIRouter, Body, Depends, Query, Response
 from sqlalchemy import Select, select
 
 from app.api.deps import Admin, DbSession, gorono_admin
-from app.api.v1 import admin_assignments, admin_results, surveys
+from app.api.v1 import admin_assignments, admin_results, categories, surveys
 from app.api.v1.admin_results import MEDIA_TYPES
 from app.core.errors import AppError
 from app.core.pagination import PageParams, paginate
@@ -52,6 +52,7 @@ from app.services import (
 # The router-level check covers every endpoint, including ones added later.
 router = APIRouter(prefix="/admin", tags=["admin"], dependencies=[Depends(gorono_admin)])
 router.include_router(surveys.router)
+router.include_router(categories.router)
 router.include_router(admin_assignments.router)
 router.include_router(admin_results.router)
 

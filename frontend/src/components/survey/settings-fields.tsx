@@ -3,11 +3,12 @@
 import { useTranslations } from "next-intl";
 import type { SurveySettings } from "@/lib/survey";
 import { Field, Select } from "../form";
+import { CategorySelect } from "./category-select";
 
 type Props = {
   value: SurveySettings;
   onChange: (value: SurveySettings) => void;
-  /** A test always has names. */
+  /** A test always has names and never a category. */
   isTest: boolean;
 };
 
@@ -15,6 +16,12 @@ export function SettingsFields({ value, onChange, isTest }: Props) {
   const t = useTranslations();
   return (
     <>
+      {!isTest && (
+        <CategorySelect
+          value={value.category_id}
+          onChange={(category_id) => onChange({ ...value, category_id })}
+        />
+      )}
       <Field
         label={t("Surveys.code")}
         value={value.code}

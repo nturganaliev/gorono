@@ -162,7 +162,7 @@ export function SurveyEditor({ initial, reload }: Props) {
 
   async function save(): Promise<Survey> {
     if (!dirty) return saved;
-    const { code, kind, anonymity_mode } = settings;
+    const { code, kind, anonymity_mode, category_id } = settings;
     const { content: plain, points, correct } = splitMarking(content);
     const { partial_credit, review } = rules;
     const next = await apiFetch<Survey>(`/admin/surveys/${saved.id}`, {
@@ -171,6 +171,7 @@ export function SurveyEditor({ initial, reload }: Props) {
         code,
         kind,
         anonymity_mode,
+        category_id,
         content: plain,
         revision: saved.revision,
         marking: isTest ? { correct, partial_credit, review } : { points },

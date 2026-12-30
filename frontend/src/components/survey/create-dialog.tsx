@@ -26,6 +26,7 @@ export function CreateDialog({ onClose }: { onClose: () => void }) {
     code: "",
     kind: "PERIODIC",
     anonymity_mode: "IDENTIFIED",
+    category_id: null,
   });
 
   return (
@@ -37,7 +38,7 @@ export function CreateDialog({ onClose }: { onClose: () => void }) {
             method: "POST",
             body: {
               ...settings,
-              ...(isTest && { anonymity_mode: "IDENTIFIED" }),
+              ...(isTest && { anonymity_mode: "IDENTIFIED", category_id: null }),
               assessment_type: type,
               content: {
                 languages: [locale],

@@ -26,6 +26,7 @@ from app.models.enums import AnonymityMode, AssessmentType, SurveyStatus
 from app.schemas.survey import (
     MAX_QUESTIONS,
     MAX_SECTIONS,
+    Line,
     Marking,
     Question,
     Section,
@@ -37,7 +38,8 @@ from app.schemas.survey import (
     marking_problems,
     problems,
 )
-from app.services import assignments, audit
+from app.services import assignments, audit, categories
+from app.services.spreadsheet import key
 
 
 def _record(
@@ -92,8 +94,15 @@ def _marking(type_: AssessmentType, data: SurveyInput, current: Marking) -> dict
     return marking.model_dump(mode="json", exclude_defaults=True)
 
 
+def _refuse_category(type_: AssessmentType, data: SurveyInput) -> None:
+    if type_ == AssessmentType.TEST and data.category_id:
+        raise AppError(422, "test_category", "Only surveys have categories")
+
+
 def create(session: Session, actor: User, data: SurveyCreate) -> Survey:
+    _refuse_category(data.assessment_type, data)
     survey = Survey(
+        category=categories.chosen(session, data.category_id),
         code=data.code,
         assessment_type=data.assessment_type,
         marking=_marking(data.assessment_type, data, Marking()),
@@ -117,6 +126,7 @@ def copy(session: Session, actor: User, survey_id: UUID, code: str) -> Survey:
     survey = Survey(
         code=code,
         assessment_type=source.assessment_type,
+        category_id=source.category_id,
         marking=source.marking,
         kind=source.kind,
         anonymity_mode=source.anonymity_mode,
@@ -133,6 +143,9 @@ def copy(session: Session, actor: User, survey_id: UUID, code: str) -> Survey:
 def update(session: Session, actor: User, survey_id: UUID, data: SurveyUpdate) -> Survey:
     survey = editable(session, survey_id, data.revision)
     survey.marking = _marking(survey.assessment_type, data, Marking.model_validate(survey.marking))
+    _refuse_category(survey.assessment_type, data)
+    if "category_id" in data.model_fields_set:
+        survey.category = categories.chosen(session, data.category_id, survey.category)
     survey.code = data.code
     survey.kind = data.kind
     survey.anonymity_mode = data.anonymity_mode
@@ -145,17 +158,41 @@ def update(session: Session, actor: User, survey_id: UUID, data: SurveyUpdate) -
 
 
 def add_questions(
-    session: Session, actor: User, survey: Survey, questions: list[Question], marking: Marking
+    session: Session,
+    actor: User,
+    survey: Survey,
+    questions: list[tuple[Line | None, Question]],
+    marking: Marking,
 ) -> None:
-    """At the end of the draft that `editable` has locked."""
+    """Into the draft that `editable` has locked, each at the end of the section with its title.
+
+    Without a title: at the end of the survey.
+    """
     content = SurveyContent.model_validate(survey.draft)
-    last = content.sections[-1] if content.sections else None
-    if not last or len(last.questions) + len(questions) > MAX_QUESTIONS:
-        if len(content.sections) >= MAX_SECTIONS:
-            raise AppError(422, "import_no_room", "The survey has too many sections")
-        last = Section(id=uuid4())
-        content.sections.append(last)
-    last.questions += questions
+    sections = content.sections
+
+    def normal(title: Line) -> tuple[str, ...]:
+        return tuple(key(getattr(title, language)) for language in content.languages)
+
+    together: dict[tuple[str, ...] | None, tuple[Line | None, list[Question]]] = {}
+    for title, question in questions:
+        together.setdefault(normal(title) if title else None, (title, []))[1].append(question)
+    for name, (title, added) in together.items():
+        if title:
+            target = next((s for s in reversed(sections) if normal(s.title) == name), None)
+            if not target:
+                # A new survey has one empty section, which must not stay behind.
+                target = next((s for s in sections if s == Section(id=s.id)), None)
+                if target:
+                    target.title = title
+        else:
+            target = sections[-1] if sections else None
+        if not target or len(target.questions) + len(added) > MAX_QUESTIONS:
+            if len(sections) >= MAX_SECTIONS:
+                raise AppError(422, "import_no_room", "The survey has too many sections")
+            target = Section(id=uuid4(), title=title or Line())
+            sections.append(target)
+        target.questions += added
     old = Marking.model_validate(survey.marking)
     survey.draft = content.model_dump(mode="json")
     survey.marking = old.model_copy(

@@ -1,5 +1,6 @@
 import type messages from "../../messages/ru.json";
 import type { routing } from "@/i18n/routing";
+import type { Category } from "./categories";
 
 export type Language = (typeof routing.locales)[number];
 export type Text = Record<Language, string>;
@@ -39,11 +40,13 @@ export type SurveySettings = {
   code: string;
   kind: keyof typeof messages.SurveyKind;
   anonymity_mode: keyof typeof messages.Anonymity;
+  category_id: string | null;
 };
 export type SurveySummary = SurveySettings & {
   id: string;
   title: Text;
   assessment_type: AssessmentType;
+  category: Category | null;
   status: keyof typeof messages.SurveyStatus;
   has_unpublished_changes: boolean;
   can_unpublish: boolean;
@@ -224,6 +227,9 @@ export type ImportedRow = {
   text: Text;
   options: Text[];
   type: QuestionType;
+  required: boolean;
+  /** Only if the category has a column for it. */
+  section: Text | null;
   points: number[];
   /** The places of the correct options in a test. */
   correct: number[];

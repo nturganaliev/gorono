@@ -71,7 +71,9 @@ export default function AuditPage() {
                   {(event.action === "site.text_changed" ? changedText(event) : null) ??
                     (locale === "ky" ? event.subject_name_ky : event.subject_name_ru) ??
                     // What was deleted has no name any more; a survey left its code.
-                    (event.details.code as string | undefined) ??
+                    ((event.details.code ??
+                      event.details[locale === "ky" ? "name_ky" : "name_ru"]) as
+                      string | undefined) ??
                     (event.action.startsWith("user.")
                       ? t("Audit.deletedUser")
                       : event.action.startsWith("assignment.")

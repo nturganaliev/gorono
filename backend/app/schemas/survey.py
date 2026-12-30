@@ -10,6 +10,7 @@ from uuid import UUID
 from pydantic import BaseModel, Field, computed_field, model_validator
 
 from app.models.enums import AnonymityMode, AssessmentType, Locale, SurveyKind, SurveyStatus
+from app.schemas.category import CategoryOut
 from app.schemas.common import Code, Input, Output, text_type
 
 
@@ -232,6 +233,13 @@ RowProblem = (
         "letters_cyrillic",
         "letters_empty",
         "answer_differs",
+        "column_unused",
+        "section_missing",
+        "required_unknown",
+        "answer_type_unknown",
+        "text_has_options",
+        "options_too_many",
+        "options_not_all",
     ]
 )
 
@@ -250,6 +258,8 @@ class ImportedRow(BaseModel):
     text: Line
     options: list[Line]
     type: QuestionType
+    required: bool
+    section: Line | None  # if the category has such a column
     points: list[int]  # of the options, or empty
     correct: list[int]  # places of the correct options, in a test
     problems: list[RowProblem]
@@ -270,6 +280,8 @@ class SurveyInput(Input):
     content: SurveyContent
     # Not given: stays as it is, less the options that are gone.
     marking: Marking | None = None
+    # Not given: stays as it is.
+    category_id: UUID | None = None
 
 
 class SurveyCreate(SurveyInput):
@@ -303,6 +315,8 @@ class SurveySummary(Output):
     id: UUID
     code: str
     assessment_type: AssessmentType
+    category_id: UUID | None
+    category: CategoryOut | None
     kind: SurveyKind
     anonymity_mode: AnonymityMode
     status: SurveyStatus

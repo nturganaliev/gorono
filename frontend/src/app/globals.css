@@ -812,6 +812,12 @@ select {
   color: var(--ok);
 }
 
+.point-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(6rem, 1fr));
+  gap: 0 0.75rem;
+}
+
 .message {
   display: flex;
   gap: 0.75rem;

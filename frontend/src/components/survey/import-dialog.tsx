@@ -4,6 +4,7 @@ import { useLocale, useTranslations } from "next-intl";
 import { useState } from "react";
 import type messages from "../../../messages/ru.json";
 import { apiFetch, download } from "@/lib/api";
+import { categoryName, pointsLine } from "@/lib/categories";
 import { usePaged } from "@/lib/paging";
 import {
   anyText,
@@ -29,6 +30,9 @@ export function ImportDialog({ survey, onDone, onClose }: Props) {
   const { busy, error, run } = useAction();
   const [found, setFound] = useState<{ file: File; check: QuestionCheck } | null>(null);
   const isTest = survey.assessment_type === "TEST";
+  const { category } = survey;
+  // Without a category: the worst answer first, up to as many as there are.
+  const scores = isTest ? [] : (category?.template.points ?? [0, 1, 2, 3]);
   const [points, setPoints] = useState(!isTest);
   const path = `/admin/surveys/${survey.id}/questions`;
 
@@ -72,7 +76,14 @@ export function ImportDialog({ survey, onDone, onClose }: Props) {
       <div className="wide">
         <ol>
           <li>
-            <p>{t(isTest ? "QuestionImport.testTemplate" : "QuestionImport.template")}</p>
+            <p>
+              {t(isTest ? "QuestionImport.testTemplate" : "QuestionImport.template")}{" "}
+              {category && (
+                <strong>
+                  {t("QuestionImport.category", { name: categoryName(category, locale) })}
+                </strong>
+              )}
+            </p>
             <button
               type="button"
               className="secondary"
@@ -86,7 +97,7 @@ export function ImportDialog({ survey, onDone, onClose }: Props) {
               {t("Import.download")}
             </button>
           </li>
-          {!isTest && (
+          {scores.length > 0 && (
             <li>
               <label className="checkbox">
                 <input
@@ -100,8 +111,10 @@ export function ImportDialog({ survey, onDone, onClose }: Props) {
                   }}
                 />
                 <span>
-                  {t("QuestionImport.points")}
-                  <small>{t("QuestionImport.pointsHint")}</small>
+                  {t("QuestionImport.points", { points: pointsLine(scores) })}
+                  <small>
+                    {t(category ? "QuestionImport.pointsLater" : "QuestionImport.pointsHint")}
+                  </small>
                 </span>
               </label>
             </li>
@@ -154,7 +167,15 @@ export function ImportDialog({ survey, onDone, onClose }: Props) {
                     <td data-label={t("Import.row")}>{row.number}</td>
                     <td>
                       <strong>{anyText(row.text, locale) || "—"}</strong>
-                      {isTest && <div className="muted">{t(`QuestionType.${row.type}`)}</div>}
+                      <div className="muted">
+                        {[
+                          row.section && (anyText(row.section, locale) || "—"),
+                          (isTest || category?.template.types) && t(`QuestionType.${row.type}`),
+                          !row.required && t("QuestionImport.optional"),
+                        ]
+                          .filter(Boolean)
+                          .join(" · ")}
+                      </div>
                       <ol className="letters">
                         {row.options.map((option, index) => (
                           <li key={index}>

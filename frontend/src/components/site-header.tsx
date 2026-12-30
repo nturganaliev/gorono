@@ -117,6 +117,7 @@ function Sections({ role }: { role: NonNullable<User["membership"]>["role"] | un
             pages: [
               { href: "/admin/surveys", text: t("allSurveys") },
               { href: "/admin/results", text: t("results") },
+              { href: "/admin/surveys/categories", text: t("categories") },
             ],
           },
           {

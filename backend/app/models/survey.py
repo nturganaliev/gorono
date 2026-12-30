@@ -33,6 +33,20 @@ class SurveyVersion(Entity):
     survey: Mapped["Survey"] = relationship(viewonly=True)
 
 
+class SurveyCategory(Entity):
+    """What a survey is about, and which Excel table its questions are loaded from."""
+
+    __tablename__ = "survey_categories"
+
+    name_ru: Mapped[str] = mapped_column(String(200), unique=True)
+    name_ky: Mapped[str] = mapped_column(String(200), unique=True)
+    description_ru: Mapped[str] = mapped_column(String(500))
+    description_ky: Mapped[str] = mapped_column(String(500))
+    template: Mapped[dict[str, Any]] = mapped_column(JSONB)  # schemas/category.QuestionTemplate
+    is_active: Mapped[bool] = mapped_column(default=True)
+    updated_at: Mapped[datetime] = mapped_column(server_default=func.now(), onupdate=func.now())
+
+
 class Survey(Entity):
     """The lasting identity of a survey, plus the draft of its next version."""
 
@@ -41,6 +55,9 @@ class Survey(Entity):
         CheckConstraint(
             "assessment_type <> 'TEST' OR anonymity_mode = 'IDENTIFIED'", name="tests_have_names"
         ),
+        CheckConstraint(
+            "assessment_type <> 'TEST' OR category_id IS NULL", name="categories_only_surveys"
+        ),
     )
 
     code: Mapped[str] = mapped_column(String(32), unique=True)
@@ -48,6 +65,7 @@ class Survey(Entity):
     assessment_type: Mapped[AssessmentType] = mapped_column(
         enum_type(AssessmentType, "assessment_type"), server_default=AssessmentType.SURVEY
     )
+    category_id: Mapped[UUID | None] = mapped_column(ForeignKey("survey_categories.id"), index=True)
     kind: Mapped[SurveyKind] = mapped_column(enum_type(SurveyKind, "kind"))
     anonymity_mode: Mapped[AnonymityMode] = mapped_column(
         enum_type(AnonymityMode, "anonymity_mode")
@@ -63,6 +81,7 @@ class Survey(Entity):
     created_by: Mapped[UUID]
     updated_at: Mapped[datetime] = mapped_column(server_default=func.now(), onupdate=func.now())
 
+    category: Mapped[SurveyCategory | None] = relationship(lazy="selectin")
     versions: Mapped[list[SurveyVersion]] = relationship(
         order_by=SurveyVersion.version_number.desc(), viewonly=True, lazy="selectin"
     )
