@@ -183,12 +183,13 @@ def test_a_link_takes_only_so_many_answers(world: World) -> None:
     assert send(visitor, given, answers, "Иванова Анна") == "ok"
 
 
-def test_one_address_cannot_send_without_end(world: World) -> None:
+def test_one_address_cannot_send_without_end(world: World, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("app.api.v1.public.ANSWERS", 5)
     admin, visitor = world.admin(), world.client()
     item = question()
     given = link(admin, publish(admin, content(item), anonymity_mode="ANONYMOUS"))
-    results = [send(visitor, given, {item["id"]: "да"}) for _ in range(152)]
-    assert results == ["ok"] * 150 + ["rate_limited"] * 2
+    results = [send(visitor, given, {item["id"]: "да"}) for _ in range(7)]
+    assert results == ["ok"] * 5 + ["rate_limited"] * 2
 
 
 def test_only_administrators_make_links_and_never_for_tests(world: World) -> None:
