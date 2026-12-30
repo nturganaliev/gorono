@@ -39,8 +39,13 @@ MAX_LENGTH = {QuestionType.SHORT_TEXT: 1000, QuestionType.LONG_TEXT: 5000}
 GRACE = timedelta(minutes=5)
 
 
-def _refusal(recipient: AssignmentRecipient, *, started: bool) -> AppError | None:
-    assignment = recipient.assignment
+def require_started(assignment: SurveyAssignment) -> None:
+    if assignment.opens_at > now():
+        details = {"opens_at": assignment.opens_at.isoformat()}
+        raise AppError(409, "assignment_not_started", "Not started yet", details=details)
+
+
+def time_refusal(assignment: SurveyAssignment, *, started: bool) -> AppError | None:
     if assignment.status == AssignmentStatus.PAUSED:
         return AppError(409, "assignment_paused", "This survey is paused")
     ends_at = assignment.due_at
@@ -48,6 +53,14 @@ def _refusal(recipient: AssignmentRecipient, *, started: bool) -> AppError | Non
         ends_at += GRACE
     if assignment.status == AssignmentStatus.CLOSED or (ends_at and ends_at <= now()):
         return AppError(409, "assignment_ended", "This survey has ended")
+    return None
+
+
+def _refusal(recipient: AssignmentRecipient, *, started: bool) -> AppError | None:
+    assignment = recipient.assignment
+    refusal = time_refusal(assignment, started=started)
+    if refusal:
+        return refusal
     if assignment.max_attempts and recipient.attempts_used >= assignment.max_attempts:
         return AppError(409, "attempts_exhausted", "You have already answered this survey")
     return None
@@ -92,10 +105,7 @@ def _recipient(session: Session, user: User, assignment_id: UUID) -> AssignmentR
     # The same answer for "not yours" and "does not exist".
     if not recipient:
         raise AppError(404, "not_found", "Survey not found")
-    opens_at = recipient.assignment.opens_at
-    if opens_at > now():
-        details = {"opens_at": opens_at.isoformat()}
-        raise AppError(409, "assignment_not_started", "Not started yet", details=details)
+    require_started(recipient.assignment)
     return recipient
 
 
@@ -178,6 +188,16 @@ def check(
     return clean, found
 
 
+def checked(
+    content: SurveyContent, answers: Answers, *, complete: bool
+) -> dict[str, str | list[str]]:
+    clean, found = check(content, answers, complete=complete)
+    if found:
+        details = [problem.model_dump(mode="json") for problem in found]
+        raise AppError(422, "answers_invalid", "Some answers need attention", details=details)
+    return clean
+
+
 def _start(
     session: Session, user: User, assignment_id: UUID, data: AnswersInput, *, complete: bool
 ) -> tuple[AssignmentRecipient, dict[str, str | list[str]]]:
@@ -195,12 +215,7 @@ def _start(
         raise refusal
     if data.attempt != recipient.attempts_used + 1:
         raise AppError(409, "attempt_conflict", "This attempt has already been submitted")
-    content = _content(recipient)
-    answers, found = check(content, data.answers, complete=complete)
-    if found:
-        details = [problem.model_dump(mode="json") for problem in found]
-        raise AppError(422, "answers_invalid", "Some answers need attention", details=details)
-    return recipient, answers
+    return recipient, checked(_content(recipient), data.answers, complete=complete)
 
 
 def _is_anonymous(recipient: AssignmentRecipient) -> bool:

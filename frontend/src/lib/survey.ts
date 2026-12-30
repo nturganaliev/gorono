@@ -118,7 +118,7 @@ export function splitPoints(edited: Content) {
 }
 
 /** A random UUID. Browsers offer randomUUID only over HTTPS and on localhost. */
-function id() {
+export function newId() {
   if (typeof crypto.randomUUID === "function") return crypto.randomUUID();
   const bytes = crypto.getRandomValues(new Uint8Array(16));
   bytes[6] = (bytes[6]! & 0x0f) | 0x40;
@@ -127,9 +127,9 @@ function id() {
   return hex.replace(/^(.{8})(.{4})(.{4})(.{4})/, "$1-$2-$3-$4-");
 }
 export const emptyText = (): Text => ({ ru: "", ky: "" });
-export const newOption = (): Option => ({ id: id(), text: emptyText() });
+export const newOption = (): Option => ({ id: newId(), text: emptyText() });
 export const newQuestion = (): Question => ({
-  id: id(),
+  id: newId(),
   type: "SHORT_TEXT",
   text: emptyText(),
   hint: emptyText(),
@@ -137,15 +137,15 @@ export const newQuestion = (): Question => ({
   options: [],
 });
 export const newSection = (): Section => ({
-  id: id(),
+  id: newId(),
   title: emptyText(),
   description: emptyText(),
   questions: [],
 });
 export const copyQuestion = (question: Question): Question => ({
   ...question,
-  id: id(),
-  options: question.options.map((option) => ({ ...option, id: id() })),
+  id: newId(),
+  options: question.options.map((option) => ({ ...option, id: newId() })),
 });
 
 /** The reader's language if the survey has it, otherwise the survey's own. */

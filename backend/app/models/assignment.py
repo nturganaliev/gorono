@@ -7,6 +7,7 @@ from sqlalchemy import (
     ForeignKey,
     ForeignKeyConstraint,
     Index,
+    String,
     UniqueConstraint,
     func,
     text,
@@ -15,7 +16,7 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.models.base import Base, Entity, enum_type
-from app.models.enums import AssignmentStatus, Role
+from app.models.enums import AssignmentChannel, AssignmentStatus, Role
 from app.models.survey import SurveyVersion
 
 
@@ -41,6 +42,11 @@ class SurveyAssignment(Entity):
     __table_args__ = (
         CheckConstraint("due_at > opens_at", name="due_after_opening"),
         CheckConstraint("max_attempts > 0", name="max_attempts_positive"),
+        CheckConstraint("(channel = 'PUBLIC') = (public_code IS NOT NULL)", name="public_has_code"),
+        CheckConstraint(
+            "response_limit IS NULL OR (response_limit > 0 AND channel = 'PUBLIC')",
+            name="limit_only_public",
+        ),
         Index("ix_survey_assignments_status_due_at", "status", "due_at"),
     )
 
@@ -51,6 +57,12 @@ class SurveyAssignment(Entity):
     opens_at: Mapped[datetime]
     due_at: Mapped[datetime | None]
     max_attempts: Mapped[int | None]  # NULL: unlimited
+    channel: Mapped[AssignmentChannel] = mapped_column(
+        enum_type(AssignmentChannel, "channel"), server_default=AssignmentChannel.ACCOUNTS
+    )
+    # Readable, unlike a login token: it is made to be handed out, and is copied again later.
+    public_code: Mapped[str | None] = mapped_column(String(64), unique=True)
+    response_limit: Mapped[int | None]  # NULL: unlimited
     created_by: Mapped[UUID]
 
     version: Mapped[SurveyVersion] = relationship()
@@ -95,6 +107,20 @@ class SurveyResponse(Entity):
     # Option ids by question id, as the person saw them. Empty: in the order of the survey.
     option_order: Mapped[dict[str, Any]] = mapped_column(JSONB, server_default=text("'{}'::jsonb"))
     submitted_at: Mapped[datetime | None]
+
+
+class PublicResponse(Entity):
+    """A named answer through a public link, saved when it is sent.
+
+    The name is what the person typed: not verified.
+    """
+
+    __tablename__ = "public_responses"
+
+    assignment_id: Mapped[UUID] = mapped_column(ForeignKey("survey_assignments.id"), index=True)
+    full_name: Mapped[str] = mapped_column(String(200))
+    answers: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    option_order: Mapped[dict[str, Any]] = mapped_column(JSONB, server_default=text("'{}'::jsonb"))
 
 
 class AnonymousResponse(Base):

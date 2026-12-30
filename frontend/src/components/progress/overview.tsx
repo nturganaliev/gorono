@@ -82,7 +82,9 @@ function Surveys({ data }: { data: Data }) {
             {paged.rows.map((row) => {
               const title = anyText(row.title, locale);
               const survey = `/admin/surveys/${row.survey_id}`;
-              const main = row.id ? `${survey}/assignments/${row.id}` : `${survey}/assignments`;
+              const isPublic = row.channel === "PUBLIC";
+              const main =
+                row.id && !isPublic ? `${survey}/assignments/${row.id}` : `${survey}/assignments`;
               const [icon, action] = (
                 {
                   ACTIVE: ["results", "Overview.openProgress"],
@@ -98,6 +100,7 @@ function Surveys({ data }: { data: Data }) {
                     {!!row.roles?.length && (
                       <small>{row.roles.map((role) => t(`Roles.${role}`)).join(", ")}</small>
                     )}
+                    {isPublic && <small>{t("Assign.publicLink")}</small>}
                   </td>
                   <td data-label={t("Overview.activeSchools")}>
                     {row.schools ? (
@@ -132,6 +135,8 @@ function Surveys({ data }: { data: Data }) {
                           />
                         </span>
                       </>
+                    ) : isPublic && row.state === "ACTIVE" ? (
+                      submitted
                     ) : (
                       "—"
                     )}

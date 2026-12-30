@@ -13,7 +13,7 @@ from datetime import datetime
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import ColumnElement, Select, and_, exists, func, or_, select, tuple_
+from sqlalchemy import ColumnElement, Select, and_, case, exists, func, or_, select, tuple_
 from sqlalchemy.orm import Session, joinedload
 
 from app.core.errors import AppError
@@ -22,6 +22,7 @@ from app.core.security import now
 from app.models import (
     AnonymousResponse,
     AssignmentRecipient,
+    PublicResponse,
     School,
     Survey,
     SurveyAssignment,
@@ -29,8 +30,8 @@ from app.models import (
     SurveyVersion,
     User,
 )
-from app.models.enums import AnonymityMode, AssignmentStatus, Role
-from app.repositories import schools
+from app.models.enums import AnonymityMode, AssignmentChannel, AssignmentStatus, Role
+from app.repositories import public_answers, schools
 from app.schemas.common import Page
 from app.schemas.organization import PlaceOut, PublicSchool
 from app.schemas.results import (
@@ -117,15 +118,25 @@ def _summaries(
         .group_by(AssignmentRecipient.assignment_id)
         .subquery()
     )
+    # Whoever answers through a public link has no school or position to narrow by.
+    received = counts.c.assignment_id.is_not(None)
+    listed = received if audience.is_narrowed else or_(received, public_answers.IS_PUBLIC)
+    submitted = case(
+        (public_answers.IS_PUBLIC, public_answers.answer_count()), else_=counts.c.submitted
+    )
     query = (
         select(
-            SurveyAssignment, Survey.code, counts.c.recipients, counts.c.started, counts.c.submitted
+            SurveyAssignment,
+            Survey.code,
+            func.coalesce(counts.c.recipients, 0),
+            func.coalesce(counts.c.started, 0),
+            submitted,
         )
-        .join(counts, counts.c.assignment_id == SurveyAssignment.id)
+        .outerjoin(counts, counts.c.assignment_id == SurveyAssignment.id)
         .join(SurveyAssignment.version)
         .join(Survey, Survey.id == SurveyVersion.survey_id)
         .options(joinedload(SurveyAssignment.version))
-        .where(*conditions)
+        .where(listed, *conditions)
         .order_by(SurveyAssignment.opens_at.desc(), SurveyAssignment.id)
     )
     return [
@@ -136,13 +147,14 @@ def _summaries(
             title=Line.model_validate(a.version.content["title"]),
             version_number=a.version.version_number,
             anonymity_mode=a.version.anonymity_mode,
+            channel=a.channel,
             status=a.status,
             opens_at=a.opens_at,
             due_at=a.due_at,
             recipients=recipients,
             started=started,
             submitted=submitted,
-            overdue=recipients - submitted if a.due_at and a.due_at <= now() else 0,
+            overdue=recipients - submitted if recipients and a.due_at and a.due_at <= now() else 0,
             detailed=_sees_people(actor, a),
             hidden=_hidden(actor, a, submitted),
         )
@@ -180,11 +192,24 @@ def _sees_people(actor: User, assignment: SurveyAssignment) -> bool:
     )
 
 
+def _not_narrowed(audience: Audience) -> None:
+    if audience.is_narrowed:
+        raise AppError(404, "no_recipients", "A public link has no schools or positions")
+
+
 def _require_people(session: Session, actor: User, assignment_id: UUID) -> SurveyAssignment:
     assignment = _assignment(session, assignment_id)
     if not _sees_people(actor, assignment):
         raise AppError(403, "answers_restricted", "Individual answers are not available to you")
     return assignment
+
+
+def _is_public(assignment: SurveyAssignment) -> bool:
+    return assignment.channel == AssignmentChannel.PUBLIC
+
+
+def _through_link(assignment_id: UUID) -> Select[PublicResponse]:
+    return select(PublicResponse).where(PublicResponse.assignment_id == assignment_id)
 
 
 def _submitted(assignment_id: UUID, audience: Audience) -> Select[SurveyResponse]:
@@ -213,6 +238,10 @@ def _answers(
             select(AnonymousResponse.answers).where(
                 AnonymousResponse.assignment_id == assignment.id
             )
+        ).all()
+    if _is_public(assignment):
+        return session.scalars(
+            select(PublicResponse.answers).where(PublicResponse.assignment_id == assignment.id)
         ).all()
     return session.scalars(
         _submitted(assignment.id, audience).with_only_columns(SurveyResponse.answers)
@@ -502,6 +531,23 @@ def _describe(
     return found
 
 
+def _describe_public(rows: Sequence[PublicResponse], scoring: Scoring) -> list[AnswerRow]:
+    return [
+        AnswerRow(
+            id=row.id,
+            last_name=row.full_name,
+            first_name="",
+            middle_name="",
+            school=None,
+            role=None,
+            attempt_number=1,
+            submitted_at=row.created_at,
+            score=scoring.of(row.answers) if scoring else None,
+        )
+        for row in rows
+    ]
+
+
 def list_answers(
     session: Session,
     actor: User,
@@ -509,10 +555,16 @@ def list_answers(
     audience: Audience,
     pages: PageParams,
 ) -> Page[AnswerRow]:
-    scoring = _scoring(_require_people(session, actor, assignment_id))
-    query = _submitted(assignment_id, audience)
-    rows, total, page = paginate(session, query, SurveyResponse, pages)
-    found = _describe(session, rows, scoring)
+    assignment = _require_people(session, actor, assignment_id)
+    scoring = _scoring(assignment)
+    if _is_public(assignment):
+        _not_narrowed(audience)
+        given, total, page = paginate(session, _through_link(assignment_id), PublicResponse, pages)
+        found = _describe_public(given, scoring)
+    else:
+        query = _submitted(assignment_id, audience)
+        rows, total, page = paginate(session, query, SurveyResponse, pages)
+        found = _describe(session, rows, scoring)
     if scoring:  # without points the list only says who has answered
         audit.record(session, "results.scores_viewed", "assignment", assignment_id, actor=actor.id)
         session.commit()
@@ -523,8 +575,13 @@ def one_answer(
     session: Session, actor: User, assignment_id: UUID, response_id: UUID
 ) -> PersonAnswers:
     assignment = _require_people(session, actor, assignment_id)
-    query = _submitted(assignment_id, Audience()).where(SurveyResponse.id == response_id)
-    response = session.scalars(query).one_or_none()
+    response: SurveyResponse | PublicResponse | None
+    if _is_public(assignment):
+        given = _through_link(assignment_id).where(PublicResponse.id == response_id)
+        response = session.scalars(given).one_or_none()
+    else:
+        query = _submitted(assignment_id, Audience()).where(SurveyResponse.id == response_id)
+        response = session.scalars(query).one_or_none()
     if not response:
         raise AppError(404, "not_found", "Answer not found")
     scoring = _scoring(assignment)
@@ -537,13 +594,18 @@ def one_answer(
             "score": scoring.of(response.answers) if scoring else None,
         }
     )
+    whose: dict[str, Any] = (
+        {"user_id": str(response.user_id)}
+        if isinstance(response, SurveyResponse)
+        else {"response_id": str(response.id)}
+    )
     audit.record(
         session,
         "results.answer_viewed",
         "assignment",
         assignment_id,
         actor=actor.id,
-        user_id=str(response.user_id),
+        **whose,
     )
     session.commit()
     return found
@@ -553,10 +615,17 @@ def all_answers(
     session: Session, actor: User, assignment_id: UUID, audience: Audience
 ) -> tuple[SurveyContent, list[tuple[AnswerRow, StoredAnswers]]]:
     assignment = _require_people(session, actor, assignment_id)
-    query = _submitted(assignment_id, audience).order_by(SurveyResponse.submitted_at)
-    rows = session.scalars(query).all()
-    content = SurveyContent.model_validate(assignment.version.content)
-    pairs = zip(
-        _describe(session, rows, _scoring(assignment)), (row.answers for row in rows), strict=True
+    content, scoring = (
+        SurveyContent.model_validate(assignment.version.content),
+        _scoring(assignment),
     )
-    return content, list(pairs)
+    if _is_public(assignment):
+        _not_narrowed(audience)
+        latest = _through_link(assignment_id).order_by(PublicResponse.created_at)
+        given = session.scalars(latest).all()
+        found, answers = _describe_public(given, scoring), [row.answers for row in given]
+    else:
+        query = _submitted(assignment_id, audience).order_by(SurveyResponse.submitted_at)
+        rows = session.scalars(query).all()
+        found, answers = _describe(session, rows, scoring), [row.answers for row in rows]
+    return content, list(zip(found, answers, strict=True))

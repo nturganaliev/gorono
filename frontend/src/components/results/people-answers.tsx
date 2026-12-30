@@ -53,7 +53,7 @@ export function PeopleAnswers({ path, filter, busy, onOpen }: Props) {
             <tr key={row.id}>
               <td>{fullName(row)}</td>
               <td>
-                {t(`Roles.${row.role}`)}
+                {row.role ? t(`Roles.${row.role}`) : t("Assign.publicLink")}
                 {row.school && (
                   <>
                     <br />

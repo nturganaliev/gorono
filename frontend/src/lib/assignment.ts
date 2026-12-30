@@ -4,6 +4,9 @@ import type { Role } from "./types";
 
 export type AssignmentStatus = keyof typeof messages.AssignmentStatus;
 
+/** Chosen people who sign in, or whoever has the link. */
+export type Channel = "ACCOUNTS" | "PUBLIC";
+
 export type Assignment = {
   id: string;
   version_number: number;
@@ -14,6 +17,10 @@ export type Assignment = {
   started: boolean;
   ended: boolean;
   max_attempts: number | null;
+  channel: Channel;
+  /** The address of a public link. */
+  public_url: string | null;
+  response_limit: number | null;
   targets: { school_id: string | null; role: Role | null; user_id: string | null }[];
   recipients: number;
   submitted: number;

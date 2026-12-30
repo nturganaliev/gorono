@@ -1,4 +1,4 @@
-import type { AssignmentStatus } from "./assignment";
+import type { AssignmentStatus, Channel } from "./assignment";
 import type { Place } from "./places";
 import type { Answers, Content, QuestionType, Scale, SurveySettings, Text } from "./survey";
 import type { PublicSchool, Role } from "./types";
@@ -10,6 +10,7 @@ export type ResultsSummary = {
   title: Text;
   version_number: number;
   anonymity_mode: SurveySettings["anonymity_mode"];
+  channel: Channel;
   status: AssignmentStatus;
   opens_at: string;
   due_at: string | null;
@@ -56,7 +57,8 @@ export type AnswerRow = {
   first_name: string;
   middle_name: string;
   school: PublicSchool | null;
-  role: Role;
+  /** Null when the answer came through a public link: the name is what the person typed. */
+  role: Role | null;
   attempt_number: number;
   submitted_at: string;
   /** Null when the survey has no points. */

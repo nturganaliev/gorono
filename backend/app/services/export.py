@@ -30,6 +30,7 @@ ANSWERS_HEAD = {
     Locale.ru: ["ФИО", "Школа", "Должность", "Попытка", "Отправлено"],
     Locale.ky: ["Аты-жөнү", "Мектеп", "Кызматы", "Аракет", "Жөнөтүлдү"],
 }
+PUBLIC_LINK = Line(ru="Публичная ссылка", ky="Ачык шилтеме")
 # Only if the survey has points.
 SUMMARY_POINTS = {
     Locale.ru: ["Баллы", "Средний балл", "Максимум"],
@@ -125,7 +126,7 @@ def _answers(
             [
                 " ".join(filter(None, [row.last_name, row.first_name, row.middle_name])),
                 _text(school, locale),
-                _text(ROLES[row.role], locale),
+                _text(ROLES[row.role] if row.role else PUBLIC_LINK, locale),
                 row.attempt_number,
                 f"{row.submitted_at.astimezone(zone):%d.%m.%Y %H:%M}",
                 *(cell(given.get(str(q.id), ""), is_choice=bool(q.options)) for q in questions),

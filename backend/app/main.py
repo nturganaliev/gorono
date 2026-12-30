@@ -36,13 +36,15 @@ def create_app() -> FastAPI:
             response = handle_unexpected(request, exc)
         response.headers["X-Request-ID"] = request.state.request_id
         # Replaces uvicorn's access log: query strings can hold names and emails.
-        logger.info(
-            "%s %s %s request_id=%s",
-            request.method,
-            request.url.path,
-            response.status_code,
-            request.state.request_id,
-        )
+        # When somebody without an account opened or answered a survey is nobody's business.
+        if not request.url.path.startswith("/api/v1/public/") or response.status_code >= 500:
+            logger.info(
+                "%s %s %s request_id=%s",
+                request.method,
+                request.url.path,
+                response.status_code,
+                request.state.request_id,
+            )
         return response
 
     # Added last so it is outermost and also covers error responses.

@@ -1,7 +1,7 @@
 "use client";
 
 import { useLocale, useTranslations } from "next-intl";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { ApiError, apiFetch } from "@/lib/api";
 import type { AnswerProblem, MyAssignmentDetail } from "@/lib/assignment";
 import { formatDateTime, timeValue } from "@/lib/format";
@@ -36,32 +36,71 @@ function usePhase(secondsLeft: number | null, grace: number) {
 
 type Props = { assignment: MyAssignmentDetail; onSubmitted: () => void };
 
+/** The answers of somebody who has signed in. */
 export function AnswerForm({ assignment, onSubmitted }: Props) {
-  const { id, content, attempts_used, anonymity_mode, due_at } = assignment;
-  const phase = usePhase(assignment.seconds_left, assignment.grace_seconds);
+  const { id, attempts_used, anonymity_mode } = assignment;
+  const attempt = attempts_used + 1;
+  const t = useTranslations("My");
+  const anonymous = anonymity_mode === "ANONYMOUS";
+  const saveDraft = useCallback(
+    (answers: Answers) =>
+      apiFetch<void>(`/assignments/${id}/draft`, { method: "PUT", body: { attempt, answers } }),
+    [id, attempt],
+  );
+  return (
+    <AnswerSheet
+      sheet={assignment}
+      note={anonymous ? t("anonymous") : t("identified")}
+      saveDraft={anonymous ? undefined : saveDraft}
+      send={(answers) =>
+        apiFetch(`/assignments/${id}/submit`, { method: "POST", body: { attempt, answers } })
+      }
+      onSubmitted={onSubmitted}
+    />
+  );
+}
+
+export type Sheet = Pick<
+  MyAssignmentDetail,
+  "content" | "due_at" | "seconds_left" | "grace_seconds"
+> & { draft?: Answers };
+
+type SheetProps = {
+  sheet: Sheet;
+  /** Who will see the answers. */
+  note: string;
+  send: (answers: Answers) => Promise<void>;
+  /** Without it nothing is saved before the answers are sent. */
+  saveDraft?: (answers: Answers) => Promise<void>;
+  onSubmitted: () => void;
+  /** What else has to be filled in, above the questions. */
+  children?: ReactNode;
+};
+
+/** The questions with a button to send the answers. */
+export function AnswerSheet({ sheet, note, send, saveDraft, onSubmitted, children }: SheetProps) {
+  const { content, due_at } = sheet;
+  const phase = usePhase(sheet.seconds_left, sheet.grace_seconds);
   const t = useTranslations("My");
   const locale = useLocale();
   const [language, setLanguage] = useState(languageFor(content, locale));
-  const [answers, setAnswers] = useState<Answers>(assignment.draft);
+  const [answers, setAnswers] = useState<Answers>(sheet.draft ?? {});
   const [saved, setSaved] = useState(answers);
   const [draftError, setDraftError] = useState<unknown>(null);
   const [problems, setProblems] = useState<AnswerProblem[]>([]);
   const { busy, error, run } = useAction();
   const form = useRef<HTMLFormElement>(null);
-  const attempt = attempts_used + 1;
   const lastMoment =
-    due_at &&
-    timeValue(new Date(Date.parse(due_at) + assignment.grace_seconds * 1000).toISOString());
-  const anonymous = anonymity_mode === "ANONYMOUS";
+    due_at && timeValue(new Date(Date.parse(due_at) + sheet.grace_seconds * 1000).toISOString());
   const dirty = answers !== saved;
 
   useLeaveWarning(dirty);
 
   useEffect(() => {
-    if (anonymous || !dirty || busy) return;
+    if (!saveDraft || !dirty || busy) return;
     let active = true;
     const timer = setTimeout(() => {
-      apiFetch(`/assignments/${id}/draft`, { method: "PUT", body: { attempt, answers } }).then(
+      saveDraft(answers).then(
         () => {
           if (!active) return;
           setSaved(answers);
@@ -74,7 +113,7 @@ export function AnswerForm({ assignment, onSubmitted }: Props) {
       active = false;
       clearTimeout(timer);
     };
-  }, [anonymous, dirty, busy, id, attempt, answers]);
+  }, [saveDraft, dirty, busy, answers]);
 
   useEffect(() => {
     const first = problems[0];
@@ -88,7 +127,7 @@ export function AnswerForm({ assignment, onSubmitted }: Props) {
     run(async () => {
       setProblems([]);
       try {
-        await apiFetch(`/assignments/${id}/submit`, { method: "POST", body: { attempt, answers } });
+        await send(answers);
       } catch (caught) {
         if (caught instanceof ApiError && caught.code === "answers_invalid") {
           setProblems(caught.details as AnswerProblem[]);
@@ -111,9 +150,10 @@ export function AnswerForm({ assignment, onSubmitted }: Props) {
         <LanguageChoice content={content} language={language} onChange={setLanguage} />
       </div>
       <p className="note">
-        {anonymous ? t("anonymous") : t("identified")}
+        {note}
         {due_at && ` ${t("until", { date: formatDateTime(due_at) })}`}
       </p>
+      {children}
       <SurveyForm
         content={content}
         language={language}
@@ -144,7 +184,7 @@ export function AnswerForm({ assignment, onSubmitted }: Props) {
         <button type="submit" disabled={busy}>
           {t("submit")}
         </button>
-        {!anonymous && !draftError && (dirty || Object.keys(saved).length > 0) && (
+        {saveDraft && !draftError && (dirty || Object.keys(saved).length > 0) && (
           <span role="status">{dirty ? t("saving") : t("saved")}</span>
         )}
       </div>

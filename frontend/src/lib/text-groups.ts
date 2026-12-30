@@ -60,6 +60,7 @@ export const GROUPS = [
       { title: "Texts.parts.problems", holds: ["Problems."] },
       { title: "QuestionImport.title", holds: ["QuestionImport."] },
       { title: "Assign.title", holds: ["Assign."] },
+      { title: "Assign.publicLink", holds: ["Public."] },
       {
         title: "Texts.parts.kinds",
         holds: [

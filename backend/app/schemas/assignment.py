@@ -4,7 +4,7 @@ from uuid import UUID
 
 from pydantic import AwareDatetime, BaseModel, Field, model_validator
 
-from app.models.enums import AnonymityMode, AssignmentStatus, Progress, Role
+from app.models.enums import AnonymityMode, AssignmentChannel, AssignmentStatus, Progress, Role
 from app.schemas.common import Input, Output
 from app.schemas.organization import RespondentRole
 from app.schemas.survey import Line, SurveyContent
@@ -35,11 +35,24 @@ class AssignmentInput(AudienceInput):
     max_attempts: Annotated[int, Field(ge=1, le=1000)] | None = 1
 
 
+ResponseLimit = Annotated[int, Field(ge=1, le=1_000_000)] | None
+
+
+class PublicLinkInput(Input):
+    survey_id: UUID
+    opens_at: AwareDatetime | None = None  # now
+    due_at: AwareDatetime
+    once: bool = True  # one answer from one device, as far as the page can tell
+    response_limit: ResponseLimit = None
+
+
 class AssignmentUpdate(Input):
     status: AssignmentStatus
     # Left out: stays as it is.
     opens_at: AwareDatetime | None = None
     due_at: AwareDatetime | None = None
+    # Only for a public link. Null: no limit.
+    response_limit: ResponseLimit = None
 
 
 class TargetOut(Output):
@@ -59,6 +72,9 @@ class AssignmentOut(Output):
     started: bool
     ended: bool
     max_attempts: int | None
+    channel: AssignmentChannel
+    public_url: str | None
+    response_limit: int | None
     targets: list[TargetOut]
     recipients: int
     submitted: int

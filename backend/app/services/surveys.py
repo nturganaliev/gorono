@@ -10,10 +10,12 @@ from sqlalchemy.orm import Session
 
 from app.core.errors import AppError
 from app.models import (
+    AnonymousResponse,
     AssignmentRecipient,
     AssignmentTarget,
     EmailDelivery,
     Notification,
+    PublicResponse,
     Survey,
     SurveyAssignment,
     SurveyResponse,
@@ -195,6 +197,10 @@ def publish(session: Session, actor: User, survey_id: UUID, revision: int) -> Su
 
 def answered(session: Session, survey_id: UUID | None = None) -> set[UUID]:
     """Surveys, or this one if it is, that anybody has answered or started to answer."""
+    public = (
+        exists().where(PublicResponse.assignment_id == SurveyAssignment.id),
+        exists().where(AnonymousResponse.assignment_id == SurveyAssignment.id),
+    )
     started = exists().where(
         SurveyResponse.assignment_id == AssignmentRecipient.assignment_id,
         SurveyResponse.user_id == AssignmentRecipient.user_id,
@@ -202,8 +208,8 @@ def answered(session: Session, survey_id: UUID | None = None) -> set[UUID]:
     query = (
         select(SurveyVersion.survey_id)
         .join(SurveyAssignment, SurveyAssignment.survey_version_id == SurveyVersion.id)
-        .join(AssignmentRecipient, AssignmentRecipient.assignment_id == SurveyAssignment.id)
-        .where(or_(AssignmentRecipient.attempts_used > 0, started))
+        .outerjoin(AssignmentRecipient, AssignmentRecipient.assignment_id == SurveyAssignment.id)
+        .where(or_(AssignmentRecipient.attempts_used > 0, started, *public))
         .distinct()
     )
     if survey_id:

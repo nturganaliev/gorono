@@ -4,6 +4,7 @@ from app.models.assignment import (
     AnonymousResponse,
     AssignmentRecipient,
     AssignmentTarget,
+    PublicResponse,
     SurveyAssignment,
     SurveyResponse,
 )
@@ -24,6 +25,7 @@ __all__ = [
     "EmailDelivery",
     "Notification",
     "Place",
+    "PublicResponse",
     "RecoveryCode",
     "RefreshToken",
     "School",

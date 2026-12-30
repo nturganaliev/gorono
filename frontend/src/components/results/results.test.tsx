@@ -25,6 +25,7 @@ const base: Results = {
   title: text("Опрос"),
   version_number: 1,
   anonymity_mode: "ANONYMOUS",
+  channel: "ACCOUNTS",
   status: "ACTIVE",
   opens_at: "2026-12-28T03:00:00Z",
   due_at: null,

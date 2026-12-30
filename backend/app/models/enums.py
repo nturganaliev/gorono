@@ -83,6 +83,11 @@ class SurveyStatus(StrEnum):
     ARCHIVED = "ARCHIVED"
 
 
+class AssignmentChannel(StrEnum):
+    ACCOUNTS = "ACCOUNTS"  # chosen people, who sign in
+    PUBLIC = "PUBLIC"  # whoever has the link (ADR 0020)
+
+
 class AssignmentStatus(StrEnum):
     ACTIVE = "ACTIVE"
     PAUSED = "PAUSED"

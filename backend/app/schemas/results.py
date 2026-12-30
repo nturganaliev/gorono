@@ -6,7 +6,7 @@ from uuid import UUID
 
 from pydantic import BaseModel
 
-from app.models.enums import AnonymityMode, AssignmentStatus, Role
+from app.models.enums import AnonymityMode, AssignmentChannel, AssignmentStatus, Role
 from app.schemas.assignment import Answers
 from app.schemas.common import Input
 from app.schemas.organization import PlaceOut, PublicSchool
@@ -25,10 +25,11 @@ class ResultsSummary(BaseModel):
     title: Line
     version_number: int
     anonymity_mode: AnonymityMode
+    channel: AssignmentChannel
     status: AssignmentStatus
     opens_at: datetime
     due_at: datetime | None
-    recipients: int
+    recipients: int  # none for a public link: nobody was expected
     started: int
     submitted: int
     overdue: int
@@ -104,11 +105,11 @@ class Results(ResultsSummary):
 
 class AnswerRow(BaseModel):
     id: UUID
-    last_name: str
+    last_name: str  # the whole name if it was typed on a public page
     first_name: str
     middle_name: str
     school: PublicSchool | None
-    role: Role
+    role: Role | None  # None: through a public link, so the name is not verified
     attempt_number: int
     submitted_at: datetime
     score: Score | None = None  # None: the survey has no points

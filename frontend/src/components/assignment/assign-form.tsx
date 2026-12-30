@@ -59,8 +59,7 @@ export function AssignForm({ survey, schools, onCreated }: Props) {
   const anonymous = survey.versions[0]?.anonymity_mode === "ANONYMOUS";
 
   return (
-    <section className="panel">
-      <h2>{t("new")}</h2>
+    <>
       <Choices
         title={t("roles")}
         hint={t("rolesHint")}
@@ -163,7 +162,7 @@ export function AssignForm({ survey, schools, onCreated }: Props) {
           </Form>
         </Dialog>
       )}
-    </section>
+    </>
   );
 }
 

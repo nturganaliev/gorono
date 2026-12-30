@@ -5,7 +5,14 @@ from uuid import UUID
 
 from pydantic import BaseModel
 
-from app.models.enums import AnonymityMode, AssignmentStatus, NotificationType, Progress, Role
+from app.models.enums import (
+    AnonymityMode,
+    AssignmentChannel,
+    AssignmentStatus,
+    NotificationType,
+    Progress,
+    Role,
+)
 from app.schemas.organization import PublicSchool
 from app.schemas.survey import Line
 
@@ -31,6 +38,7 @@ class AssignmentProgress(Counts):
 class CurrentSurvey(AssignmentProgress):
     survey_id: UUID
     opens_at: datetime
+    channel: AssignmentChannel  # a public link has answers but no recipients
     schools: int  # how many of them have recipients
     roles: list[Role]
 

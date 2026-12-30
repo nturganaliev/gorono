@@ -34,7 +34,7 @@ export default function AssignmentResultsPage() {
   const data = error ? undefined : found.latest;
   // Only people who see individual answers can filter, so the filter must outlive a reload.
   const [canFilter, setCanFilter] = useState(false);
-  if (data?.detailed && !canFilter) setCanFilter(true);
+  if (data?.detailed && data.channel === "ACCOUNTS" && !canFilter) setCanFilter(true);
   const { busy, error: openError, run } = useAction();
 
   if (person) {
@@ -86,7 +86,10 @@ export default function AssignmentResultsPage() {
       ) : (
         <>
           <dl className="totals">
-            {(["recipients", "started", "submitted", "overdue"] as const).map((key) => (
+            {(data.channel === "PUBLIC"
+              ? (["submitted"] as const)
+              : (["recipients", "started", "submitted", "overdue"] as const)
+            ).map((key) => (
               <div key={key}>
                 <dt>{t(`Results.${key === "recipients" ? "received" : key}`)}</dt>
                 <dd>{data[key]}</dd>
@@ -161,6 +164,7 @@ function Heading({ results }: { results: Results }) {
       <h1>{anyText(results.title, locale)}</h1>
       <p className="lead">
         {[
+          results.channel === "PUBLIC" && t("Assign.publicLink"),
           t("Surveys.version", { number: results.version_number }),
           t(`AssignmentStatus.${results.status}`),
           formatDateTime(results.opens_at),
@@ -169,7 +173,10 @@ function Heading({ results }: { results: Results }) {
           .filter(Boolean)
           .join(" · ")}
       </p>
-      <p className="note">{t(`Results.${access}`)}</p>
+      <p className="note">
+        {t(`Results.${access}`)}
+        {results.detailed && results.channel === "PUBLIC" && ` ${t("Results.typedNames")}`}
+      </p>
     </>
   );
 }
