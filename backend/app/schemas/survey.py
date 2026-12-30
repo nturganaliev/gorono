@@ -9,7 +9,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field, computed_field, model_validator
 
-from app.models.enums import AnonymityMode, Locale, SurveyKind, SurveyStatus
+from app.models.enums import AnonymityMode, AssessmentType, Locale, SurveyKind, SurveyStatus
+from app.schemas.category import CategoryOut
 from app.schemas.common import Code, Input, Output, text_type
 
 
@@ -32,6 +33,10 @@ class Scale(StrEnum):
 
 CHOICE_TYPES = {QuestionType.SINGLE_CHOICE, QuestionType.DROPDOWN, QuestionType.MULTIPLE_CHOICE}
 SCALE_TYPES = {QuestionType.SINGLE_CHOICE, QuestionType.DROPDOWN}
+
+
+MAX_QUESTIONS = 200  # in a section
+MAX_SECTIONS = 50
 
 
 class Line(Input):
@@ -58,6 +63,7 @@ class Question(Input):
     options: list[Option] = Field(default_factory=list, max_length=100)
     # Only for showing results, so the draft's value also serves versions published before it.
     scale: Scale | None = None
+    keep_order: bool = False  # even if the survey shuffles the options
 
     @model_validator(mode="after")
     def options_match_type(self) -> "Question":
@@ -72,14 +78,15 @@ class Section(Input):
     id: UUID
     title: Line = Line()
     description: Paragraph = Paragraph()
-    questions: list[Question] = Field(default_factory=list, max_length=200)
+    questions: list[Question] = Field(default_factory=list, max_length=MAX_QUESTIONS)
 
 
 class SurveyContent(Input):
     languages: Annotated[list[Locale], Field(min_length=1)]
     title: Line
     description: Paragraph = Paragraph()
-    sections: list[Section] = Field(default_factory=list, max_length=50)
+    shuffle_options: bool = False  # another order for every person
+    sections: list[Section] = Field(default_factory=list, max_length=MAX_SECTIONS)
 
     @model_validator(mode="after")
     def no_duplicates(self) -> "SurveyContent":
@@ -106,6 +113,9 @@ ProblemCode = Literal[
     "too_few_options",
     "option_text_missing",
     "options_repeat",
+    "points_incomplete",
+    "not_a_choice",
+    "correct_missing",
 ]
 
 
@@ -158,11 +168,124 @@ def problems(content: SurveyContent) -> list[Problem]:
     return found
 
 
+class Review(StrEnum):
+    """Whether those who took a test get to see the correct answers."""
+
+    AFTER_END = "AFTER_END"  # once nobody can take it any more
+    NEVER = "NEVER"
+
+
+class Marking(Input):
+    """How answers are counted, by option id. Kept out of SurveyContent, which respondents see."""
+
+    # Surveys: what choosing the option adds.
+    points: dict[UUID, Annotated[int, Field(ge=0, le=1000)]] = Field(default_factory=dict)
+    # Tests: the correct options of all questions.
+    correct: set[UUID] = Field(default_factory=set)
+    # Tests: a part of the point for some of several correct answers (ADR 0021).
+    partial_credit: bool = False
+    review: Review = Review.AFTER_END
+
+
+def markable(type_: AssessmentType, content: SurveyContent) -> set[UUID]:
+    """The options that may have points in a survey, or be correct in a test."""
+    types = CHOICE_TYPES if type_ == AssessmentType.TEST else SCALE_TYPES
+    return {
+        option.id
+        for section in content.sections
+        for question in section.questions
+        if question.type in types
+        for option in question.options
+    }
+
+
+def marking_problems(
+    type_: AssessmentType, content: SurveyContent, marking: Marking
+) -> list[Problem]:
+    found = []
+    for section in content.sections:
+        for question in section.questions:
+            options = {option.id for option in question.options}
+            code: ProblemCode | None = None
+            if type_ == AssessmentType.TEST:
+                correct = len(options & marking.correct)
+                several = question.type == QuestionType.MULTIPLE_CHOICE
+                if question.type not in CHOICE_TYPES:
+                    code = "not_a_choice"
+                elif correct < 2 if several else correct != 1:
+                    code = "correct_missing"
+            elif 0 < len(options & marking.points.keys()) < len(options):
+                code = "points_incomplete"
+            if code:
+                found.append(Problem(code=code, section_id=section.id, question_id=question.id))
+    return found
+
+
+RowProblem = (
+    ProblemCode
+    | Literal[
+        "formula",
+        "date",
+        "too_long",
+        "option_gap",
+        "type_unknown",
+        "letters_unknown",
+        "letters_cyrillic",
+        "letters_empty",
+        "answer_differs",
+        "column_unused",
+        "section_missing",
+        "required_unknown",
+        "answer_type_unknown",
+        "text_has_options",
+        "options_too_many",
+        "options_not_all",
+    ]
+)
+
+
+class RowState(StrEnum):
+    """What becomes of one row of an Excel file."""
+
+    NEW = "NEW"
+    SIMILAR = "SIMILAR"  # new, but the same question has other answers already
+    DUPLICATE = "DUPLICATE"  # skipped
+    INVALID = "INVALID"  # nothing is imported until it is corrected
+
+
+class ImportedRow(BaseModel):
+    number: int
+    text: Line
+    options: list[Line]
+    type: QuestionType
+    required: bool
+    section: Line | None  # if the category has such a column
+    points: list[int]  # of the options, or empty
+    correct: list[int]  # places of the correct options, in a test
+    problems: list[RowProblem]
+    state: RowState
+
+
+class QuestionCheck(BaseModel):
+    # Both come back with the confirmation: the same file, into the same draft.
+    digest: str
+    revision: int
+    rows: list[ImportedRow]
+
+
 class SurveyInput(Input):
     code: Code
     kind: SurveyKind
     anonymity_mode: AnonymityMode
     content: SurveyContent
+    # Not given: stays as it is, less the options that are gone.
+    marking: Marking | None = None
+    # Not given: stays as it is.
+    category_id: UUID | None = None
+
+
+class SurveyCreate(SurveyInput):
+    assessment_type: AssessmentType = AssessmentType.SURVEY
 
 
 class CopyInput(Input):
@@ -185,11 +308,15 @@ class VersionSummary(Output):
 
 class VersionOut(VersionSummary):
     content: SurveyContent
+    marking: Marking
 
 
 class SurveySummary(Output):
     id: UUID
     code: str
+    assessment_type: AssessmentType
+    category_id: UUID | None
+    category: CategoryOut | None
     kind: SurveyKind
     anonymity_mode: AnonymityMode
     status: SurveyStatus
@@ -211,9 +338,19 @@ class SurveyListItem(SurveySummary):
 
 class SurveyOut(SurveySummary):
     content: Annotated[SurveyContent, Field(validation_alias="draft")]
+    marking: Marking
 
     @computed_field  # type: ignore[prop-decorator]
     @property
     def problems(self) -> list[Problem]:
         """What still keeps this draft from being published."""
-        return problems(self.content)
+        return problems(self.content) + marking_problems(
+            self.assessment_type, self.content, self.marking
+        )
+
+
+class QuestionsImported(BaseModel):
+    survey: SurveyOut
+    total: int
+    imported: int
+    skipped: int

@@ -4,6 +4,7 @@ Nothing here writes to the audit log or an ordinary log: for an anonymous survey
 of who submitted and when would help someone work out whose answer is whose (ADR 0005).
 """
 
+from datetime import timedelta
 from uuid import UUID
 
 from sqlalchemy import case, select, update
@@ -16,9 +17,10 @@ from app.models import (
     AssignmentRecipient,
     SurveyAssignment,
     SurveyResponse,
+    SurveyVersion,
     User,
 )
-from app.models.enums import AnonymityMode, AssignmentStatus, Progress
+from app.models.enums import AnonymityMode, AssessmentType, AssignmentStatus, Progress
 from app.schemas.assignment import (
     AnswerProblem,
     Answers,
@@ -26,21 +28,77 @@ from app.schemas.assignment import (
     MyAssignment,
     MyAssignmentDetail,
     ResponseOut,
+    ReviewState,
     SubmittedResponse,
 )
-from app.schemas.survey import Line, Question, QuestionType, SurveyContent
+from app.schemas.survey import Line, Marking, Question, QuestionType, Review, SurveyContent
+from app.services.option_order import Order, arranged, order_for
+from app.services.scoring import TestScoring
 
 MAX_LENGTH = {QuestionType.SHORT_TEXT: 1000, QuestionType.LONG_TEXT: 5000}
 
 
-def _refusal(recipient: AssignmentRecipient) -> AppError | None:
+# Whoever is answering when the time runs out may still send the answer (ADR 0019).
+GRACE = timedelta(minutes=5)
+
+
+def require_started(assignment: SurveyAssignment) -> None:
+    if assignment.opens_at > now():
+        details = {"opens_at": assignment.opens_at.isoformat()}
+        raise AppError(409, "assignment_not_started", "Not started yet", details=details)
+
+
+def time_refusal(assignment: SurveyAssignment, *, started: bool) -> AppError | None:
+    if assignment.status == AssignmentStatus.PAUSED:
+        return AppError(409, "assignment_paused", "This survey is paused")
+    ends_at = assignment.due_at
+    if ends_at and started:
+        ends_at += GRACE
+    if assignment.status == AssignmentStatus.CLOSED or (ends_at and ends_at <= now()):
+        return AppError(409, "assignment_ended", "This survey has ended")
+    return None
+
+
+def is_over(assignment: SurveyAssignment) -> bool:
+    """Whether not even a late answer can arrive any more."""
+    return assignment.status == AssignmentStatus.CLOSED or bool(
+        assignment.due_at and assignment.due_at + GRACE <= now()
+    )
+
+
+def _is_test(assignment: SurveyAssignment) -> bool:
+    return assignment.version.survey.assessment_type == AssessmentType.TEST
+
+
+def _shows_scores(recipient: AssignmentRecipient) -> bool:
+    """Not while another attempt is left: comparing the scores would give the answers away."""
+    most = recipient.assignment.max_attempts
+    return is_over(recipient.assignment) or bool(most and recipient.attempts_used >= most)
+
+
+def _review(session: Session, assignment: SurveyAssignment) -> ReviewState | None:
+    """The correct answers stay hidden while anybody else is still to take the same test."""
+    if not _is_test(assignment):
+        return None
+    if Marking.model_validate(assignment.version.marking).review == Review.NEVER:
+        return ReviewState.NEVER
+    others = session.scalars(
+        select(SurveyAssignment)
+        .join(SurveyAssignment.version)
+        .where(
+            SurveyVersion.survey_id == assignment.version.survey_id,
+            SurveyAssignment.status != AssignmentStatus.CLOSED,
+        )
+    )
+    over = is_over(assignment) and all(is_over(other) for other in others)
+    return ReviewState.OPEN if over else ReviewState.LATER
+
+
+def _refusal(recipient: AssignmentRecipient, *, started: bool) -> AppError | None:
     assignment = recipient.assignment
-    if (
-        assignment.status != AssignmentStatus.ACTIVE
-        or assignment.opens_at > now()
-        or (assignment.due_at and assignment.due_at <= now())
-    ):
-        return AppError(409, "assignment_not_open", "This survey is not accepting answers")
+    refusal = time_refusal(assignment, started=started)
+    if refusal:
+        return refusal
     if assignment.max_attempts and recipient.attempts_used >= assignment.max_attempts:
         return AppError(409, "attempts_exhausted", "You have already answered this survey")
     return None
@@ -52,13 +110,14 @@ def _summary(recipient: AssignmentRecipient, *, has_draft: bool) -> MyAssignment
     return MyAssignment(
         id=assignment.id,
         title=Line.model_validate(assignment.version.content["title"]),
+        assessment_type=assignment.version.survey.assessment_type,
         anonymity_mode=assignment.version.anonymity_mode,
         status=assignment.status,
         due_at=assignment.due_at,
         max_attempts=assignment.max_attempts,
         attempts_used=recipient.attempts_used,
         progress=Progress.STARTED if has_draft else progress,
-        can_answer=_refusal(recipient) is None,
+        can_answer=_refusal(recipient, started=has_draft) is None,
     )
 
 
@@ -66,7 +125,11 @@ def mine(session: Session, user: User) -> list[MyAssignment]:
     query = (
         select(AssignmentRecipient)
         .join(AssignmentRecipient.assignment)
-        .options(joinedload(AssignmentRecipient.assignment).joinedload(SurveyAssignment.version))
+        .options(
+            joinedload(AssignmentRecipient.assignment)
+            .joinedload(SurveyAssignment.version)
+            .joinedload(SurveyVersion.survey)
+        )
         .where(AssignmentRecipient.user_id == user.id, SurveyAssignment.opens_at <= now())
         .order_by(SurveyAssignment.opens_at.desc(), SurveyAssignment.id)
     )
@@ -83,8 +146,9 @@ def mine(session: Session, user: User) -> list[MyAssignment]:
 def _recipient(session: Session, user: User, assignment_id: UUID) -> AssignmentRecipient:
     recipient = session.get(AssignmentRecipient, (assignment_id, user.id))
     # The same answer for "not yours" and "does not exist".
-    if not recipient or recipient.assignment.opens_at > now():
+    if not recipient:
         raise AppError(404, "not_found", "Survey not found")
+    require_started(recipient.assignment)
     return recipient
 
 
@@ -96,15 +160,50 @@ def _own(session: Session, recipient: AssignmentRecipient) -> list[SurveyRespons
     return list(session.scalars(query.order_by(SurveyResponse.attempt_number)))
 
 
+def _content(recipient: AssignmentRecipient) -> SurveyContent:
+    return SurveyContent.model_validate(recipient.assignment.version.content)
+
+
+def _scoring(recipient: AssignmentRecipient) -> TestScoring | None:
+    """Only if this person may see what a test has earned. Surveys never tell."""
+    if not _is_test(recipient.assignment) or not _shows_scores(recipient):
+        return None
+    marking = Marking.model_validate(recipient.assignment.version.marking)
+    return TestScoring(_content(recipient), marking)
+
+
+def _order(recipient: AssignmentRecipient) -> Order:
+    """For the attempt that comes next, or that has been started."""
+    return order_for(
+        _content(recipient),
+        recipient.assignment_id,
+        recipient.user_id,
+        recipient.attempts_used + 1,
+    )
+
+
 def detail(session: Session, user: User, assignment_id: UUID) -> MyAssignmentDetail:
     recipient = _recipient(session, user, assignment_id)
     own = _own(session, recipient)
     draft = next((r for r in own if not r.submitted_at), None)
+    due_at = recipient.assignment.due_at
+    scoring = _scoring(recipient)
     return MyAssignmentDetail(
         **_summary(recipient, has_draft=bool(draft)).__dict__,
-        content=SurveyContent.model_validate(recipient.assignment.version.content),
+        content=arranged(_content(recipient), draft.option_order if draft else _order(recipient)),
         draft=draft.answers if draft else {},
-        responses=[SubmittedResponse.model_validate(r) for r in own if r.submitted_at],
+        seconds_left=int((due_at - now()).total_seconds()) if due_at else None,
+        grace_seconds=int(GRACE.total_seconds()),
+        responses=[
+            SubmittedResponse(
+                attempt_number=r.attempt_number,
+                submitted_at=r.submitted_at,
+                score=scoring.of(r.answers) if scoring else None,
+            )
+            for r in own
+            if r.submitted_at
+        ],
+        review=_review(session, recipient.assignment),
     )
 
 
@@ -112,7 +211,19 @@ def submitted(session: Session, user: User, assignment_id: UUID, attempt: int) -
     recipient = _recipient(session, user, assignment_id)
     for response in _own(session, recipient):
         if response.attempt_number == attempt and response.submitted_at:
-            return ResponseOut.model_validate(response)
+            content = arranged(_content(recipient), response.option_order)
+            scoring = _scoring(recipient)
+            is_open = _review(session, recipient.assignment) == ReviewState.OPEN
+            return ResponseOut.model_validate(
+                {
+                    "content": content,
+                    "answers": response.answers,
+                    "score": scoring.of(response.answers) if scoring else None,
+                    "correct": sorted(id_ for ids in scoring.correct.values() for id_ in ids)
+                    if scoring and is_open
+                    else None,
+                }
+            )
     raise AppError(404, "not_found", "Answer not found")
 
 
@@ -149,6 +260,16 @@ def check(
     return clean, found
 
 
+def checked(
+    content: SurveyContent, answers: Answers, *, complete: bool
+) -> dict[str, str | list[str]]:
+    clean, found = check(content, answers, complete=complete)
+    if found:
+        details = [problem.model_dump(mode="json") for problem in found]
+        raise AppError(422, "answers_invalid", "Some answers need attention", details=details)
+    return clean
+
+
 def _start(
     session: Session, user: User, assignment_id: UUID, data: AnswersInput, *, complete: bool
 ) -> tuple[AssignmentRecipient, dict[str, str | list[str]]]:
@@ -159,17 +280,14 @@ def _start(
         .with_for_update(key_share=True)
     )
     recipient = _recipient(session, user, assignment_id)
-    refusal = _refusal(recipient)
+    # An anonymous answer leaves no trace until it is sent, so whether it was started before
+    # the end is not known. The same rule for all: after the end, the page no longer opens.
+    refusal = _refusal(recipient, started=True)
     if refusal:
         raise refusal
     if data.attempt != recipient.attempts_used + 1:
         raise AppError(409, "attempt_conflict", "This attempt has already been submitted")
-    content = SurveyContent.model_validate(recipient.assignment.version.content)
-    answers, found = check(content, data.answers, complete=complete)
-    if found:
-        details = [problem.model_dump(mode="json") for problem in found]
-        raise AppError(422, "answers_invalid", "Some answers need attention", details=details)
-    return recipient, answers
+    return recipient, checked(_content(recipient), data.answers, complete=complete)
 
 
 def _is_anonymous(recipient: AssignmentRecipient) -> bool:
@@ -186,6 +304,7 @@ def _store(
             assignment_id=recipient.assignment_id,
             user_id=recipient.user_id,
             attempt_number=attempt,
+            option_order=_order(recipient),
         )
         session.add(response)
     response.answers = answers

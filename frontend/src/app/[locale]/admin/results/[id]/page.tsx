@@ -9,10 +9,11 @@ import { AnswersBoard } from "@/components/results/answers-board";
 import { AudienceFilter } from "@/components/results/audience-filter";
 import { DownloadButtons } from "@/components/results/download-buttons";
 import { PeopleAnswers } from "@/components/results/people-answers";
+import { ScoreText } from "@/components/results/score-text";
 import { SurveyForm } from "@/components/survey/survey-form";
 import { Link } from "@/i18n/navigation";
 import { apiFetch } from "@/lib/api";
-import { formatDateTime } from "@/lib/format";
+import { formatDateTime, formatNumber } from "@/lib/format";
 import { query, type AnswerRow, type PersonAnswers, type Results } from "@/lib/results";
 import { anyText, languageFor } from "@/lib/survey";
 import { fullName } from "@/lib/types";
@@ -33,7 +34,7 @@ export default function AssignmentResultsPage() {
   const data = error ? undefined : found.latest;
   // Only people who see individual answers can filter, so the filter must outlive a reload.
   const [canFilter, setCanFilter] = useState(false);
-  if (data?.detailed && !canFilter) setCanFilter(true);
+  if (data?.detailed && data.channel === "ACCOUNTS" && !canFilter) setCanFilter(true);
   const { busy, error: openError, run } = useAction();
 
   if (person) {
@@ -44,11 +45,24 @@ export default function AssignmentResultsPage() {
         </button>
         <p className="note">
           {fullName(person.row)} · {formatDateTime(person.row.submitted_at)}
+          {person.score && (
+            <>
+              {" · "}
+              <ScoreText score={person.score} />
+            </>
+          )}
+          {person.content.shuffle_options && (
+            <>
+              <br />
+              {t("Results.asSeen")}
+            </>
+          )}
         </p>
         <SurveyForm
           content={person.content}
           language={languageFor(person.content, locale)}
           answers={person.answers}
+          correct={person.correct}
         />
       </>
     );
@@ -73,12 +87,34 @@ export default function AssignmentResultsPage() {
       ) : (
         <>
           <dl className="totals">
-            {(["recipients", "started", "submitted", "overdue"] as const).map((key) => (
+            {(data.channel === "PUBLIC"
+              ? (["submitted"] as const)
+              : (["recipients", "started", "submitted", "overdue"] as const)
+            ).map((key) => (
               <div key={key}>
                 <dt>{t(`Results.${key === "recipients" ? "received" : key}`)}</dt>
                 <dd>{data[key]}</dd>
               </div>
             ))}
+            {data.average && (
+              <div className="average">
+                <dt>{t("Results.average")}</dt>
+                <dd>
+                  {formatNumber(data.average.percent)}%
+                  <div className="detail">
+                    {t(
+                      data.assessment_type === "TEST"
+                        ? "Results.testDetail"
+                        : "Results.averageDetail",
+                      {
+                        points: formatNumber(data.average.points),
+                        maximum: formatNumber(data.average.maximum),
+                      },
+                    )}
+                  </div>
+                </dd>
+              </div>
+            )}
           </dl>
           {data.hidden ? (
             <Message tone="info">
@@ -134,6 +170,8 @@ function Heading({ results }: { results: Results }) {
       <h1>{anyText(results.title, locale)}</h1>
       <p className="lead">
         {[
+          results.assessment_type === "TEST" && t("AssessmentType.TEST"),
+          results.channel === "PUBLIC" && t("Assign.publicLink"),
           t("Surveys.version", { number: results.version_number }),
           t(`AssignmentStatus.${results.status}`),
           formatDateTime(results.opens_at),
@@ -142,7 +180,10 @@ function Heading({ results }: { results: Results }) {
           .filter(Boolean)
           .join(" · ")}
       </p>
-      <p className="note">{t(`Results.${access}`)}</p>
+      <p className="note">
+        {t(`Results.${access}`)}
+        {results.detailed && results.channel === "PUBLIC" && ` ${t("Results.typedNames")}`}
+      </p>
     </>
   );
 }

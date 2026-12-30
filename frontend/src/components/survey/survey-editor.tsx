@@ -12,22 +12,29 @@ import {
   moveQuestion,
   newQuestion,
   newSection,
+  newTestQuestion,
   type Answers,
   type Content,
   type Language,
   type Problem,
   type Question,
+  type QuestionsImported,
   type Section,
   type Survey,
   type SurveySettings,
+  type TestRules,
+  splitMarking,
   type Version,
+  withMarking,
 } from "@/lib/survey";
 import { Link } from "@/i18n/navigation";
 import { useLeaveWarning } from "@/lib/use-leave-warning";
 import { Dialog } from "../dialog";
 import { ErrorMessage, Form, useAction } from "../form";
+import { ImportDialog } from "./import-dialog";
 import { QuestionEditor, type QuestionAction } from "./question-editor";
 import { SettingsFields } from "./settings-fields";
+import { TestRulesFields } from "./test-rules-fields";
 import { ProblemsDialog } from "./problems-dialog";
 import { LanguageChoice, SurveyForm } from "./survey-form";
 import { TextFields } from "./text-fields";
@@ -35,14 +42,20 @@ import { Message } from "@/components/message";
 import { clearToast, toast } from "@/components/toasts";
 
 type Props = { initial: Survey; reload: () => void };
-type Confirm = { kind: "publish" } | { kind: "problems" } | { kind: "section"; section: Section };
+type Confirm =
+  | { kind: "publish" }
+  | { kind: "import" }
+  | { kind: "problems" }
+  | { kind: "section"; section: Section };
 
 export function SurveyEditor({ initial, reload }: Props) {
   const t = useTranslations();
   const locale = useLocale();
   const [saved, setSaved] = useState(initial);
   const [settings, setSettings] = useState<SurveySettings>(initial);
-  const [content, setContent] = useState(initial.content);
+  const [content, setContent] = useState(() => withMarking(initial));
+  const [rules, setRules] = useState<TestRules>(initial.marking);
+  const isTest = saved.assessment_type === "TEST";
   const [dirty, setDirty] = useState(false);
   const [openId, setOpenId] = useState<string | null>(null);
   const [preview, setPreview] = useState<Content | null>(null);
@@ -114,7 +127,7 @@ export function SurveyEditor({ initial, reload }: Props) {
   }
 
   function addQuestion(section: Section) {
-    const question = newQuestion();
+    const question = isTest ? newTestQuestion() : newQuestion();
     changeSection({ ...section, questions: [...section.questions, question] });
     setOpenId(question.id);
     return question.id;
@@ -149,10 +162,20 @@ export function SurveyEditor({ initial, reload }: Props) {
 
   async function save(): Promise<Survey> {
     if (!dirty) return saved;
-    const { code, kind, anonymity_mode } = settings;
+    const { code, kind, anonymity_mode, category_id } = settings;
+    const { content: plain, points, correct } = splitMarking(content);
+    const { partial_credit, review } = rules;
     const next = await apiFetch<Survey>(`/admin/surveys/${saved.id}`, {
       method: "PUT",
-      body: { code, kind, anonymity_mode, content, revision: saved.revision },
+      body: {
+        code,
+        kind,
+        anonymity_mode,
+        category_id,
+        content: plain,
+        revision: saved.revision,
+        marking: isTest ? { correct, partial_credit, review } : { points },
+      },
     });
     setSaved(next);
     setDirty(false);
@@ -182,6 +205,25 @@ export function SurveyEditor({ initial, reload }: Props) {
     }
   }
 
+  /** The questions go into the saved draft, so what is on the page is saved first. */
+  async function askForFile() {
+    clearToast();
+    await save();
+    setConfirm({ kind: "import" });
+  }
+
+  function imported({ survey, imported: count, skipped }: QuestionsImported) {
+    const known = new Set(content.sections.flatMap((s) => s.questions.map((q) => q.id)));
+    const added = survey.content.sections.flatMap((s) => s.questions);
+    setConfirm(null);
+    setSaved(survey);
+    setContent(withMarking(survey));
+    setProblems((old) => (old.length ? survey.problems : old));
+    toast("questionsAdded", { count, skipped });
+    const first = added.find((q) => !known.has(q.id));
+    if (first) setTarget({ id: first.id });
+  }
+
   const setArchived = (action: "archive" | "restore") =>
     run(async () => {
       setSaved(await apiFetch<Survey>(`/admin/surveys/${saved.id}/${action}`, { method: "POST" }));
@@ -189,7 +231,7 @@ export function SurveyEditor({ initial, reload }: Props) {
     });
 
   if (preview) {
-    return <Preview content={preview} onClose={() => setPreview(null)} />;
+    return <Preview content={preview} isTest={isTest} onClose={() => setPreview(null)} />;
   }
 
   const starts = content.sections.map((_, index) =>
@@ -203,6 +245,7 @@ export function SurveyEditor({ initial, reload }: Props) {
       <h1>{content.title[languageFor(content, locale)] || t("Surveys.untitled")}</h1>
       <div className="toolbar">
         <p role="status">
+          {isTest && `${t("AssessmentType.TEST")} · `}
           {t(`SurveyStatus.${saved.status}`)}
           {!archived && ` · ${dirty ? t("Editor.unsaved") : t("Editor.saved")}`}
         </p>
@@ -288,12 +331,22 @@ export function SurveyEditor({ initial, reload }: Props) {
               maxLength={5000}
             />
             <SettingsFields
+              isTest={isTest}
               value={settings}
               onChange={(value) => {
                 setSettings(value);
                 setDirty(true);
               }}
             />
+            {isTest && (
+              <TestRulesFields
+                value={rules}
+                onChange={(value) => {
+                  setRules(value);
+                  setDirty(true);
+                }}
+              />
+            )}
             <fieldset>
               <legend>{t("Editor.languages")}</legend>
               {routing.locales.map((language) => (
@@ -307,8 +360,21 @@ export function SurveyEditor({ initial, reload }: Props) {
                 </label>
               ))}
             </fieldset>
+            <label className="checkbox">
+              <input
+                type="checkbox"
+                checked={!!content.shuffle_options}
+                onChange={(event) => {
+                  const shuffle_options = event.currentTarget.checked;
+                  edit((c) => ({ ...c, shuffle_options }));
+                }}
+              />
+              <span>
+                {t("Editor.shuffle")}
+                <small>{t("Editor.shuffleHint")}</small>
+              </span>
+            </label>
           </section>
-
           {content.sections.map((section, index) => (
             <section className="panel" key={section.id} id={section.id}>
               <div className="question-head">
@@ -360,6 +426,8 @@ export function SurveyEditor({ initial, reload }: Props) {
                     languages={content.languages}
                     open={openId === question.id}
                     invalid={invalid.has(question.id)}
+                    shuffled={!!content.shuffle_options}
+                    isTest={isTest}
                     onChange={changeQuestion}
                     onAction={act}
                   />
@@ -376,6 +444,14 @@ export function SurveyEditor({ initial, reload }: Props) {
             onClick={() => edit((c) => ({ ...c, sections: [...c.sections, newSection()] }))}
           >
             {t("Editor.addSection")}
+          </button>{" "}
+          <button
+            type="button"
+            className="secondary"
+            disabled={busy}
+            onClick={() => run(askForFile)}
+          >
+            {t("Editor.importQuestions")}
           </button>
         </>
       )}
@@ -414,7 +490,10 @@ export function SurveyEditor({ initial, reload }: Props) {
           onClose={() => setConfirm(null)}
         />
       )}
-      {confirm && confirm.kind !== "problems" && (
+      {confirm?.kind === "import" && (
+        <ImportDialog survey={saved} onDone={imported} onClose={() => setConfirm(null)} />
+      )}
+      {(confirm?.kind === "publish" || confirm?.kind === "section") && (
         <Dialog
           title={
             confirm.kind === "publish"
@@ -461,7 +540,9 @@ function showPlace(id: string) {
   place.animate?.([light, light, { ...light, outlineColor: "transparent" }], 2500);
 }
 
-function Preview({ content, onClose }: { content: Content; onClose: () => void }) {
+type PreviewProps = { content: Content; isTest: boolean; onClose: () => void };
+
+function Preview({ content, isTest, onClose }: PreviewProps) {
   const t = useTranslations("Editor");
   const locale = useLocale();
   const [language, setLanguage] = useState(languageFor(content, locale));
@@ -473,7 +554,10 @@ function Preview({ content, onClose }: { content: Content; onClose: () => void }
   return (
     <>
       <div className="toolbar">
-        <p role="status">{t("previewNote")}</p>
+        <p role="status">
+          {t(isTest ? "testPreview" : "previewNote")}{" "}
+          {content.shuffle_options && t("previewShuffled")}
+        </p>
         <div className="actions">
           <button type="button" onClick={onClose}>
             {t("backToEdit")}

@@ -41,6 +41,7 @@ const LABELS = {
   address: "Schools.address",
   due_at: "Assign.due",
   opens_at: "Assign.opens",
+  full_name: "Public.fullName",
 } as const;
 
 /** The backend says where each problem is, for example ["body", "email"]. */

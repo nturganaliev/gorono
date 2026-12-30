@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { NextIntlClientProvider } from "next-intl";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import ru from "../../../messages/ru.json";
@@ -20,6 +20,8 @@ const many = {
 const base: MyAssignmentDetail = {
   id: "x",
   title: text("Опрос"),
+  assessment_type: "SURVEY",
+  review: null,
   anonymity_mode: "IDENTIFIED",
   status: "ACTIVE",
   due_at: null,
@@ -27,6 +29,8 @@ const base: MyAssignmentDetail = {
   progress: "ASSIGNED",
   can_answer: true,
   draft: {},
+  seconds_left: null,
+  grace_seconds: 300,
   responses: [],
   content: {
     languages: ["ru"],
@@ -110,4 +114,18 @@ test("a missing answer is marked at its question until it is changed", async () 
   expect(submitted).not.toHaveBeenCalled();
   fireEvent.change(input, { target: { value: "Бакыт" } });
   expect(screen.queryByText(ru.My.required)).toBeNull();
+});
+
+test("when the time runs out the page says so and still lets the answer go for a while", () => {
+  show({ ...base, due_at: "2026-12-30T12:00:00Z", seconds_left: 60 });
+  screen.getByText(/Ответить можно до 30\.12\.2026, 18:00/);
+  expect(screen.queryByText(/Время вышло/)).toBeNull();
+  act(() => void vi.advanceTimersByTime(60_000));
+  screen.getByText(/Время вышло\. Отправьте ответ до 18:05/);
+  expect((screen.getByRole("button", { name: ru.My.submit }) as HTMLButtonElement).disabled).toBe(
+    false,
+  );
+  act(() => void vi.advanceTimersByTime(300_000));
+  screen.getByText(ru.My.ended);
+  expect(screen.queryByText(/Время вышло/)).toBeNull();
 });

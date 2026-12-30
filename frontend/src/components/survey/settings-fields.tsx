@@ -3,13 +3,25 @@
 import { useTranslations } from "next-intl";
 import type { SurveySettings } from "@/lib/survey";
 import { Field, Select } from "../form";
+import { CategorySelect } from "./category-select";
 
-type Props = { value: SurveySettings; onChange: (value: SurveySettings) => void };
+type Props = {
+  value: SurveySettings;
+  onChange: (value: SurveySettings) => void;
+  /** A test always has names and never a category. */
+  isTest: boolean;
+};
 
-export function SettingsFields({ value, onChange }: Props) {
+export function SettingsFields({ value, onChange, isTest }: Props) {
   const t = useTranslations();
   return (
     <>
+      {!isTest && (
+        <CategorySelect
+          value={value.category_id}
+          onChange={(category_id) => onChange({ ...value, category_id })}
+        />
+      )}
       <Field
         label={t("Surveys.code")}
         value={value.code}
@@ -30,22 +42,24 @@ export function SettingsFields({ value, onChange }: Props) {
           </option>
         ))}
       </Select>
-      <Select
-        label={t("Editor.anonymity")}
-        value={value.anonymity_mode}
-        onChange={(event) =>
-          onChange({
-            ...value,
-            anonymity_mode: event.currentTarget.value as SurveySettings["anonymity_mode"],
-          })
-        }
-      >
-        {(["IDENTIFIED", "ANONYMOUS"] as const).map((mode) => (
-          <option key={mode} value={mode}>
-            {t(`Anonymity.${mode}`)}
-          </option>
-        ))}
-      </Select>
+      {!isTest && (
+        <Select
+          label={t("Editor.anonymity")}
+          value={value.anonymity_mode}
+          onChange={(event) =>
+            onChange({
+              ...value,
+              anonymity_mode: event.currentTarget.value as SurveySettings["anonymity_mode"],
+            })
+          }
+        >
+          {(["IDENTIFIED", "ANONYMOUS"] as const).map((mode) => (
+            <option key={mode} value={mode}>
+              {t(`Anonymity.${mode}`)}
+            </option>
+          ))}
+        </Select>
+      )}
       {value.anonymity_mode === "ANONYMOUS" && <p>{t("Editor.anonymousHint")}</p>}
     </>
   );

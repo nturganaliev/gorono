@@ -31,6 +31,7 @@ export function MyAssignments() {
               </Link>
               <Pill state={stateOf(item)}>{t(`My.${stateOf(item)}`)}</Pill>
               {[
+                item.assessment_type === "TEST" && t("AssessmentType.TEST"),
                 item.can_answer &&
                   item.due_at &&
                   t("My.due", { date: formatDateTime(item.due_at) }),

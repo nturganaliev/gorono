@@ -1,11 +1,12 @@
+from base64 import b64encode
 from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Body, Depends, Query, Response
-from sqlalchemy import select
+from sqlalchemy import Select, select
 
 from app.api.deps import Admin, DbSession, gorono_admin
-from app.api.v1 import admin_assignments, admin_results, surveys
+from app.api.v1 import admin_assignments, admin_results, categories, surveys
 from app.api.v1.admin_results import MEDIA_TYPES
 from app.core.errors import AppError
 from app.core.pagination import PageParams, paginate
@@ -23,12 +24,15 @@ from app.schemas.organization import (
     ImportRow,
     MembershipInput,
     NewUserInput,
+    PasswordedImportInput,
     PasswordedInput,
+    PersonPassword,
     SchoolInput,
     SchoolOut,
     SecondStepInput,
     TemporaryPassword,
     TemporaryPasswordInput,
+    TemporaryPasswords,
     UserOut,
 )
 from app.schemas.progress import Overview
@@ -38,6 +42,7 @@ from app.services import (
     administration,
     audit,
     dashboards,
+    export,
     progress,
     second_step,
     staff_import,
@@ -47,6 +52,7 @@ from app.services import (
 # The router-level check covers every endpoint, including ones added later.
 router = APIRouter(prefix="/admin", tags=["admin"], dependencies=[Depends(gorono_admin)])
 router.include_router(surveys.router)
+router.include_router(categories.router)
 router.include_router(admin_assignments.router)
 router.include_router(admin_results.router)
 
@@ -119,25 +125,41 @@ def delete_school(school_id: UUID, session: DbSession, admin: Admin) -> None:
     administration.delete_school(session, admin, school_id)
 
 
+class Filter:
+    """Whom the list of users shows."""
+
+    def __init__(
+        self,
+        role: Role | None = None,
+        school_id: UUID | None = None,
+        place_id: UUID | None = None,
+        q: Annotated[str | None, Query(max_length=100)] = None,
+    ) -> None:
+        self.role = role
+        self.school_id = school_id
+        self.place_id = place_id
+        self.text = q
+
+    def query(self, *, status: UserStatus | None = None, invited: bool) -> Select[User]:
+        return users.search(
+            status=status,
+            role=self.role,
+            school_id=self.school_id,
+            place_id=self.place_id,
+            text=self.text,
+            invited=invited,
+        )
+
+
 @router.get("/users")
 def list_users(
     session: DbSession,
     pages: Annotated[PageParams, Depends()],
+    chosen: Annotated[Filter, Depends()],
     status: UserStatus | None = None,
-    role: Role | None = None,
-    school_id: UUID | None = None,
-    place_id: UUID | None = None,
-    q: Annotated[str | None, Query(max_length=100)] = None,
     invited: bool = False,
 ) -> Page[UserOut]:
-    query = users.search(
-        status=status,
-        role=role,
-        school_id=school_id,
-        place_id=place_id,
-        text=q,
-        invited=invited,
-    )
+    query = chosen.query(status=status, invited=invited)
     rows, total, page = paginate(session, query, User, pages)
     return Page(items=[UserOut.model_validate(row) for row in rows], total=total, page=page)
 
@@ -177,6 +199,50 @@ def check_import(
 @router.post("/users/import", status_code=201)
 def import_people(data: ImportInput, session: DbSession, admin: Admin) -> Imported:
     return Imported(invited=administration.invite_many(session, admin, data.people))
+
+
+@router.post("/users/import/with-passwords", status_code=201)
+def import_with_passwords(
+    data: PasswordedImportInput,
+    session: DbSession,
+    admin: Admin,
+    response: Response,
+    locale: Locale = Locale.ru,
+) -> TemporaryPasswords:
+    people = administration.add_many_with_passwords(
+        session, admin, data.people, change_at_login=data.change_at_login
+    )
+    return _once(people, locale, response)
+
+
+@router.post("/users/invitations")
+def resend_invitations(
+    chosen: Annotated[Filter, Depends()], session: DbSession, admin: Admin
+) -> Imported:
+    """To everyone in the list who has not signed in yet."""
+    query = chosen.query(invited=True)
+    return Imported(invited=administration.resend_invitations(session, admin, query))
+
+
+@router.post("/users/temporary-passwords")
+def set_temporary_passwords(
+    data: TemporaryPasswordInput,
+    chosen: Annotated[Filter, Depends()],
+    session: DbSession,
+    admin: Admin,
+    response: Response,
+    locale: Locale = Locale.ru,
+) -> TemporaryPasswords:
+    people = administration.set_temporary_passwords(
+        session, admin, chosen.query(invited=True), change_at_login=data.change_at_login
+    )
+    return _once(people, locale, response)
+
+
+def _once(people: list[PersonPassword], locale: Locale, response: Response) -> TemporaryPasswords:
+    response.headers["Cache-Control"] = "no-store"
+    file = b64encode(export.passwords(people, locale))
+    return TemporaryPasswords(people=people, file=file)
 
 
 @router.post("/users/{user_id}/invite")

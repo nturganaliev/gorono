@@ -74,15 +74,23 @@ function List({ filter }: { filter: Record<string, string | null> }) {
               <td>
                 <Link href={`/admin/results/${item.id}`}>{anyText(item.title, locale)}</Link>
                 <br />
-                {t(`Anonymity.${item.anonymity_mode}`)}
+                {item.assessment_type === "TEST"
+                  ? t("AssessmentType.TEST")
+                  : t(`Anonymity.${item.anonymity_mode}`)}
+                {item.channel === "PUBLIC" && ` · ${t("Assign.publicLink")}`}
               </td>
               <td data-label={t("Results.opened")}>{formatDateTime(item.opens_at)}</td>
               <td data-label={t("Results.submitted")}>
-                {t("Assign.doneOf", { submitted: item.submitted, recipients: item.recipients })} (
-                {percent(item.submitted, item.recipients)}%)
+                {item.channel === "PUBLIC"
+                  ? item.submitted
+                  : `${t("Assign.doneOf", { submitted: item.submitted, recipients: item.recipients })} (${percent(item.submitted, item.recipients)}%)`}
               </td>
-              <td data-label={t("Results.started")}>{item.started}</td>
-              <td data-label={t("Results.overdue")}>{item.overdue}</td>
+              <td data-label={t("Results.started")}>
+                {item.channel === "PUBLIC" ? "—" : item.started}
+              </td>
+              <td data-label={t("Results.overdue")}>
+                {item.channel === "PUBLIC" ? "—" : item.overdue}
+              </td>
               <td>
                 <Pill state={item.status}>{t(`AssignmentStatus.${item.status}`)}</Pill>
               </td>

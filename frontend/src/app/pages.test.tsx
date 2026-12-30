@@ -415,9 +415,53 @@ test("a list from Excel is shown before anyone is invited", async () => {
   fireEvent.change(screen.getByLabelText(ru.Import.choose), { target: { files: [file] } });
   await screen.findByText(ru.Import.problem.school);
   expect(sent("/admin/users/import")).toBeUndefined();
+  fireEvent.click(screen.getByLabelText(ru.Users.sendInvitation));
   fireEvent.click(screen.getByRole("button", { name: "Пригласить 1 человека" }));
   await screen.findByText("Приглашение отправлено 1 человеку.");
   expect(sent("/admin/users/import")).toEqual({ people: [good] });
+});
+
+test("people from Excel get passwords that the administrator passes on", async () => {
+  const good = { email: "a@example.org" };
+  const row = { number: 2, name: "А", role: "Завуч", school: "1", email: good.email };
+  const made = { name: "Асанова Айгүл", role: "TEACHER", school: null, password: "abcd-efgh-jkmn" };
+  const path = "/admin/users/import/with-passwords?locale=ru";
+  backend({
+    "POST /admin/users/import/check": [200, [{ ...row, problems: [], person: good }]],
+    "POST /admin/users/import/with-passwords": [
+      201,
+      { people: [{ ...made, email: good.email }], file: btoa("x") },
+    ],
+  });
+  show(<ImportPage />);
+  const file = new File(["x"], "staff.xlsx");
+  fireEvent.change(screen.getByLabelText(ru.Import.choose), { target: { files: [file] } });
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Добавить 1 человека и показать пароль" }),
+  );
+  await screen.findByText("abcd-efgh-jkmn");
+  screen.getByRole("button", { name: ru.Passwords.download });
+  expect(sent(path)).toEqual({
+    people: [good],
+    change_at_login: true,
+  });
+});
+
+test("everyone in the list who has not signed in gets access at once", async () => {
+  const waiting = { ...person("a", "ACTIVE"), is_invited: true };
+  backend({
+    "POST /auth/refresh": session(person("admin", "ACTIVE")),
+    "GET /admin/users": [200, { items: [waiting], total: 1, page: 1 }],
+    "GET /admin/schools": [200, []],
+    "POST /admin/users/temporary-passwords": [409, { code: "nobody_waiting" }],
+  });
+  show(<UsersPage />);
+  await screen.findByRole("table");
+  expect(screen.queryByRole("button", { name: ru.Passwords.open })).toBeNull();
+  fireEvent.change(screen.getByLabelText(ru.Users.status), { target: { value: "INVITED" } });
+  fireEvent.click(await screen.findByRole("button", { name: ru.Passwords.open }));
+  fireEvent.click(screen.getByText(ru.Passwords.make));
+  await screen.findByText(ru.Errors.nobody_waiting);
 });
 
 test("a person changes their own password", async () => {
@@ -720,6 +764,9 @@ test("all schools at once also reach those who have no school", async () => {
   HTMLDialogElement.prototype.showModal ??= () => {};
   HTMLDialogElement.prototype.close ??= () => {};
   show(<AssignForm survey={survey} schools={schools} onCreated={() => {}} />);
+  fireEvent.change(screen.getByLabelText(`${ru.Assign.due}: ${ru.Assign.date}`), {
+    target: { value: "2095-01-01" },
+  });
   const sentAudience = async () => {
     fireEvent.click(screen.getAllByText(ru.Assign.submit, { selector: "[type=submit]" })[0]!);
     await screen.findByText(ru.Assign.confirmTitle);
@@ -749,6 +796,40 @@ test("all schools at once also reach those who have no school", async () => {
   fireEvent.click(everySchool!);
   fireEvent.click(everySchool!);
   expect((screen.getByLabelText("Школа 1") as HTMLInputElement).checked).toBe(false);
+});
+
+test("every survey is given with a start and an end, a permanent one too", async () => {
+  const survey = { id: "v", kind: "PERMANENT", versions: [] } as unknown as Survey;
+  backend({
+    "POST /admin/assignments/audience": [200, { recipients: 7 }],
+    "POST /admin/assignments": [201, {}],
+  });
+  HTMLDialogElement.prototype.showModal ??= () => {};
+  HTMLDialogElement.prototype.close ??= () => {};
+  show(<AssignForm survey={survey} schools={[]} onCreated={() => {}} />);
+  fireEvent.click(screen.getByLabelText(ru.Roles.TEACHER));
+  const field = (name: "opens" | "due", part: "date" | "time") =>
+    screen.getByLabelText(`${ru.Assign[name]}: ${ru.Assign[part]}`) as HTMLInputElement;
+  const opens = field("opens", "date");
+  const due = field("due", "date");
+  expect(opens.value).toMatch(/^\d{4}-\d\d-\d\d$/); // today
+  expect([opens.required, due.required]).toEqual([true, true]);
+  fireEvent.change(opens, { target: { value: "2095-01-01" } });
+  expect(due.min).toBe("2095-01-01");
+  fireEvent.change(due, { target: { value: "2095-02-01" } });
+  fireEvent.change(field("opens", "time"), { target: { value: "09:30" } });
+  expect(field("due", "time").value).toBe("23:59");
+  const submits = () => screen.getAllByText(ru.Assign.submit, { selector: "[type=submit]" });
+  fireEvent.click(submits()[0]!);
+  await screen.findByText(ru.Assign.confirmTitle);
+  fireEvent.click(submits()[1]!);
+  await vi.waitFor(() =>
+    expect(sent("/admin/assignments")).toMatchObject({
+      opens_at: "2095-01-01T09:30:00+06:00",
+      due_at: "2095-02-01T23:59:00+06:00",
+      max_attempts: 1,
+    }),
+  );
 });
 
 test("a published survey without answers returns to drafts after a confirmation", async () => {

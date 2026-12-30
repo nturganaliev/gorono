@@ -49,9 +49,14 @@ def same_origin(request: Request) -> None:
         raise AppError(403, "forbidden", "Wrong origin")
 
 
-def limit_ip(scope: str, ip: str) -> Limit:
+# In 15 minutes from one address, which many schools can share. Guessing a password is stopped
+# by the limits per account.
+LOGINS = 3_000
+
+
+def limit_ip(scope: str, ip: str, maximum: int = 300) -> Limit:
     # Generous: a whole school often shares one address.
-    return Limit(f"{scope}-ip", ip, 300)
+    return Limit(f"{scope}-ip", ip, maximum)
 
 
 def respond(session: Session, response: Response, issued: IssuedSession) -> SessionOut:
@@ -98,7 +103,7 @@ def resend_verification(data: EmailInput, session: DbSession, ip: ClientIp) -> A
 @router.post("/login")
 def login(data: LoginInput, session: DbSession, ip: ClientIp, response: Response) -> SessionOut:
     enforce(
-        limit_ip("login", ip),
+        limit_ip("login", ip, LOGINS),
         Limit("login-email-ip", f"{data.email}|{ip}", 10),
         Limit("login-email", data.email, 50),
     )

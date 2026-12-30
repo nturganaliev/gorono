@@ -1,10 +1,18 @@
 from datetime import datetime
+from enum import StrEnum
 from typing import Annotated, Literal
 from uuid import UUID
 
 from pydantic import AwareDatetime, BaseModel, Field, model_validator
 
-from app.models.enums import AnonymityMode, AssignmentStatus, Progress, Role
+from app.models.enums import (
+    AnonymityMode,
+    AssessmentType,
+    AssignmentChannel,
+    AssignmentStatus,
+    Progress,
+    Role,
+)
 from app.schemas.common import Input, Output
 from app.schemas.organization import RespondentRole
 from app.schemas.survey import Line, SurveyContent
@@ -30,14 +38,29 @@ class AudienceSize(BaseModel):
 
 
 class AssignmentInput(AudienceInput):
-    opens_at: AwareDatetime | None = None
-    due_at: AwareDatetime | None = None
+    opens_at: AwareDatetime | None = None  # now
+    due_at: AwareDatetime
     max_attempts: Annotated[int, Field(ge=1, le=1000)] | None = 1
+
+
+ResponseLimit = Annotated[int, Field(ge=1, le=1_000_000)] | None
+
+
+class PublicLinkInput(Input):
+    survey_id: UUID
+    opens_at: AwareDatetime | None = None  # now
+    due_at: AwareDatetime
+    once: bool = True  # one answer from one device, as far as the page can tell
+    response_limit: ResponseLimit = None
 
 
 class AssignmentUpdate(Input):
     status: AssignmentStatus
-    due_at: AwareDatetime | None
+    # Left out: stays as it is.
+    opens_at: AwareDatetime | None = None
+    due_at: AwareDatetime | None = None
+    # Only for a public link. Null: no limit.
+    response_limit: ResponseLimit = None
 
 
 class TargetOut(Output):
@@ -54,7 +77,12 @@ class AssignmentOut(Output):
     status: AssignmentStatus
     opens_at: datetime
     due_at: datetime | None
+    started: bool
+    ended: bool
     max_attempts: int | None
+    channel: AssignmentChannel
+    public_url: str | None
+    response_limit: int | None
     targets: list[TargetOut]
     recipients: int
     submitted: int
@@ -63,6 +91,7 @@ class AssignmentOut(Output):
 class MyAssignment(BaseModel):
     id: UUID
     title: Line
+    assessment_type: AssessmentType
     anonymity_mode: AnonymityMode
     status: AssignmentStatus
     due_at: datetime | None
@@ -75,19 +104,41 @@ class MyAssignment(BaseModel):
 Answers = dict[UUID, str | list[UUID]]
 
 
-class SubmittedResponse(Output):
+class Score(BaseModel):
+    """What one person's answer has earned."""
+
+    points: int | float  # whole, unless a test gives a part of a point
+    maximum: int  # in a survey, for the questions they answered
+    percent: float | None  # None: no answered question has points
+
+
+class SubmittedResponse(BaseModel):
     attempt_number: int
     submitted_at: datetime
+    score: Score | None = None  # only for a test, once it can no longer help the next attempt
 
 
-class ResponseOut(SubmittedResponse):
+class ResponseOut(BaseModel):
+    content: SurveyContent  # with the options in the order of that attempt
     answers: Answers
+    score: Score | None = None
+    correct: list[UUID] | None = None  # only while the review of a test is open
+
+
+class ReviewState(StrEnum):
+    OPEN = "OPEN"
+    LATER = "LATER"
+    NEVER = "NEVER"
 
 
 class MyAssignmentDetail(MyAssignment):
     content: SurveyContent
     draft: Answers
+    # Counted here and not on the computer of the person, whose clock may be wrong.
+    seconds_left: int | None  # until the end; None: no end
+    grace_seconds: int  # how long after the end a started answer is still accepted
     responses: list[SubmittedResponse]
+    review: ReviewState | None  # of the correct answers; None: not a test
 
 
 class AnswersInput(Input):

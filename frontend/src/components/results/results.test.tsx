@@ -6,6 +6,8 @@ import ru from "../../../messages/ru.json";
 import ResultsPage from "@/app/[locale]/admin/results/page";
 import AssignmentResultsPage from "@/app/[locale]/admin/results/[id]/page";
 import { query, type QuestionResults, type Results } from "@/lib/results";
+import { SurveyForm } from "@/components/survey/survey-form";
+import { newQuestion, newSection } from "@/lib/survey";
 import { AnswersBoard } from "./answers-board";
 import { QuestionResult } from "./question-result";
 
@@ -24,7 +26,9 @@ const base: Results = {
   code: "p6",
   title: text("Опрос"),
   version_number: 1,
+  assessment_type: "SURVEY",
   anonymity_mode: "ANONYMOUS",
+  channel: "ACCOUNTS",
   status: "ACTIVE",
   opens_at: "2026-12-28T03:00:00Z",
   due_at: null,
@@ -36,11 +40,19 @@ const base: Results = {
   hidden: "NOT_CLOSED",
   responses: 0,
   questions: [],
+  average: null,
   districts: [],
   earlier: [],
   compared_with: null,
 };
-const plain = { scale: null, leading: [], before: null };
+const plain = {
+  scale: null,
+  leading: [],
+  before: null,
+  right: null,
+  average_points: null,
+  maximum_points: null,
+};
 
 function show(page: ReactNode, answers: Record<string, unknown> = {}) {
   const requests: string[] = [];
@@ -89,8 +101,8 @@ test("filtering applies to the totals, the people and the downloads", async () =
 
 test("numbers are written next to the bars", () => {
   const options = [
-    { id: "y", text: text("Да"), count: 2 },
-    { id: "n", text: text("Нет"), count: 1 },
+    { id: "y", text: text("Да"), count: 2, points: null, correct: null },
+    { id: "n", text: text("Нет"), count: 1, points: null, correct: null },
   ];
   const question = {
     id: "q",
@@ -151,13 +163,16 @@ const scaled = (id: string, name: string, bad: number, good: number): QuestionRe
   text: text(name),
   answered: bad + good,
   options: [
-    { id: `${id}-bad`, text: text("Плохо"), count: bad },
-    { id: `${id}-good`, text: text("Хорошо"), count: good },
+    { id: `${id}-bad`, text: text("Плохо"), count: bad, points: null, correct: null },
+    { id: `${id}-good`, text: text("Хорошо"), count: good, points: null, correct: null },
   ],
   texts: null,
   scale: "BEST_LAST",
   leading: [`${id}-good`],
   before: null,
+  right: null,
+  average_points: null,
+  maximum_points: null,
 });
 
 test("each question gets the picture that suits its type", async () => {
@@ -216,4 +231,63 @@ test("a survey without marked answers says nothing about good and bad", () => {
   screen.getByText("75%", { selector: "summary .value" });
   expect(screen.getByText(ru.Results.setScales).getAttribute("href")).toBe("/admin/surveys/s");
   screen.getByText(ru.Results.noEarlier);
+});
+
+test("an average result is shown only when the survey has points", async () => {
+  const open: Results = { ...base, status: "CLOSED", hidden: null };
+  show(<AssignmentResultsPage />, { "/admin/results/a": open });
+  await screen.findByText(ru.Results.download);
+  expect(screen.queryByText(ru.Results.average)).toBeNull();
+  cleanup();
+  const average = { responses: 7, points: 8.1, maximum: 12, percent: 67.5 };
+  show(<AssignmentResultsPage />, { "/admin/results/a": { ...open, average } });
+  await screen.findByText(ru.Results.average);
+  screen.getByText(/^67,5%/);
+  screen.getByText(/^В среднем 8,1 из 12 баллов/);
+});
+
+test("a test shows how many were right and which options are correct", () => {
+  const answered = (id: string, name: string, count: number): QuestionResults => ({
+    ...scaled(id, name, 4 - count, count),
+    scale: null,
+    right: { answered: 5, count },
+    options: [
+      { id: `${id}-a`, text: text("Три"), count: 4 - count, points: null, correct: false },
+      { id: `${id}-b`, text: text("Четыре"), count, points: null, correct: true },
+    ],
+  });
+  const results: Results = {
+    ...base,
+    assessment_type: "TEST",
+    hidden: null,
+    responses: 5,
+    questions: [answered("q1", "Лёгкий?", 4), answered("q2", "Трудный?", 1)],
+  };
+  show(<AnswersBoard results={results} onCompare={() => {}} />);
+  // Out of all five who took the test, though only four answered each question.
+  expect(screen.getByText("Лёгкий?").closest("summary")!.textContent).toContain("80%");
+  expect(screen.getByText("Трудный?").closest("summary")!.textContent).toContain("20%");
+  screen.getByText(/Труднее всего: «Трудный\?» — верно ответили 20%/);
+  expect(screen.getAllByText(new RegExp(ru.Results.correctOption))).toHaveLength(2);
+  expect(screen.queryByText(ru.Results.noScales)).toBeNull();
+});
+
+test("a finished test shows the correct options next to the chosen ones", () => {
+  const options = ["Три", "Четыре", "Пять"].map((name) => ({ id: name, text: text(name) }));
+  const question = { ...newQuestion(), type: "SINGLE_CHOICE" as const, options };
+  const content = {
+    languages: ["ru" as const],
+    title: text("Тест"),
+    description: text(""),
+    sections: [{ ...newSection(), questions: [question] }],
+  };
+  const answers = { [question.id]: "Три" };
+  const label = (name: string) => screen.getByRole("radio", { name: new RegExp(name) });
+  show(<SurveyForm content={content} language="ru" answers={answers} />);
+  expect(screen.queryByText(/✓|✗/)).toBeNull();
+  cleanup();
+  show(<SurveyForm content={content} language="ru" answers={answers} correct={["Четыре"]} />);
+  expect(label("Три").closest("label")!.textContent).toContain(ru.My.mistake);
+  expect(label("Четыре").closest("label")!.textContent).toContain(ru.My.correct);
+  expect(label("Пять").closest("label")!.textContent).toBe("Пять");
 });

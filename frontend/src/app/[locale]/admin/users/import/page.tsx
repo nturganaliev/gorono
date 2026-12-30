@@ -7,8 +7,10 @@ import { Pager } from "@/components/pager";
 import { Link } from "@/i18n/navigation";
 import { apiFetch, download } from "@/lib/api";
 import { usePaged } from "@/lib/paging";
-import type { ImportRow } from "@/lib/types";
+import type { ImportRow, TemporaryPasswords } from "@/lib/types";
 import { Message } from "@/components/message";
+import { PasswordsMade } from "@/components/users/passwords-made";
+import { ChangeField, WayField, type Way } from "@/components/users/reset-dialog";
 
 export default function ImportPage() {
   const t = useTranslations();
@@ -16,6 +18,9 @@ export default function ImportPage() {
   const { busy, error, run } = useAction();
   const [rows, setRows] = useState<ImportRow[] | null>(null);
   const [invited, setInvited] = useState<number | null>(null);
+  const [way, setWay] = useState<Way>("password");
+  const [change, setChange] = useState(true);
+  const [made, setMade] = useState<TemporaryPasswords | null>(null);
 
   const people = rows?.flatMap((row) => row.person ?? []) ?? [];
   const skipped = (rows?.length ?? 0) - people.length;
@@ -29,13 +34,21 @@ export default function ImportPage() {
     run(async () => {
       setRows(null);
       setInvited(null);
+      setMade(null);
       if (!file) return;
       const path = `/admin/users/import/check?locale=${locale}`;
       setRows(await apiFetch<ImportRow[]>(path, { method: "POST", body: file, slow: true }));
     });
 
-  const invite = () =>
+  const add = () =>
     run(async () => {
+      if (way === "password") {
+        const path = `/admin/users/import/with-passwords?locale=${locale}`;
+        const body = { people, change_at_login: change };
+        setMade(await apiFetch<TemporaryPasswords>(path, { method: "POST", body, slow: true }));
+        setRows(null);
+        return;
+      }
       const answer = await apiFetch<{ invited: number }>("/admin/users/import", {
         method: "POST",
         body: { people },
@@ -84,6 +97,7 @@ export default function ImportPage() {
       </ol>
       {busy && <p role="status">{t("App.loading")}</p>}
       <ErrorMessage error={error} />
+      {made && <PasswordsMade made={made} />}
       {invited !== null && <Message tone="ok">{t("Import.done", { count: invited })}</Message>}
       {rows && (
         <section className="status">
@@ -93,9 +107,17 @@ export default function ImportPage() {
           )}
           {skipped > 0 && <Message tone="warn">{t("Import.skipped", { count: skipped })}</Message>}
           {people.length > 0 && (
-            <button type="button" disabled={busy} onClick={() => void invite()}>
-              {t("Import.send", { count: people.length })}
-            </button>
+            <>
+              <WayField way={way} setWay={setWay} linkText="sendInvitation" />
+              {way === "password" ? (
+                <ChangeField change={change} setChange={setChange} />
+              ) : (
+                <p>{t("Users.invitationNote")}</p>
+              )}
+              <button type="button" disabled={busy} onClick={() => void add()}>
+                {t(way === "link" ? "Import.send" : "Import.add", { count: people.length })}
+              </button>
+            </>
           )}
           <table>
             <thead>

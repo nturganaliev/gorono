@@ -2,7 +2,7 @@ from datetime import datetime
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import Base64Bytes, BaseModel, Field, model_validator
 
 from app.models.enums import SCHOOLLESS_ROLES, Locale, MembershipStatus, Role, UserStatus
 from app.schemas.common import (
@@ -180,8 +180,28 @@ class ImportInput(Input):
     people: Annotated[list[InvitationInput], Field(min_length=1, max_length=MAX_IMPORT)]
 
 
+class PasswordedImportInput(ImportInput):
+    change_at_login: bool = True
+
+
 class Imported(BaseModel):
     invited: int
+
+
+class PersonPassword(BaseModel):
+    name: str
+    role: Role
+    school: PublicSchool | None
+    email: str
+    locale: Locale
+    password: str
+
+
+class TemporaryPasswords(BaseModel):
+    """Shown once: only the hashes are stored."""
+
+    people: list[PersonPassword]
+    file: Base64Bytes  # the same list for Excel
 
 
 class AuditEventOut(Output):

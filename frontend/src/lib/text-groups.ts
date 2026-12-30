@@ -56,12 +56,17 @@ export const GROUPS = [
     icon: "surveys",
     parts: [
       { title: "Surveys.title", holds: ["Surveys."] },
+      { title: "Categories.title", holds: ["Categories."] },
       { title: "Texts.parts.editor", holds: ["Editor."] },
       { title: "Texts.parts.problems", holds: ["Problems."] },
+      { title: "QuestionImport.title", holds: ["QuestionImport."] },
       { title: "Assign.title", holds: ["Assign."] },
+      { title: "Assign.publicLink", holds: ["Public."] },
       {
         title: "Texts.parts.kinds",
         holds: [
+          "AssessmentType.",
+          "Review.",
           "QuestionType.",
           "Scale.",
           "SurveyKind.",
@@ -78,7 +83,7 @@ export const GROUPS = [
     icon: "users",
     parts: [
       { title: "Users.title", holds: ["Users."] },
-      { title: "Nav.import", holds: ["Import."] },
+      { title: "Nav.import", holds: ["Import.", "Passwords."] },
       { title: "Texts.parts.roles", holds: ["Roles.", "UserStatus."] },
     ],
   },

@@ -1,27 +1,36 @@
 """Included in the admin router, which admits only active Gorono administrators."""
 
+from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Body, Response
 from sqlalchemy import select
 
 from app.api.deps import Admin, DbSession
+from app.api.v1.admin_results import MEDIA_TYPES
 from app.core.errors import AppError
 from app.models import Survey, SurveyVersion
+from app.models.enums import Locale
+from app.schemas.results import ExportFormat
 from app.schemas.survey import (
     CopyInput,
     Line,
+    QuestionCheck,
+    QuestionsImported,
     RevisionInput,
-    SurveyInput,
+    RowState,
+    SurveyCreate,
     SurveyListItem,
     SurveyOut,
     SurveySummary,
     SurveyUpdate,
     VersionOut,
 )
-from app.services import surveys
+from app.services import question_import, surveys
 
 router = APIRouter(prefix="/surveys", tags=["surveys"])
+
+ExcelFile = Annotated[bytes, Body(media_type="application/octet-stream")]
 
 
 @router.get("")
@@ -39,7 +48,7 @@ def list_surveys(session: DbSession) -> list[SurveyListItem]:
 
 
 @router.post("", status_code=201)
-def create_survey(data: SurveyInput, session: DbSession, admin: Admin) -> SurveyOut:
+def create_survey(data: SurveyCreate, session: DbSession, admin: Admin) -> SurveyOut:
     return SurveyOut.model_validate(surveys.create(session, admin, data))
 
 
@@ -66,6 +75,43 @@ def delete_survey(survey_id: UUID, session: DbSession, admin: Admin) -> None:
 @router.post("/{survey_id}/copy", status_code=201)
 def copy_survey(survey_id: UUID, data: CopyInput, session: DbSession, admin: Admin) -> SurveyOut:
     return SurveyOut.model_validate(surveys.copy(session, admin, survey_id, data.code))
+
+
+@router.get("/{survey_id}/questions/template", response_class=Response)
+def question_template(survey_id: UUID, session: DbSession, locale: Locale = Locale.ru) -> Response:
+    return Response(
+        question_import.template(session, survey_id, locale),
+        media_type=MEDIA_TYPES[ExportFormat.XLSX],
+    )
+
+
+@router.post("/{survey_id}/questions/check")
+def check_questions(
+    survey_id: UUID, file: ExcelFile, session: DbSession, with_points: bool = True
+) -> QuestionCheck:
+    return question_import.check(session, survey_id, file, with_points=with_points)
+
+
+@router.post("/{survey_id}/questions/import", status_code=201)
+def import_questions(
+    survey_id: UUID,
+    file: ExcelFile,
+    digest: str,
+    revision: int,
+    session: DbSession,
+    admin: Admin,
+    with_points: bool = True,
+) -> QuestionsImported:
+    survey, rows = question_import.confirm(
+        session, admin, survey_id, file, digest, revision, with_points=with_points
+    )
+    skipped = sum(row.state == RowState.DUPLICATE for row in rows)
+    return QuestionsImported(
+        survey=SurveyOut.model_validate(survey),
+        total=len(rows),
+        imported=len(rows) - skipped,
+        skipped=skipped,
+    )
 
 
 @router.post("/{survey_id}/publish")

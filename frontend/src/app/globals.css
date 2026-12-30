@@ -808,6 +808,16 @@ select {
   color: var(--error);
 }
 
+.right {
+  color: var(--ok);
+}
+
+.point-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(6rem, 1fr));
+  gap: 0 0.75rem;
+}
+
 .message {
   display: flex;
   gap: 0.75rem;
@@ -985,6 +995,16 @@ dialog {
   color: inherit;
 }
 
+dialog:has(.wide) {
+  width: min(52rem, calc(100vw - 2rem));
+}
+
+.letters {
+  margin: 0.25rem 0 0;
+  padding-left: 1.5rem;
+  list-style: upper-alpha;
+}
+
 dialog::backdrop {
   background: rgb(23 38 58 / 50%);
 }
@@ -1066,6 +1086,7 @@ fieldset .checkbox {
 }
 
 .translations {
+  align-items: start;
   display: grid;
   flex: 1;
   grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr));
@@ -1112,7 +1133,61 @@ fieldset .checkbox {
   align-items: end;
 }
 
-.option .actions {
+.muted {
+  color: var(--muted);
+  font-weight: 400;
+}
+
+.moment {
+  margin-bottom: 1rem;
+}
+
+.moment > div {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.75rem;
+}
+
+/* In sight wherever in a long survey the person is. */
+.time-up {
+  position: sticky;
+  bottom: 0.75rem;
+  z-index: 1;
+}
+
+.moment .field {
+  margin-bottom: 0.25rem;
+}
+
+.copy-link {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  margin: 0.375rem 0;
+}
+
+.copy-link input {
+  flex: 1;
+  min-width: 0;
+  padding: 0.375rem 0.625rem;
+  font-size: 0.875rem;
+}
+
+.option .points {
+  width: 5rem;
+}
+
+.option .translations {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+}
+
+.checkbox span > small {
+  display: block;
+  color: var(--muted);
+}
+
+.option .actions,
+.option .correct {
   margin-bottom: 1.25rem;
 }
 
@@ -1268,6 +1343,11 @@ fieldset .checkbox input {
 .totals dd {
   font-size: 1.75rem;
   font-weight: 700;
+}
+
+/* A whole row, so that it does not stand alone under the four counts. */
+.totals > .average {
+  grid-column: 1 / -1;
 }
 
 .totals .detail {
@@ -2198,7 +2278,13 @@ button.link:hover:enabled {
   padding-top: 1rem;
 }
 
-.answers > p:first-child {
+.answers > h2 {
+  margin: 0;
+  padding: 0 1.25rem 0.25rem;
+}
+
+.answers > p:first-child,
+.answers > h2 + p {
   padding-bottom: 0.5rem;
   color: var(--muted);
 }

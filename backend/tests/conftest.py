@@ -93,9 +93,9 @@ def world(migrated_url: str, monkeypatch: pytest.MonkeyPatch) -> Iterator[World]
         tables = ", ".join(
             table.name
             for table in Base.metadata.sorted_tables
-            if table.name not in ("places", "school_locations")
+            if table.name not in ("places", "school_locations", "survey_categories")
         )
-        # Places come with the migrations.
+        # These come with the migrations.
         connection.execute(text(f"TRUNCATE {tables}"))
     redis = get_redis()
     for key in redis.scan_iter("ratelimit:test:*"):

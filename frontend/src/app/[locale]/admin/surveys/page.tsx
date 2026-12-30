@@ -11,6 +11,7 @@ import { Pill } from "@/components/pill";
 import { CreateDialog } from "@/components/survey/create-dialog";
 import { Link, useRouter } from "@/i18n/navigation";
 import { apiFetch } from "@/lib/api";
+import { categoryName } from "@/lib/categories";
 import { usePaged } from "@/lib/paging";
 import { anyText, type Survey, type SurveySummary } from "@/lib/survey";
 import { useApi } from "@/lib/use-api";
@@ -71,7 +72,19 @@ export default function SurveysPage() {
                       </>
                     )}
                   </td>
-                  <td>{t(`SurveyKind.${survey.kind}`)}</td>
+                  <td>
+                    {survey.assessment_type === "TEST" && (
+                      <div>
+                        <strong>{t("AssessmentType.TEST")}</strong>
+                      </div>
+                    )}
+                    {survey.category && (
+                      <div>
+                        <strong>{categoryName(survey.category, locale)}</strong>
+                      </div>
+                    )}
+                    {t(`SurveyKind.${survey.kind}`)}
+                  </td>
                   <td>{t(`Anonymity.${survey.anonymity_mode}`)}</td>
                   <td>
                     <Pill state={survey.status}>{t(`SurveyStatus.${survey.status}`)}</Pill>

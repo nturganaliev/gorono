@@ -1,6 +1,7 @@
 """Who has answered, for Gorono and for school leaders.
 
-This module must never read `responses.answers` or `anonymous_responses`.
+This module must never read `responses.answers` or `anonymous_responses`. How many answers
+came through a public link is counted in `repositories/public_answers.py`.
 """
 
 from uuid import UUID
@@ -28,6 +29,7 @@ from app.models.enums import (
     SurveyStatus,
     UserStatus,
 )
+from app.repositories import public_answers
 from app.schemas.organization import PublicSchool
 from app.schemas.progress import (
     AssignmentPeople,
@@ -201,15 +203,18 @@ def overview(session: Session) -> Overview:
         .where(current)
         .order_by(SurveyAssignment.due_at.nulls_last(), SurveyAssignment.id)
     )
+    rows = found.all()
+    public = public_answers.counts(session, [row[0].id for row in rows])
     surveys = [
         CurrentSurvey(
-            **dict(_describe(row[0], row.total or 0, row.done or 0)),
+            **dict(_describe(row[0], row.total or 0, row.done or public.get(row[0].id, 0))),
+            channel=row[0].channel,
             survey_id=row[0].version.survey_id,
             opens_at=row[0].opens_at,
             schools=row.schools or 0,
             roles=[role for role in Role if role in (row.roles or [])],
         )
-        for row in found
+        for row in rows
     ]
     was_assigned = exists().where(
         SurveyVersion.survey_id == Survey.id, SurveyAssignment.survey_version_id == SurveyVersion.id

@@ -8,6 +8,7 @@ import { fullName, schoolName, type Page } from "@/lib/types";
 import { useApi } from "@/lib/use-api";
 import { LoadState } from "../load-state";
 import { Pager } from "../pager";
+import { ScoreText } from "./score-text";
 
 type Props = {
   path: string;
@@ -34,6 +35,7 @@ export function PeopleAnswers({ path, filter, busy, onOpen }: Props) {
         {t("Results.noPeople")}
       </p>
     );
+  const scored = data.items.some(({ score }) => score);
   return (
     <>
       <table>
@@ -42,6 +44,7 @@ export function PeopleAnswers({ path, filter, busy, onOpen }: Props) {
             <th scope="col">{t("Users.name")}</th>
             <th scope="col">{t("Fields.role")}</th>
             <th scope="col">{t("Results.sentAt")}</th>
+            {scored && <th scope="col">{t("Results.score")}</th>}
             <th scope="col">{t("Users.actions")}</th>
           </tr>
         </thead>
@@ -50,7 +53,7 @@ export function PeopleAnswers({ path, filter, busy, onOpen }: Props) {
             <tr key={row.id}>
               <td>{fullName(row)}</td>
               <td>
-                {t(`Roles.${row.role}`)}
+                {row.role ? t(`Roles.${row.role}`) : t("Assign.publicLink")}
                 {row.school && (
                   <>
                     <br />
@@ -67,6 +70,17 @@ export function PeopleAnswers({ path, filter, busy, onOpen }: Props) {
                   </>
                 )}
               </td>
+              {scored && (
+                <td data-label={t("Results.score")}>
+                  <ScoreText score={row.score} />
+                  {row.counted === false && (
+                    <>
+                      <br />
+                      <small className="muted">{t("Results.counted")}</small>
+                    </>
+                  )}
+                </td>
+              )}
               <td>
                 <button
                   type="button"

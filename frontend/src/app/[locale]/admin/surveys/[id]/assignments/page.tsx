@@ -4,14 +4,17 @@ import { useLocale, useTranslations } from "next-intl";
 import { useParams } from "next/navigation";
 import { useState } from "react";
 import { AssignForm } from "@/components/assignment/assign-form";
+import { CopyLink } from "@/components/assignment/copy-link";
+import { MomentFields, momentFrom } from "@/components/assignment/moment-fields";
+import { LimitField, limitFrom, PublicLinkForm } from "@/components/assignment/public-link-form";
 import { Dialog } from "@/components/dialog";
-import { ErrorMessage, Field, Form, useAction } from "@/components/form";
+import { ErrorMessage, Form, useAction } from "@/components/form";
 import { LoadState } from "@/components/load-state";
 import { Pill } from "@/components/pill";
 import { Link } from "@/i18n/navigation";
 import { apiFetch } from "@/lib/api";
-import type { Assignment, AssignmentStatus } from "@/lib/assignment";
-import { dateValue, endOfDay, formatDateTime } from "@/lib/format";
+import type { Assignment, AssignmentStatus, Channel } from "@/lib/assignment";
+import { formatDateTime } from "@/lib/format";
 import { counts } from "@/lib/progress";
 import { anyText, type Survey } from "@/lib/survey";
 import { schoolName, type School } from "@/lib/types";
@@ -29,11 +32,21 @@ export default function AssignmentsPage() {
   const schools = useApi<School[]>("/admin/schools");
   const list = useApi<Assignment[]>(`/admin/assignments?survey_id=${id}`);
   const [open, setOpen] = useState<Open | null>(null);
+  const [channel, setChannel] = useState<Channel>("ACCOUNTS");
   const { busy, error, run } = useAction();
 
-  async function update(assignment: Assignment, status: AssignmentStatus, due_at: string | null) {
+  /** What is left out stays as it is. */
+  async function update(
+    assignment: Assignment,
+    status: AssignmentStatus,
+    changes: {
+      opens_at?: string | null;
+      due_at?: string | null;
+      response_limit?: number | null;
+    } = {},
+  ) {
     const path = `/admin/assignments/${assignment.id}`;
-    await apiFetch(path, { method: "PUT", body: { status, due_at } });
+    await apiFetch(path, { method: "PUT", body: { status, ...changes } });
     if (status === assignment.status) toast("dueChanged");
     else toast(({ ACTIVE: "resumed", PAUSED: "paused", CLOSED: "closed" } as const)[status]);
     setOpen(null);
@@ -97,8 +110,15 @@ export default function AssignmentsPage() {
             {list.data.map((item) => (
               <tr key={item.id}>
                 <td>
-                  {audience(item)}
-                  <br />
+                  {item.public_url ? (
+                    <>
+                      {t("Assign.publicLink")}
+                      {item.status !== "CLOSED" && <CopyLink url={item.public_url} />}
+                    </>
+                  ) : (
+                    audience(item)
+                  )}
+                  {(!item.public_url || item.status === "CLOSED") && <br />}
                   {t("Surveys.version", { number: item.version_number })}
                 </td>
                 <td data-label={t("Assign.dates")}>
@@ -106,14 +126,23 @@ export default function AssignmentsPage() {
                   {item.due_at ? formatDateTime(item.due_at) : t("Assign.noDue")}
                 </td>
                 <td data-label={t("Assign.done")}>
-                  {item.recipients > 0 ? (
+                  {item.channel === "PUBLIC" ? (
+                    item.response_limit ? (
+                      t("Assign.answersOf", {
+                        submitted: item.submitted,
+                        limit: item.response_limit,
+                      })
+                    ) : (
+                      item.submitted
+                    )
+                  ) : item.recipients > 0 ? (
                     <Link href={`/admin/surveys/${id}/assignments/${item.id}`}>
                       {t("Assign.doneOf", counts(item))}
                     </Link>
                   ) : (
                     t("Assign.doneOf", counts(item))
                   )}
-                  {item.recipients > 0 && (
+                  {(item.recipients > 0 || item.channel === "PUBLIC") && (
                     <>
                       <br />
                       <Link href={`/admin/results/${item.id}`}>{t("Results.link")}</Link>
@@ -121,7 +150,13 @@ export default function AssignmentsPage() {
                   )}
                 </td>
                 <td>
-                  <Pill state={item.status}>{t(`AssignmentStatus.${item.status}`)}</Pill>
+                  {item.status === "ACTIVE" && (!item.started || item.ended) ? (
+                    <Pill state={item.ended ? "CLOSED" : "planned"}>
+                      {t(item.ended ? "Assign.ended" : "Assign.notStarted")}
+                    </Pill>
+                  ) : (
+                    <Pill state={item.status}>{t(`AssignmentStatus.${item.status}`)}</Pill>
+                  )}
                   {item.status !== "CLOSED" && (
                     <div className="actions">
                       <button
@@ -130,20 +165,18 @@ export default function AssignmentsPage() {
                         disabled={busy}
                         onClick={() => {
                           const next = item.status === "ACTIVE" ? "PAUSED" : "ACTIVE";
-                          void run(() => update(item, next, item.due_at));
+                          void run(() => update(item, next));
                         }}
                       >
                         {item.status === "ACTIVE" ? t("Assign.pause") : t("Assign.resume")}
                       </button>
-                      {survey.data?.kind === "PERIODIC" && (
-                        <button
-                          type="button"
-                          className="secondary small"
-                          onClick={() => setOpen({ assignment: item, action: "due" })}
-                        >
-                          {t("Assign.changeDue")}
-                        </button>
-                      )}
+                      <button
+                        type="button"
+                        className="secondary small"
+                        onClick={() => setOpen({ assignment: item, action: "due" })}
+                      >
+                        {t("Assign.changeDue")}
+                      </button>
                       <button
                         type="button"
                         className="secondary small"
@@ -161,12 +194,41 @@ export default function AssignmentsPage() {
       )}
 
       {survey.data.status === "PUBLISHED" ? (
-        <AssignForm
-          key={list.data.length}
-          survey={survey.data}
-          schools={schools.data}
-          onCreated={list.reload}
-        />
+        <section className="panel">
+          <h2>{t("Assign.new")}</h2>
+          {survey.data.assessment_type === "SURVEY" && (
+            <div className="actions" role="group" aria-label={t("Assign.audience")}>
+              {(["ACCOUNTS", "PUBLIC"] as const).map((value) => (
+                <button
+                  key={value}
+                  type="button"
+                  className="secondary"
+                  aria-pressed={value === channel}
+                  onClick={() => setChannel(value)}
+                >
+                  {t(`Assign.${value}`)}
+                </button>
+              ))}
+            </div>
+          )}
+          {channel === "PUBLIC" ? (
+            <PublicLinkForm
+              key={list.data.length}
+              survey={survey.data}
+              onCreated={() => {
+                list.reload();
+                window.scrollTo(0, 0);
+              }}
+            />
+          ) : (
+            <AssignForm
+              key={list.data.length}
+              survey={survey.data}
+              schools={schools.data}
+              onCreated={list.reload}
+            />
+          )}
+        </section>
       ) : (
         <Message tone="info">{t("Assign.notPublished")}</Message>
       )}
@@ -178,11 +240,15 @@ export default function AssignmentsPage() {
         >
           <Form
             submit={open.action === "close" ? t("Assign.close") : t("Common.save")}
-            onSubmit={({ due = "" }) =>
-              open.action === "close"
-                ? update(open.assignment, "CLOSED", open.assignment.due_at)
-                : update(open.assignment, open.assignment.status, endOfDay(due))
-            }
+            onSubmit={(values) => {
+              const { assignment } = open;
+              if (open.action === "close") return update(assignment, "CLOSED");
+              return update(assignment, assignment.status, {
+                opens_at: momentFrom(values, "opens", assignment.opens_at),
+                due_at: momentFrom(values, "due", assignment.due_at),
+                ...(assignment.channel === "PUBLIC" && { response_limit: limitFrom(values) }),
+              });
+            }}
             actions={
               <button type="button" className="secondary" onClick={() => setOpen(null)}>
                 {t("Common.cancel")}
@@ -190,15 +256,24 @@ export default function AssignmentsPage() {
             }
           >
             {open.action === "close" ? (
-              <p>{t("Assign.closeText")}</p>
+              <p>{t(open.assignment.public_url ? "Assign.closeLinkText" : "Assign.closeText")}</p>
             ) : (
-              <Field
-                name="due"
-                type="date"
-                label={t("Assign.due")}
-                hint={t("Assign.dueHint")}
-                defaultValue={dateValue(open.assignment.due_at)}
-              />
+              <>
+                <MomentFields
+                  name="opens"
+                  hint={t(open.assignment.started ? "Assign.opensFixed" : "Assign.opensHint")}
+                  value={open.assignment.opens_at}
+                  disabled={open.assignment.started}
+                />
+                <MomentFields
+                  name="due"
+                  hint={t("Assign.dueHint")}
+                  value={open.assignment.due_at}
+                />
+                {open.assignment.channel === "PUBLIC" && (
+                  <LimitField value={open.assignment.response_limit} />
+                )}
+              </>
             )}
           </Form>
         </Dialog>

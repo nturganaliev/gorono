@@ -228,6 +228,18 @@ def test_login_is_rate_limited_per_account(world: World) -> None:
     assert other.status_code == 401
 
 
+def test_login_is_rate_limited_per_address(world: World, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("app.api.v1.auth.LOGINS", 3)
+    client = world.client()
+    codes = [
+        client.post(
+            f"{API}/auth/login", json={"email": f"p{number}@example.org", "password": "wrong"}
+        ).status_code
+        for number in range(4)
+    ]
+    assert codes == [401] * 3 + [429]
+
+
 def test_login_refuses_to_run_without_rate_limits(
     world: World, monkeypatch: pytest.MonkeyPatch
 ) -> None:

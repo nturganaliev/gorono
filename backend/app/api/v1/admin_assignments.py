@@ -13,6 +13,7 @@ from app.schemas.assignment import (
     AssignmentUpdate,
     AudienceInput,
     AudienceSize,
+    PublicLinkInput,
 )
 from app.schemas.progress import AssignmentPeople, Reminded, SchoolProgress
 from app.services import assignments, dashboards, notifications, progress
@@ -28,6 +29,12 @@ def list_assignments(survey_id: UUID, session: DbSession) -> list[AssignmentOut]
 @router.post("", status_code=201)
 def create_assignment(data: AssignmentInput, session: DbSession, admin: Admin) -> AssignmentOut:
     return assignments.create(session, admin, data)
+
+
+@router.post("/public", status_code=201)
+def create_public_link(data: PublicLinkInput, session: DbSession, admin: Admin) -> AssignmentOut:
+    """A link through which anybody may answer without an account."""
+    return assignments.create_public(session, admin, data)
 
 
 @router.post("/audience")

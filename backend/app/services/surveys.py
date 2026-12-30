@@ -1,6 +1,7 @@
 """Survey drafts and their immutable published versions."""
 
-from uuid import UUID
+from typing import Any
+from uuid import UUID, uuid4
 
 from sqlalchemy import delete as delete_from
 from sqlalchemy import exists, or_, select
@@ -9,19 +10,36 @@ from sqlalchemy.orm import Session
 
 from app.core.errors import AppError
 from app.models import (
+    AnonymousResponse,
     AssignmentRecipient,
     AssignmentTarget,
     EmailDelivery,
     Notification,
+    PublicResponse,
     Survey,
     SurveyAssignment,
     SurveyResponse,
     SurveyVersion,
     User,
 )
-from app.models.enums import SurveyStatus
-from app.schemas.survey import SurveyContent, SurveyInput, SurveyUpdate, problems
-from app.services import assignments, audit
+from app.models.enums import AnonymityMode, AssessmentType, SurveyStatus
+from app.schemas.survey import (
+    MAX_QUESTIONS,
+    MAX_SECTIONS,
+    Line,
+    Marking,
+    Question,
+    Section,
+    SurveyContent,
+    SurveyCreate,
+    SurveyInput,
+    SurveyUpdate,
+    markable,
+    marking_problems,
+    problems,
+)
+from app.services import assignments, audit, categories
+from app.services.spreadsheet import key
 
 
 def _record(
@@ -44,7 +62,7 @@ def _locked(session: Session, survey_id: UUID) -> Survey:
     return survey
 
 
-def _editable(session: Session, survey_id: UUID, revision: int) -> Survey:
+def editable(session: Session, survey_id: UUID, revision: int) -> Survey:
     survey = _locked(session, survey_id)
     if survey.status == SurveyStatus.ARCHIVED:
         raise AppError(409, "survey_archived", "Restore the survey first")
@@ -53,9 +71,41 @@ def _editable(session: Session, survey_id: UUID, revision: int) -> Survey:
     return survey
 
 
-def create(session: Session, actor: User, data: SurveyInput) -> Survey:
+def _marking(type_: AssessmentType, data: SurveyInput, current: Marking) -> dict[str, Any]:
+    """What to store. Surveys have no correct answers, tests no points for single options."""
+    if type_ == AssessmentType.TEST and data.anonymity_mode == AnonymityMode.ANONYMOUS:
+        raise AppError(422, "test_anonymous", "A test cannot be anonymous")
+    allowed = markable(type_, data.content)
+    if data.marking is None:
+        marking = current.model_copy(
+            update={
+                "points": {id_: n for id_, n in current.points.items() if id_ in allowed},
+                "correct": current.correct & allowed,
+            }
+        )
+    else:
+        marking = data.marking
+        if type_ == AssessmentType.TEST:
+            foreign = bool(marking.points)
+        else:
+            foreign = marking != Marking(points=marking.points)
+        if foreign or not marking.points.keys() | marking.correct <= allowed:
+            raise AppError(422, "marking_invalid", "The scores do not fit these questions")
+    return marking.model_dump(mode="json", exclude_defaults=True)
+
+
+def _refuse_category(type_: AssessmentType, data: SurveyInput) -> None:
+    if type_ == AssessmentType.TEST and data.category_id:
+        raise AppError(422, "test_category", "Only surveys have categories")
+
+
+def create(session: Session, actor: User, data: SurveyCreate) -> Survey:
+    _refuse_category(data.assessment_type, data)
     survey = Survey(
+        category=categories.chosen(session, data.category_id),
         code=data.code,
+        assessment_type=data.assessment_type,
+        marking=_marking(data.assessment_type, data, Marking()),
         kind=data.kind,
         anonymity_mode=data.anonymity_mode,
         draft=data.content.model_dump(mode="json"),
@@ -75,6 +125,9 @@ def copy(session: Session, actor: User, survey_id: UUID, code: str) -> Survey:
         raise AppError(404, "not_found", "Survey not found")
     survey = Survey(
         code=code,
+        assessment_type=source.assessment_type,
+        category_id=source.category_id,
+        marking=source.marking,
         kind=source.kind,
         anonymity_mode=source.anonymity_mode,
         draft=source.draft,
@@ -88,7 +141,11 @@ def copy(session: Session, actor: User, survey_id: UUID, code: str) -> Survey:
 
 
 def update(session: Session, actor: User, survey_id: UUID, data: SurveyUpdate) -> Survey:
-    survey = _editable(session, survey_id, data.revision)
+    survey = editable(session, survey_id, data.revision)
+    survey.marking = _marking(survey.assessment_type, data, Marking.model_validate(survey.marking))
+    _refuse_category(survey.assessment_type, data)
+    if "category_id" in data.model_fields_set:
+        survey.category = categories.chosen(session, data.category_id, survey.category)
     survey.code = data.code
     survey.kind = data.kind
     survey.anonymity_mode = data.anonymity_mode
@@ -100,11 +157,60 @@ def update(session: Session, actor: User, survey_id: UUID, data: SurveyUpdate) -
     return survey
 
 
+def add_questions(
+    session: Session,
+    actor: User,
+    survey: Survey,
+    questions: list[tuple[Line | None, Question]],
+    marking: Marking,
+) -> None:
+    """Into the draft that `editable` has locked, each at the end of the section with its title.
+
+    Without a title: at the end of the survey.
+    """
+    content = SurveyContent.model_validate(survey.draft)
+    sections = content.sections
+
+    def normal(title: Line) -> tuple[str, ...]:
+        return tuple(key(getattr(title, language)) for language in content.languages)
+
+    together: dict[tuple[str, ...] | None, tuple[Line | None, list[Question]]] = {}
+    for title, question in questions:
+        together.setdefault(normal(title) if title else None, (title, []))[1].append(question)
+    for name, (title, added) in together.items():
+        if title:
+            target = next((s for s in reversed(sections) if normal(s.title) == name), None)
+            if not target:
+                # A new survey has one empty section, which must not stay behind.
+                target = next((s for s in sections if s == Section(id=s.id)), None)
+                if target:
+                    target.title = title
+        else:
+            target = sections[-1] if sections else None
+        if not target or len(target.questions) + len(added) > MAX_QUESTIONS:
+            if len(sections) >= MAX_SECTIONS:
+                raise AppError(422, "import_no_room", "The survey has too many sections")
+            target = Section(id=uuid4(), title=title or Line())
+            sections.append(target)
+        target.questions += added
+    old = Marking.model_validate(survey.marking)
+    survey.draft = content.model_dump(mode="json")
+    survey.marking = old.model_copy(
+        update={"points": old.points | marking.points, "correct": old.correct | marking.correct}
+    ).model_dump(mode="json", exclude_defaults=True)
+    survey.revision += 1
+    _record(session, actor, survey, "survey.questions_imported", count=len(questions))
+    session.commit()
+
+
 def publish(session: Session, actor: User, survey_id: UUID, revision: int) -> Survey:
-    survey = _editable(session, survey_id, revision)
+    survey = editable(session, survey_id, revision)
     if survey.published_revision == survey.revision:
         raise AppError(409, "nothing_to_publish", "The latest changes are already published")
-    found = problems(SurveyContent.model_validate(survey.draft))
+    content = SurveyContent.model_validate(survey.draft)
+    found = problems(content) + marking_problems(
+        survey.assessment_type, content, Marking.model_validate(survey.marking)
+    )
     if found:
         raise AppError(
             422,
@@ -120,6 +226,7 @@ def publish(session: Session, actor: User, survey_id: UUID, revision: int) -> Su
             version_number=number,
             anonymity_mode=survey.anonymity_mode,
             content=survey.draft,
+            marking=survey.marking,
             published_by=actor.id,
         )
     )
@@ -132,6 +239,10 @@ def publish(session: Session, actor: User, survey_id: UUID, revision: int) -> Su
 
 def answered(session: Session, survey_id: UUID | None = None) -> set[UUID]:
     """Surveys, or this one if it is, that anybody has answered or started to answer."""
+    public = (
+        exists().where(PublicResponse.assignment_id == SurveyAssignment.id),
+        exists().where(AnonymousResponse.assignment_id == SurveyAssignment.id),
+    )
     started = exists().where(
         SurveyResponse.assignment_id == AssignmentRecipient.assignment_id,
         SurveyResponse.user_id == AssignmentRecipient.user_id,
@@ -139,8 +250,8 @@ def answered(session: Session, survey_id: UUID | None = None) -> set[UUID]:
     query = (
         select(SurveyVersion.survey_id)
         .join(SurveyAssignment, SurveyAssignment.survey_version_id == SurveyVersion.id)
-        .join(AssignmentRecipient, AssignmentRecipient.assignment_id == SurveyAssignment.id)
-        .where(or_(AssignmentRecipient.attempts_used > 0, started))
+        .outerjoin(AssignmentRecipient, AssignmentRecipient.assignment_id == SurveyAssignment.id)
+        .where(or_(AssignmentRecipient.attempts_used > 0, started, *public))
         .distinct()
     )
     if survey_id:

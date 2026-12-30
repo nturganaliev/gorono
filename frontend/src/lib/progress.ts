@@ -1,5 +1,5 @@
 import type messages from "../../messages/ru.json";
-import type { AssignmentStatus } from "./assignment";
+import type { AssignmentStatus, Channel } from "./assignment";
 import type { SurveySettings, Text } from "./survey";
 import type { PublicSchool, Role } from "./types";
 
@@ -34,6 +34,7 @@ export type SchoolProgress = Counts & { school: PublicSchool | null };
 export type CurrentSurvey = AssignmentProgress & {
   survey_id: string;
   opens_at: string;
+  channel: Channel;
   schools: number;
   roles: Role[];
 };

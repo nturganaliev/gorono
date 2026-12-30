@@ -53,10 +53,12 @@ type Props = {
   onChange?: (questionId: string, value: string | string[]) => void;
   /** What to say next to a question. */
   errors?: Record<string, string>;
+  /** The correct options of a test, shown together with what was chosen. */
+  correct?: string[] | null;
 };
 
 /** The survey as a respondent sees it. */
-export function SurveyForm({ content, language, answers, onChange, errors = {} }: Props) {
+export function SurveyForm({ content, language, answers, onChange, errors = {}, correct }: Props) {
   return (
     <div lang={language} className="survey">
       <h1>{content.title[language]}</h1>
@@ -73,6 +75,7 @@ export function SurveyForm({ content, language, answers, onChange, errors = {} }
                 language={language}
                 answer={answers[question.id]}
                 error={errors[question.id]}
+                correct={correct}
                 onChange={(value) => onChange?.(question.id, value)}
               />
             ))}
@@ -88,10 +91,12 @@ type QuestionProps = {
   language: Language;
   answer: string | string[] | undefined;
   error: string | undefined;
+  correct: string[] | null | undefined;
   onChange: (value: string | string[]) => void;
 };
 
-function QuestionInput({ question, language, answer = "", error, onChange }: QuestionProps) {
+function QuestionInput(props: QuestionProps) {
+  const { question, language, answer = "", error, correct, onChange } = props;
   const t = useTranslations("Editor");
   const id = useId();
   const { type, required, options } = question;
@@ -139,6 +144,9 @@ function QuestionInput({ question, language, answer = "", error, onChange }: Que
               onChange={() => onChange(single ? option.id : toggle(option.id))}
             />
             {option.text[language]}
+            {correct && (
+              <Verdict correct={correct.includes(option.id)} chosen={chosen.includes(option.id)} />
+            )}
           </label>
         ))}
       </fieldset>
@@ -168,6 +176,25 @@ function QuestionInput({ question, language, answer = "", error, onChange }: Que
           ))}
         </select>
       )}
+      {correct && type === "DROPDOWN" && (
+        <p>
+          {options
+            .filter(({ id: value }) => correct.includes(value) || value === answer)
+            .map(({ id: value, text }) => (
+              <span key={value}>
+                {text[language]}
+                <Verdict correct={correct.includes(value)} chosen={value === answer} />{" "}
+              </span>
+            ))}
+        </p>
+      )}
     </div>
   );
+}
+
+/** Next to an option of a finished test. In words, not only in colour. */
+function Verdict({ correct, chosen }: { correct: boolean; chosen: boolean }) {
+  const t = useTranslations("My");
+  if (correct) return <strong className="right"> ✓ {t("correct")}</strong>;
+  return chosen ? <strong className="error"> ✗ {t("mistake")}</strong> : null;
 }

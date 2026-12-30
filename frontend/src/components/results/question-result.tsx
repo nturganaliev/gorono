@@ -1,6 +1,7 @@
 "use client";
 
 import { useLocale, useTranslations } from "next-intl";
+import { formatNumber } from "@/lib/format";
 import { percent, type QuestionResults } from "@/lib/results";
 import { anyText } from "@/lib/survey";
 
@@ -17,12 +18,15 @@ export function QuestionResult({ question }: { question: QuestionResults }) {
 export function QuestionNumbers({ question }: { question: QuestionResults }) {
   const t = useTranslations("Results");
   const locale = useLocale();
-  const { answered, options, texts } = question;
+  const { answered, options, texts, average_points, maximum_points } = question;
   return (
     <>
       <small>
         {t("answered", { count: answered })}
         {question.type === "MULTIPLE_CHOICE" && ` · ${t("multiple")}`}
+        {average_points != null &&
+          maximum_points != null &&
+          ` · ${t("averagePoints", { points: formatNumber(average_points), maximum: maximum_points })}`}
       </small>
       {options.length > 0 && (
         // Every number is written out, so the bars only make them easier to compare.
@@ -41,9 +45,15 @@ export function QuestionNumbers({ question }: { question: QuestionResults }) {
             </tr>
           </thead>
           <tbody>
-            {options.map(({ text, count }, index) => (
+            {options.map(({ text, count, points, correct }, index) => (
               <tr key={index}>
-                <th scope="row">{anyText(text, locale)}</th>
+                <th scope="row">
+                  {anyText(text, locale)}
+                  {correct && <strong className="right"> ✓ {t("correctOption")}</strong>}
+                  {points != null && (
+                    <span className="muted"> · {t("points", { count: points })}</span>
+                  )}
+                </th>
                 <td aria-hidden="true">
                   {count > 0 && (
                     <span className="bar" style={{ width: `${(100 * count) / answered}%` }} />

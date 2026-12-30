@@ -64,17 +64,19 @@ export function AnswersBoard({ results, onCompare }: Props) {
   const t = useTranslations("Results");
   const locale = useLocale();
   const { questions } = results;
-  const bars = questions.filter(isBar);
+  const isTest = results.assessment_type === "TEST";
+  const bars = isTest ? [] : questions.filter(isBar);
   const compared = questions.filter(({ leading }) => leading.length > 0);
   return (
     <>
-      <Main questions={bars} />
+      <Main questions={isTest ? questions : bars} />
+      {isTest && results.responses > 0 && <RightAnswers questions={questions} />}
       {bars.length > 0 && !bars.some(({ scale }) => scale) && (
         <p className="note">
           {t("noScales")} <Link href={`/admin/surveys/${results.survey_id}`}>{t("setScales")}</Link>
         </p>
       )}
-      {grouped(questions, locale).map(({ questions: [first, ...others] }) =>
+      {grouped(isTest ? [] : questions, locale).map(({ questions: [first, ...others] }) =>
         first && isBar(first) ? (
           <Bars key={first.id} questions={[first, ...others]} />
         ) : (
@@ -89,7 +91,9 @@ export function AnswersBoard({ results, onCompare }: Props) {
           )}
         </div>
       )}
-      {!results.earlier.length && compared.length > 0 && <p className="note">{t("noEarlier")}</p>}
+      {!results.earlier.length && compared.length > 0 && (
+        <p className="note">{t(isTest ? "testNoEarlier" : "noEarlier")}</p>
+      )}
     </>
   );
 }
@@ -99,7 +103,7 @@ function Main({ questions }: { questions: QuestionResults[] }) {
   const t = useTranslations("Results");
   const locale = useLocale();
   const ranked = questions
-    .filter(({ scale }) => scale)
+    .filter(({ scale, right }) => scale || right)
     .map((question) => ({ text: anyText(question.text, locale), share: shareOf(question) }))
     .sort((a, b) => a.share - b.share);
   const [worst, best] = [ranked[0], ranked.at(-1)];
@@ -107,13 +111,59 @@ function Main({ questions }: { questions: QuestionResults[] }) {
   return (
     <Message tone="info">
       <strong>{t("mainTitle")}</strong>{" "}
-      {t("main", {
+      {t(questions[0]?.right ? "testMain" : "main", {
         worst: worst.text,
         worstShare: worst.share,
         best: best.text,
         bestShare: best.share,
       })}
     </Message>
+  );
+}
+
+/** One line for each question of a test: how many were right. */
+function RightAnswers({ questions }: { questions: QuestionResults[] }) {
+  const t = useTranslations("Results");
+  const locale = useLocale();
+  return (
+    <section className="card answers">
+      <h2>{t("rightTitle")}</h2>
+      <p>{t("rightText")}</p>
+      {questions.map((question) => {
+        const share = shareOf(question);
+        return (
+          <details key={question.id}>
+            <summary>
+              <h3>{anyText(question.text, locale)}</h3>
+              <span className="parts" aria-hidden="true">
+                {share < 100 && (
+                  <span data-tint="bad-1" style={{ flexGrow: 100 - share }}>
+                    {share <= 94 && 100 - share}
+                  </span>
+                )}
+                {share > 0 && (
+                  <span data-tint="good-2" style={{ flexGrow: share }}>
+                    {share >= 6 && share}
+                  </span>
+                )}
+              </span>
+              <strong className="value">{share}%</strong>
+            </summary>
+            <QuestionNumbers question={question} />
+          </details>
+        );
+      })}
+      <p className="legend">
+        <span>
+          <i data-tint="bad-1" />
+          {t("wrong")}
+        </span>
+        <span>
+          <i data-tint="good-2" />
+          {t("right")}
+        </span>
+      </p>
+    </section>
   );
 }
 
@@ -170,7 +220,7 @@ function Name({ question }: { question: QuestionResults }): ReactNode {
   return (
     <>
       {anyText(question.text, locale)}
-      {!question.scale && lead && (
+      {!question.scale && !question.right && lead && (
         <small>{t("answerIs", { text: anyText(lead.text, locale) })}</small>
       )}
     </>
@@ -186,7 +236,7 @@ function Districts({ results, questions }: { results: Results; questions: Questi
       <div className="card-head">
         <div>
           <h2>{t("districts")}</h2>
-          <p>{t("districtsText")}</p>
+          <p>{t(questions[0]?.right ? "testDistrictsText" : "districtsText")}</p>
         </div>
       </div>
       <HeatTable
@@ -263,7 +313,7 @@ function Changes({ results, questions, onCompare }: ChangesProps) {
           <i data-dot="better" />
           {t("after")}
         </span>
-        {questions.some(({ scale }) => scale) && (
+        {questions.some(({ scale, right }) => scale || right) && (
           <span>
             <i data-dot="worse" />
             {t("worse")}
@@ -277,7 +327,8 @@ function Changes({ results, questions, onCompare }: ChangesProps) {
 
 function Change({ question }: { question: QuestionResults }) {
   const t = useTranslations("Results");
-  const { before, scale } = question;
+  const { before } = question;
+  const hasGood = question.scale || question.right;
   if (!before) {
     return (
       <li>
@@ -294,7 +345,7 @@ function Change({ question }: { question: QuestionResults }) {
   const now = shareOf(question);
   const difference = now - was;
   // Without a scale more is neither better nor worse.
-  const tone = !scale || !difference ? undefined : difference > 0 ? "better" : "worse";
+  const tone = !hasGood || !difference ? undefined : difference > 0 ? "better" : "worse";
   return (
     <li>
       <div>

@@ -94,3 +94,15 @@ export type ImportRow = {
   problems: ImportProblem[];
   person: object | null;
 };
+
+/** Shown once; the file is the same list for Excel, in base64. */
+export type TemporaryPasswords = {
+  people: {
+    name: string;
+    role: Role;
+    school: PublicSchool | null;
+    email: string;
+    password: string;
+  }[];
+  file: string;
+};

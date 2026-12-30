@@ -99,7 +99,11 @@ export async function apiFetch<T>(path: string, options: Options = {}): Promise<
 
 /** Saves a file the API makes. A plain link could not carry the access token. */
 export async function download(path: string, name: string) {
-  const url = URL.createObjectURL(await apiFetch<Blob>(path, { file: true }));
+  save(await apiFetch<Blob>(path, { file: true }), name);
+}
+
+export function save(file: Blob, name: string) {
+  const url = URL.createObjectURL(file);
   const link = document.createElement("a");
   link.href = url;
   link.download = name;

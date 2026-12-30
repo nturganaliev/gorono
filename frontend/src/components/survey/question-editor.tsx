@@ -5,6 +5,7 @@ import { memo } from "react";
 import {
   anyText,
   canHaveScale,
+  hasPoints,
   isChoice,
   moved,
   newOption,
@@ -15,7 +16,7 @@ import {
   type QuestionType,
   type Scale,
 } from "@/lib/survey";
-import { Select } from "../form";
+import { Field, Select } from "../form";
 import { TextFields } from "./text-fields";
 
 export type QuestionAction = "open" | "close" | "up" | "down" | "copy" | "remove";
@@ -26,23 +27,31 @@ type Props = {
   languages: Language[];
   open: boolean;
   invalid: boolean;
+  isTest: boolean;
+  shuffled: boolean;
   onChange: (question: Question) => void;
   onAction: (questionId: string, action: QuestionAction) => void;
 };
 
 /** Memoised: a long survey has thousands of nodes and re-renders on every key press. */
 export const QuestionEditor = memo(function QuestionEditor(props: Props) {
-  const { question, number, languages, open, invalid, onChange, onAction } = props;
+  const { question, number, languages, open, invalid, isTest, shuffled, onChange, onAction } =
+    props;
   const t = useTranslations();
   const locale = useLocale();
   const name = t("Editor.question", { number });
 
   function changeType(type: QuestionType) {
-    const options = !isChoice(type)
+    let options = !isChoice(type)
       ? []
       : question.options.length
         ? question.options
         : [newOption(), newOption()];
+    if (canHaveScale(type)) {
+      // Only one answer can be correct now: the first one stays.
+      const first = options.find(({ correct }) => correct);
+      options = options.map((o) => (o.correct && o !== first ? { ...o, correct: false } : o));
+    }
     const scale = canHaveScale(type) ? question.scale : null;
     onChange({ ...question, type, options, scale });
   }
@@ -89,16 +98,36 @@ export const QuestionEditor = memo(function QuestionEditor(props: Props) {
             value={question.type}
             onChange={(event) => changeType(event.currentTarget.value as QuestionType)}
           >
-            {QUESTION_TYPES.map((type) => (
+            {QUESTION_TYPES.filter((type) => !isTest || isChoice(type)).map((type) => (
               <option key={type} value={type}>
                 {t(`QuestionType.${type}`)}
               </option>
             ))}
           </Select>
           {isChoice(question.type) && (
-            <OptionsEditor question={question} languages={languages} onChange={onChange} />
+            <OptionsEditor
+              question={question}
+              languages={languages}
+              isTest={isTest}
+              onChange={onChange}
+            />
           )}
-          {canHaveScale(question.type) && (
+          {shuffled && isChoice(question.type) && (
+            <label className="checkbox">
+              <input
+                type="checkbox"
+                checked={!!question.keep_order}
+                onChange={(event) =>
+                  onChange({ ...question, keep_order: event.currentTarget.checked })
+                }
+              />
+              <span>
+                {t("Editor.keepOrder")}
+                <small>{t("Editor.keepOrderHint")}</small>
+              </span>
+            </label>
+          )}
+          {!isTest && canHaveScale(question.type) && (
             <Select
               label={t("Editor.scale")}
               hint={t("Editor.scaleHint")}
@@ -138,17 +167,42 @@ export const QuestionEditor = memo(function QuestionEditor(props: Props) {
   );
 });
 
-type OptionsProps = Pick<Props, "question" | "languages" | "onChange">;
+type OptionsProps = Pick<Props, "question" | "languages" | "isTest" | "onChange">;
 
-function OptionsEditor({ question, languages, onChange }: OptionsProps) {
+function OptionsEditor({ question, languages, isTest, onChange }: OptionsProps) {
   const t = useTranslations("Editor");
   const { options } = question;
+  const canScore = !isTest && canHaveScale(question.type);
+  const several = question.type === "MULTIPLE_CHOICE";
+  const scored = canScore && hasPoints(question);
   const set = (next: Question["options"]) => onChange({ ...question, options: next });
 
   return (
     <fieldset>
       <legend>{t("options")}</legend>
-      <small>{t("optionsHint")}</small>
+      <small>
+        {isTest && `${t("correctHint")} `}
+        {t("optionsHint")}
+      </small>
+      {canScore && (
+        <label className="checkbox">
+          <input
+            type="checkbox"
+            checked={scored}
+            onChange={() =>
+              set(
+                options.map(({ id, text }, index) =>
+                  scored ? { id, text } : { id, text, points: index },
+                ),
+              )
+            }
+          />
+          <span>
+            {t("points")}
+            <small>{t("pointsHint")}</small>
+          </span>
+        </label>
+      )}
       {options.map((option, index) => {
         const label = t("option", { number: index + 1 });
         return (
@@ -164,6 +218,44 @@ function OptionsEditor({ question, languages, onChange }: OptionsProps) {
                 return true;
               }}
             />
+            {isTest && (
+              <label className="checkbox correct">
+                <input
+                  type={several ? "checkbox" : "radio"}
+                  name={`correct-${question.id}`}
+                  aria-label={`${t("correct")}: ${label}`}
+                  checked={!!option.correct}
+                  onChange={(event) => {
+                    const correct = event.currentTarget.checked;
+                    set(
+                      options.map((o) =>
+                        o === option ? { ...o, correct } : several ? o : { ...o, correct: false },
+                      ),
+                    );
+                  }}
+                />
+                {t("correct")}
+              </label>
+            )}
+            {scored && (
+              <div className="points">
+                <Field
+                  type="number"
+                  min={0}
+                  max={1000}
+                  step={1}
+                  label={t("optionPoints")}
+                  aria-label={`${t("optionPoints")}: ${label}`}
+                  value={option.points ?? ""}
+                  onChange={(event) => {
+                    const value = event.currentTarget.value;
+                    const points =
+                      value === "" ? null : Math.min(1000, Math.abs(Math.trunc(+value)));
+                    set(options.map((o) => (o === option ? { ...o, points } : o)));
+                  }}
+                />
+              </div>
+            )}
             <div className="actions">
               <button
                 type="button"
@@ -189,7 +281,7 @@ function OptionsEditor({ question, languages, onChange }: OptionsProps) {
       <button
         type="button"
         className="secondary small"
-        onClick={() => set([...options, newOption()])}
+        onClick={() => set([...options, scored ? { ...newOption(), points: null } : newOption()])}
       >
         {t("addOption")}
       </button>

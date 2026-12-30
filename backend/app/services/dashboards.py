@@ -26,7 +26,7 @@ from app.models import (
     SurveyResponse,
     User,
 )
-from app.models.enums import AnonymityMode, MembershipStatus, Role, UserStatus
+from app.models.enums import AnonymityMode, AssignmentChannel, MembershipStatus, Role, UserStatus
 from app.repositories import schools as school_places
 from app.schemas.dashboards import (
     Area,
@@ -63,7 +63,11 @@ def _opened(session: Session) -> list[SurveyAssignment]:
     query = (
         select(SurveyAssignment)
         .options(joinedload(SurveyAssignment.version))
-        .where(SurveyAssignment.opens_at <= now())
+        # Nobody is expected to answer a public link, and it belongs to no school.
+        .where(
+            SurveyAssignment.opens_at <= now(),
+            SurveyAssignment.channel == AssignmentChannel.ACCOUNTS,
+        )
         .order_by(SurveyAssignment.opens_at.desc(), SurveyAssignment.id)
     )
     found = session.scalars(query).all()

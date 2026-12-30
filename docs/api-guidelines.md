@@ -10,6 +10,7 @@
 - Auth: register, verify-email, login, refresh, logout, password/forgot, password/reset, me.
 - Admin schools/users: CRUD schools, list users, approve/reject/suspend, update membership.
 - Surveys: CRUD draft, publish, create version, create assignments.
+- Public link, without login: get survey, submit (`/public/surveys/{code}`, ADR 0020).
 - Respondent: list assignments, get assignment, save draft, submit, own response history.
 - School dashboard: staff list, assignment status.
 - Analytics: overview, survey aggregates, school aggregates, exports.

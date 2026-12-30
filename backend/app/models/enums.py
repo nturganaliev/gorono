@@ -60,6 +60,13 @@ class EmailStatus(StrEnum):
     REFUSED = "REFUSED"  # no such address: trying again is pointless
 
 
+class AssessmentType(StrEnum):
+    """A survey asks for opinions; a test has correct answers (ADR 0015)."""
+
+    SURVEY = "SURVEY"
+    TEST = "TEST"
+
+
 class SurveyKind(StrEnum):
     PERMANENT = "PERMANENT"
     PERIODIC = "PERIODIC"
@@ -74,6 +81,11 @@ class SurveyStatus(StrEnum):
     DRAFT = "DRAFT"
     PUBLISHED = "PUBLISHED"
     ARCHIVED = "ARCHIVED"
+
+
+class AssignmentChannel(StrEnum):
+    ACCOUNTS = "ACCOUNTS"  # chosen people, who sign in
+    PUBLIC = "PUBLIC"  # whoever has the link (ADR 0020)
 
 
 class AssignmentStatus(StrEnum):
