@@ -764,7 +764,9 @@ test("all schools at once also reach those who have no school", async () => {
   HTMLDialogElement.prototype.showModal ??= () => {};
   HTMLDialogElement.prototype.close ??= () => {};
   show(<AssignForm survey={survey} schools={schools} onCreated={() => {}} />);
-  fireEvent.change(screen.getByLabelText(ru.Assign.due), { target: { value: "2095-01-01" } });
+  fireEvent.change(screen.getByLabelText(`${ru.Assign.due}: ${ru.Assign.date}`), {
+    target: { value: "2095-01-01" },
+  });
   const sentAudience = async () => {
     fireEvent.click(screen.getAllByText(ru.Assign.submit, { selector: "[type=submit]" })[0]!);
     await screen.findByText(ru.Assign.confirmTitle);
@@ -806,21 +808,25 @@ test("every survey is given with a start and an end, a permanent one too", async
   HTMLDialogElement.prototype.close ??= () => {};
   show(<AssignForm survey={survey} schools={[]} onCreated={() => {}} />);
   fireEvent.click(screen.getByLabelText(ru.Roles.TEACHER));
-  const opens = screen.getByLabelText(ru.Assign.opens) as HTMLInputElement;
-  const due = screen.getByLabelText(ru.Assign.due) as HTMLInputElement;
+  const field = (name: "opens" | "due", part: "date" | "time") =>
+    screen.getByLabelText(`${ru.Assign[name]}: ${ru.Assign[part]}`) as HTMLInputElement;
+  const opens = field("opens", "date");
+  const due = field("due", "date");
   expect(opens.value).toMatch(/^\d{4}-\d\d-\d\d$/); // today
   expect([opens.required, due.required]).toEqual([true, true]);
   fireEvent.change(opens, { target: { value: "2095-01-01" } });
   expect(due.min).toBe("2095-01-01");
   fireEvent.change(due, { target: { value: "2095-02-01" } });
+  fireEvent.change(field("opens", "time"), { target: { value: "09:30" } });
+  expect(field("due", "time").value).toBe("23:59");
   const submits = () => screen.getAllByText(ru.Assign.submit, { selector: "[type=submit]" });
   fireEvent.click(submits()[0]!);
   await screen.findByText(ru.Assign.confirmTitle);
   fireEvent.click(submits()[1]!);
   await vi.waitFor(() =>
     expect(sent("/admin/assignments")).toMatchObject({
-      opens_at: "2095-01-01T00:00:00+06:00",
-      due_at: "2095-02-01T23:59:59+06:00",
+      opens_at: "2095-01-01T09:30:00+06:00",
+      due_at: "2095-02-01T23:59:00+06:00",
       max_attempts: 1,
     }),
   );

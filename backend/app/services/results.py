@@ -57,6 +57,7 @@ from app.schemas.survey import (
 from app.services import audit
 from app.services.dashboards import districts
 from app.services.option_order import arranged
+from app.services.responses import GRACE
 from app.services.scoring import Scoring
 
 MIN_RESPONDENTS = 5
@@ -408,7 +409,9 @@ def _compare(
     """
     ours = _comparable(SurveyContent.model_validate(assignment.version.content))
     finished = or_(
-        SurveyAssignment.status == AssignmentStatus.CLOSED, SurveyAssignment.due_at <= now()
+        SurveyAssignment.status == AssignmentStatus.CLOSED,
+        # The last answers may still be on their way.
+        SurveyAssignment.due_at <= now() - GRACE,
     )
     earlier = {}
     for summary in _summaries(

@@ -4,6 +4,7 @@ Nothing here writes to the audit log or an ordinary log: for an anonymous survey
 of who submitted and when would help someone work out whose answer is whose (ADR 0005).
 """
 
+from datetime import timedelta
 from uuid import UUID
 
 from sqlalchemy import case, select, update
@@ -34,14 +35,19 @@ from app.services.option_order import Order, arranged, order_for
 MAX_LENGTH = {QuestionType.SHORT_TEXT: 1000, QuestionType.LONG_TEXT: 5000}
 
 
-def _refusal(recipient: AssignmentRecipient) -> AppError | None:
+# Whoever is answering when the time runs out may still send the answer (ADR 0019).
+GRACE = timedelta(minutes=5)
+
+
+def _refusal(recipient: AssignmentRecipient, *, started: bool) -> AppError | None:
     assignment = recipient.assignment
-    if (
-        assignment.status != AssignmentStatus.ACTIVE
-        or assignment.opens_at > now()
-        or (assignment.due_at and assignment.due_at <= now())
-    ):
-        return AppError(409, "assignment_not_open", "This survey is not accepting answers")
+    if assignment.status == AssignmentStatus.PAUSED:
+        return AppError(409, "assignment_paused", "This survey is paused")
+    ends_at = assignment.due_at
+    if ends_at and started:
+        ends_at += GRACE
+    if assignment.status == AssignmentStatus.CLOSED or (ends_at and ends_at <= now()):
+        return AppError(409, "assignment_ended", "This survey has ended")
     if assignment.max_attempts and recipient.attempts_used >= assignment.max_attempts:
         return AppError(409, "attempts_exhausted", "You have already answered this survey")
     return None
@@ -59,7 +65,7 @@ def _summary(recipient: AssignmentRecipient, *, has_draft: bool) -> MyAssignment
         max_attempts=assignment.max_attempts,
         attempts_used=recipient.attempts_used,
         progress=Progress.STARTED if has_draft else progress,
-        can_answer=_refusal(recipient) is None,
+        can_answer=_refusal(recipient, started=has_draft) is None,
     )
 
 
@@ -84,8 +90,12 @@ def mine(session: Session, user: User) -> list[MyAssignment]:
 def _recipient(session: Session, user: User, assignment_id: UUID) -> AssignmentRecipient:
     recipient = session.get(AssignmentRecipient, (assignment_id, user.id))
     # The same answer for "not yours" and "does not exist".
-    if not recipient or recipient.assignment.opens_at > now():
+    if not recipient:
         raise AppError(404, "not_found", "Survey not found")
+    opens_at = recipient.assignment.opens_at
+    if opens_at > now():
+        details = {"opens_at": opens_at.isoformat()}
+        raise AppError(409, "assignment_not_started", "Not started yet", details=details)
     return recipient
 
 
@@ -115,10 +125,13 @@ def detail(session: Session, user: User, assignment_id: UUID) -> MyAssignmentDet
     recipient = _recipient(session, user, assignment_id)
     own = _own(session, recipient)
     draft = next((r for r in own if not r.submitted_at), None)
+    due_at = recipient.assignment.due_at
     return MyAssignmentDetail(
         **_summary(recipient, has_draft=bool(draft)).__dict__,
         content=arranged(_content(recipient), draft.option_order if draft else _order(recipient)),
         draft=draft.answers if draft else {},
+        seconds_left=int((due_at - now()).total_seconds()) if due_at else None,
+        grace_seconds=int(GRACE.total_seconds()),
         responses=[SubmittedResponse.model_validate(r) for r in own if r.submitted_at],
     )
 
@@ -175,7 +188,9 @@ def _start(
         .with_for_update(key_share=True)
     )
     recipient = _recipient(session, user, assignment_id)
-    refusal = _refusal(recipient)
+    # An anonymous answer leaves no trace until it is sent, so whether it was started before
+    # the end is not known. The same rule for all: after the end, the page no longer opens.
+    refusal = _refusal(recipient, started=True)
     if refusal:
         raise refusal
     if data.attempt != recipient.attempts_used + 1:

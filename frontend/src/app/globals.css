@@ -1128,6 +1128,27 @@ fieldset .checkbox {
   font-weight: 400;
 }
 
+.moment {
+  margin-bottom: 1rem;
+}
+
+.moment > div {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.75rem;
+}
+
+/* In sight wherever in a long survey the person is. */
+.time-up {
+  position: sticky;
+  bottom: 0.75rem;
+  z-index: 1;
+}
+
+.moment .field {
+  margin-bottom: 0.25rem;
+}
+
 .option .points {
   width: 5rem;
 }

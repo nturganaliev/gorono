@@ -4,14 +4,15 @@ import { useLocale, useTranslations } from "next-intl";
 import { useParams } from "next/navigation";
 import { useState } from "react";
 import { AssignForm } from "@/components/assignment/assign-form";
+import { MomentFields, momentFrom } from "@/components/assignment/moment-fields";
 import { Dialog } from "@/components/dialog";
-import { ErrorMessage, Field, Form, useAction } from "@/components/form";
+import { ErrorMessage, Form, useAction } from "@/components/form";
 import { LoadState } from "@/components/load-state";
 import { Pill } from "@/components/pill";
 import { Link } from "@/i18n/navigation";
 import { apiFetch } from "@/lib/api";
 import type { Assignment, AssignmentStatus } from "@/lib/assignment";
-import { dateValue, endOfDay, formatDateTime } from "@/lib/format";
+import { formatDateTime } from "@/lib/format";
 import { counts } from "@/lib/progress";
 import { anyText, type Survey } from "@/lib/survey";
 import { schoolName, type School } from "@/lib/types";
@@ -31,9 +32,14 @@ export default function AssignmentsPage() {
   const [open, setOpen] = useState<Open | null>(null);
   const { busy, error, run } = useAction();
 
-  async function update(assignment: Assignment, status: AssignmentStatus, due_at: string | null) {
+  /** Dates that are left out stay as they are. */
+  async function update(
+    assignment: Assignment,
+    status: AssignmentStatus,
+    dates: { opens_at?: string | null; due_at?: string | null } = {},
+  ) {
     const path = `/admin/assignments/${assignment.id}`;
-    await apiFetch(path, { method: "PUT", body: { status, due_at } });
+    await apiFetch(path, { method: "PUT", body: { status, ...dates } });
     if (status === assignment.status) toast("dueChanged");
     else toast(({ ACTIVE: "resumed", PAUSED: "paused", CLOSED: "closed" } as const)[status]);
     setOpen(null);
@@ -121,7 +127,13 @@ export default function AssignmentsPage() {
                   )}
                 </td>
                 <td>
-                  <Pill state={item.status}>{t(`AssignmentStatus.${item.status}`)}</Pill>
+                  {item.status === "ACTIVE" && (!item.started || item.ended) ? (
+                    <Pill state={item.ended ? "CLOSED" : "planned"}>
+                      {t(item.ended ? "Assign.ended" : "Assign.notStarted")}
+                    </Pill>
+                  ) : (
+                    <Pill state={item.status}>{t(`AssignmentStatus.${item.status}`)}</Pill>
+                  )}
                   {item.status !== "CLOSED" && (
                     <div className="actions">
                       <button
@@ -130,7 +142,7 @@ export default function AssignmentsPage() {
                         disabled={busy}
                         onClick={() => {
                           const next = item.status === "ACTIVE" ? "PAUSED" : "ACTIVE";
-                          void run(() => update(item, next, item.due_at));
+                          void run(() => update(item, next));
                         }}
                       >
                         {item.status === "ACTIVE" ? t("Assign.pause") : t("Assign.resume")}
@@ -176,11 +188,14 @@ export default function AssignmentsPage() {
         >
           <Form
             submit={open.action === "close" ? t("Assign.close") : t("Common.save")}
-            onSubmit={({ due = "" }) =>
-              open.action === "close"
-                ? update(open.assignment, "CLOSED", open.assignment.due_at)
-                : update(open.assignment, open.assignment.status, endOfDay(due))
-            }
+            onSubmit={(values) => {
+              const { assignment } = open;
+              if (open.action === "close") return update(assignment, "CLOSED");
+              return update(assignment, assignment.status, {
+                opens_at: momentFrom(values, "opens", assignment.opens_at),
+                due_at: momentFrom(values, "due", assignment.due_at),
+              });
+            }}
             actions={
               <button type="button" className="secondary" onClick={() => setOpen(null)}>
                 {t("Common.cancel")}
@@ -190,14 +205,19 @@ export default function AssignmentsPage() {
             {open.action === "close" ? (
               <p>{t("Assign.closeText")}</p>
             ) : (
-              <Field
-                name="due"
-                type="date"
-                label={t("Assign.due")}
-                hint={t("Assign.dueHint")}
-                defaultValue={dateValue(open.assignment.due_at)}
-                required
-              />
+              <>
+                <MomentFields
+                  name="opens"
+                  hint={t(open.assignment.started ? "Assign.opensFixed" : "Assign.opensHint")}
+                  value={open.assignment.opens_at}
+                  disabled={open.assignment.started}
+                />
+                <MomentFields
+                  name="due"
+                  hint={t("Assign.dueHint")}
+                  value={open.assignment.due_at}
+                />
+              </>
             )}
           </Form>
         </Dialog>

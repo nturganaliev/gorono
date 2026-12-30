@@ -4,7 +4,7 @@ import { useLocale, useTranslations } from "next-intl";
 import { useState, type ReactNode } from "react";
 import { apiFetch } from "@/lib/api";
 import { isWithin, placeLine } from "@/lib/places";
-import { dateValue, endOfDay, startOfDay } from "@/lib/format";
+import { dateValue } from "@/lib/format";
 import type { Survey } from "@/lib/survey";
 import {
   fullName,
@@ -19,6 +19,7 @@ import {
 import { PlaceSelect, usePlaces } from "../place-select";
 import { Dialog } from "../dialog";
 import { ErrorMessage, Field, Form, useAction } from "../form";
+import { MomentFields, momentFrom } from "./moment-fields";
 import { Message } from "@/components/message";
 import { toast } from "@/components/toasts";
 
@@ -39,7 +40,8 @@ export function AssignForm({ survey, schools, onCreated }: Props) {
   const [people, setPeople] = useState<User[]>([]);
   const places = usePlaces();
   const [place, setPlace] = useState("");
-  const [today] = useState(() => dateValue(new Date().toISOString()));
+  const [opened] = useState(() => new Date().toISOString());
+  const today = dateValue(opened);
   const [opens, setOpens] = useState(today);
   const [unlimited, setUnlimited] = useState(false);
   const [confirm, setConfirm] = useState<{ body: object; count: number } | null>(null);
@@ -102,8 +104,8 @@ export function AssignForm({ survey, schools, onCreated }: Props) {
           );
           const body = {
             ...audience,
-            opens_at: startOfDay(values.opens ?? ""),
-            due_at: endOfDay(values.due ?? ""),
+            opens_at: momentFrom(values, "opens"),
+            due_at: momentFrom(values, "due"),
             max_attempts: unlimited ? null : Number(values.attempts ?? 1),
           };
           setConfirm({ body, count: recipients });
@@ -111,23 +113,8 @@ export function AssignForm({ survey, schools, onCreated }: Props) {
         disabled={!chosen}
       >
         <div className="translations">
-          <Field
-            name="opens"
-            type="date"
-            label={t("opens")}
-            hint={t("opensHint")}
-            value={opens}
-            onChange={(event) => setOpens(event.currentTarget.value)}
-            required
-          />
-          <Field
-            name="due"
-            type="date"
-            label={t("due")}
-            hint={t("dueHint")}
-            min={opens > today ? opens : today}
-            required
-          />
+          <MomentFields name="opens" hint={t("opensHint")} value={opened} onDate={setOpens} />
+          <MomentFields name="due" hint={t("dueHint")} min={opens > today ? opens : today} />
         </div>
         {permanent ? (
           <p>{t("permanent")}</p>

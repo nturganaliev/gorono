@@ -184,13 +184,16 @@ def update(
         raise AppError(404, "not_found", "Assignment not found")
     if assignment.status == AssignmentStatus.CLOSED:
         raise AppError(409, "assignment_closed", "A closed assignment cannot change")
-    due_at = data.due_at or assignment.due_at
-    wanted = {"status": data.status, "due_at": due_at}
+    opens_at, due_at = data.opens_at or assignment.opens_at, data.due_at or assignment.due_at
+    wanted = {"status": data.status, "opens_at": opens_at, "due_at": due_at}
     changed = [name for name, value in wanted.items() if getattr(assignment, name) != value]
-    if "due_at" in changed and due_at and due_at <= max(assignment.opens_at, now()):
+    if "opens_at" in changed and assignment.opens_at <= now():
+        raise AppError(409, "assignment_started", "People already have this survey")
+    if {"opens_at", "due_at"} & set(changed) and due_at and due_at <= max(opens_at, now()):
         raise AppError(422, "due_date_invalid", "The due date must be later than the start")
     if changed:
         assignment.status = data.status
+        assignment.opens_at = opens_at
         assignment.due_at = due_at
         audit.record(
             session,
@@ -241,6 +244,8 @@ def _describe(session: Session, assignments: list[SurveyAssignment]) -> list[Ass
                 status=a.status,
                 opens_at=a.opens_at,
                 due_at=a.due_at,
+                started=a.opens_at <= now(),
+                ended=bool(a.due_at and a.due_at <= now()),
                 max_attempts=a.max_attempts,
                 targets=[TargetOut.model_validate(target) for target in a.targets],
                 recipients=recipients,

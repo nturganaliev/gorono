@@ -10,6 +10,9 @@ export type Assignment = {
   status: AssignmentStatus;
   opens_at: string;
   due_at: string | null;
+  /** By the clock of the server. */
+  started: boolean;
+  ended: boolean;
   max_attempts: number | null;
   targets: { school_id: string | null; role: Role | null; user_id: string | null }[];
   recipients: number;
@@ -30,6 +33,10 @@ export type MyAssignment = {
 export type MyAssignmentDetail = MyAssignment & {
   content: Content;
   draft: Answers;
+  /** Until the end; below zero after it, null without an end. */
+  seconds_left: number | null;
+  /** How long after the end a started answer is still accepted. */
+  grace_seconds: number;
   responses: { attempt_number: number; submitted_at: string }[];
 };
 

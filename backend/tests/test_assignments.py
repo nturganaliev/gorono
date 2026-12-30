@@ -212,7 +212,7 @@ def test_attempt_limit_and_closing(world: World) -> None:
         return "ok" if response.is_success else str(response.json()["code"])
 
     change(given, "PAUSED")
-    assert submit(1) == "assignment_not_open"
+    assert submit(1) == "assignment_paused"
     change(given, "ACTIVE")
     assert submit(1) == "ok"
     assert submit(2) == "attempts_exhausted"
@@ -223,7 +223,7 @@ def test_attempt_limit_and_closing(world: World) -> None:
 
     future = assign(admin, id_, roles=["TEACHER"], opens_at="2090-01-01T00:00:00Z")
     assert len(teacher.get(MINE).json()) == 1
-    assert submit(1, f"{MINE}/{future['id']}") == "not_found"
+    assert submit(1, f"{MINE}/{future['id']}") == "assignment_not_started"
     late = assign(admin, id_, roles=["TEACHER"])
     world.session.execute(
         text(
@@ -233,7 +233,7 @@ def test_attempt_limit_and_closing(world: World) -> None:
         {"id": late["id"]},
     )
     world.session.commit()
-    assert submit(1, f"{MINE}/{late['id']}") == "assignment_not_open"
+    assert submit(1, f"{MINE}/{late['id']}") == "assignment_ended"
 
 
 @pytest.mark.parametrize("mode", ["ANONYMOUS", "IDENTIFIED"])

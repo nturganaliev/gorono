@@ -9,7 +9,7 @@ import { ErrorMessage, useAction } from "@/components/form";
 import { LoadState } from "@/components/load-state";
 import { SurveyForm } from "@/components/survey/survey-form";
 import { Link } from "@/i18n/navigation";
-import { apiFetch } from "@/lib/api";
+import { ApiError, apiFetch } from "@/lib/api";
 import { stateOf, type MyAssignmentDetail } from "@/lib/assignment";
 import { formatDateTime } from "@/lib/format";
 import { anyText, languageFor, type Answers, type Content } from "@/lib/survey";
@@ -39,6 +39,17 @@ function MyAssignment({ id }: { id: string }) {
   const [again, setAgain] = useState(0);
   const [shown, setShown] = useState<{ content: Content; answers: Answers } | null>(null);
   const { busy, error: showError, run } = useAction();
+  if (error instanceof ApiError && error.code === "assignment_not_started") {
+    const { opens_at } = error.details as { opens_at: string };
+    return (
+      <>
+        <Message tone="info">{t("My.notStarted", { date: formatDateTime(opens_at) })}</Message>
+        <button type="button" className="secondary" onClick={reload}>
+          {t("Common.retry")}
+        </button>
+      </>
+    );
+  }
   if (!data) return <LoadState error={error} reload={reload} />;
 
   if (shown) {
@@ -76,10 +87,32 @@ function MyAssignment({ id }: { id: string }) {
       {data.attempts_used ? (
         <Message tone="ok">{t("My.thanks")}</Message>
       ) : (
-        <Message tone="info">{t(`My.${stateOf(data)}`)}</Message>
+        <Message tone="info">
+          {data.due_at && (data.seconds_left ?? 1) <= 0
+            ? t("My.endedAt", { date: formatDateTime(data.due_at) })
+            : t(stateOf(data) === "paused" ? "My.pausedText" : "My.ended")}
+        </Message>
+      )}
+      {!data.can_answer && Object.keys(data.draft).length > 0 && (
+        <>
+          <p>{t(data.status === "PAUSED" ? "My.draftWaits" : "My.draftNotSent")}</p>
+          <button
+            type="button"
+            className="secondary"
+            onClick={() => setShown({ content: data.content, answers: data.draft })}
+          >
+            {t("My.showDraft")}
+          </button>
+        </>
       )}
       {data.can_answer && (
-        <button type="button" onClick={() => setAgain(attempt)}>
+        <button
+          type="button"
+          onClick={() => {
+            setAgain(attempt);
+            reload(); // the time left has changed since this page was opened
+          }}
+        >
           {t("My.answerAgain")}
         </button>
       )}

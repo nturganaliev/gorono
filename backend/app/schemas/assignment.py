@@ -37,7 +37,9 @@ class AssignmentInput(AudienceInput):
 
 class AssignmentUpdate(Input):
     status: AssignmentStatus
-    due_at: AwareDatetime | None = None  # stays as it is
+    # Left out: stays as it is.
+    opens_at: AwareDatetime | None = None
+    due_at: AwareDatetime | None = None
 
 
 class TargetOut(Output):
@@ -54,6 +56,8 @@ class AssignmentOut(Output):
     status: AssignmentStatus
     opens_at: datetime
     due_at: datetime | None
+    started: bool
+    ended: bool
     max_attempts: int | None
     targets: list[TargetOut]
     recipients: int
@@ -88,6 +92,9 @@ class ResponseOut(BaseModel):
 class MyAssignmentDetail(MyAssignment):
     content: SurveyContent
     draft: Answers
+    # Counted here and not on the computer of the person, whose clock may be wrong.
+    seconds_left: int | None  # until the end; None: no end
+    grace_seconds: int  # how long after the end a started answer is still accepted
     responses: list[SubmittedResponse]
 
 
