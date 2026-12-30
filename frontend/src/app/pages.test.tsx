@@ -764,6 +764,7 @@ test("all schools at once also reach those who have no school", async () => {
   HTMLDialogElement.prototype.showModal ??= () => {};
   HTMLDialogElement.prototype.close ??= () => {};
   show(<AssignForm survey={survey} schools={schools} onCreated={() => {}} />);
+  fireEvent.change(screen.getByLabelText(ru.Assign.due), { target: { value: "2095-01-01" } });
   const sentAudience = async () => {
     fireEvent.click(screen.getAllByText(ru.Assign.submit, { selector: "[type=submit]" })[0]!);
     await screen.findByText(ru.Assign.confirmTitle);
@@ -793,6 +794,36 @@ test("all schools at once also reach those who have no school", async () => {
   fireEvent.click(everySchool!);
   fireEvent.click(everySchool!);
   expect((screen.getByLabelText("Школа 1") as HTMLInputElement).checked).toBe(false);
+});
+
+test("every survey is given with a start and an end, a permanent one too", async () => {
+  const survey = { id: "v", kind: "PERMANENT", versions: [] } as unknown as Survey;
+  backend({
+    "POST /admin/assignments/audience": [200, { recipients: 7 }],
+    "POST /admin/assignments": [201, {}],
+  });
+  HTMLDialogElement.prototype.showModal ??= () => {};
+  HTMLDialogElement.prototype.close ??= () => {};
+  show(<AssignForm survey={survey} schools={[]} onCreated={() => {}} />);
+  fireEvent.click(screen.getByLabelText(ru.Roles.TEACHER));
+  const opens = screen.getByLabelText(ru.Assign.opens) as HTMLInputElement;
+  const due = screen.getByLabelText(ru.Assign.due) as HTMLInputElement;
+  expect(opens.value).toMatch(/^\d{4}-\d\d-\d\d$/); // today
+  expect([opens.required, due.required]).toEqual([true, true]);
+  fireEvent.change(opens, { target: { value: "2095-01-01" } });
+  expect(due.min).toBe("2095-01-01");
+  fireEvent.change(due, { target: { value: "2095-02-01" } });
+  const submits = () => screen.getAllByText(ru.Assign.submit, { selector: "[type=submit]" });
+  fireEvent.click(submits()[0]!);
+  await screen.findByText(ru.Assign.confirmTitle);
+  fireEvent.click(submits()[1]!);
+  await vi.waitFor(() =>
+    expect(sent("/admin/assignments")).toMatchObject({
+      opens_at: "2095-01-01T00:00:00+06:00",
+      due_at: "2095-02-01T23:59:59+06:00",
+      max_attempts: 1,
+    }),
+  );
 });
 
 test("a published survey without answers returns to drafts after a confirmation", async () => {

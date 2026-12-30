@@ -21,6 +21,7 @@ from tests.world import API, World
 pytestmark = pytest.mark.integration
 ADMIN = f"{API}/admin/assignments"
 MINE = f"{API}/assignments"
+END = "2090-01-01T00:00:00Z"
 
 
 def publish(admin: TestClient, body: Json | None = None, **extra: Any) -> str:
@@ -30,7 +31,8 @@ def publish(admin: TestClient, body: Json | None = None, **extra: Any) -> str:
 
 
 def assign(admin: TestClient, survey_id: str, **extra: Any) -> Json:
-    response = admin.post(ADMIN, json={"survey_id": survey_id} | extra)
+    dates = {"due_at": "2095-01-01T00:00:00Z"}
+    response = admin.post(ADMIN, json={"survey_id": survey_id} | dates | extra)
     assert response.status_code == 201, response.text
     result: Json = response.json()
     return result
@@ -82,18 +84,20 @@ def test_bad_assignments_are_refused(world: World) -> None:
     id_ = publish(admin)
     draft = admin.post(SURVEYS, json=survey(code="draft")).json()["id"]
     past = (now() - timedelta(days=1)).isoformat()
-    teachers = {"survey_id": id_, "roles": ["TEACHER"]}
+    due = {"due_at": "2095-01-01T00:00:00Z"}
+    teachers = {"survey_id": id_, "roles": ["TEACHER"]} | due
     for body, code in (
         ({"survey_id": id_}, "validation_error"),
         ({"survey_id": id_, "roles": ["GORONO_ADMIN"]}, "validation_error"),
         (teachers | {"max_attempts": 0}, "validation_error"),
+        ({"survey_id": id_, "roles": ["TEACHER"]}, "validation_error"),  # no end date
         (teachers | {"due_at": "2030-01-01T00:00:00"}, "validation_error"),
         (teachers | {"due_at": past}, "due_date_invalid"),
         (teachers | {"survey_id": draft}, "survey_not_published"),
         (teachers | {"survey_id": str(uuid4())}, "not_found"),
-        ({"survey_id": id_, "school_ids": [str(uuid4())]}, "audience_unavailable"),
-        ({"survey_id": id_, "user_ids": [str(pending.id)]}, "audience_unavailable"),
-        ({"survey_id": id_, "user_ids": [str(boss.id)]}, "audience_unavailable"),
+        (due | {"survey_id": id_, "school_ids": [str(uuid4())]}, "audience_unavailable"),
+        (due | {"survey_id": id_, "user_ids": [str(pending.id)]}, "audience_unavailable"),
+        (due | {"survey_id": id_, "user_ids": [str(boss.id)]}, "audience_unavailable"),
     ):
         assert admin.post(ADMIN, json=body).json()["code"] == code, body
 
@@ -125,13 +129,15 @@ def test_permanent_survey_is_answered_once(world: World) -> None:
     limits: list[Json] = [
         {"max_attempts": 2},
         {"max_attempts": None},
-        {"due_at": "2090-01-01T00:00Z"},
     ]
     for extra in limits:
-        body: Json = {"survey_id": id_, "roles": ["TEACHER"]} | extra
+        body: Json = {"survey_id": id_, "roles": ["TEACHER"], "due_at": END} | extra
         assert admin.post(ADMIN, json=body).json()["code"] == "permanent_once"
 
-    unanswered = assign(admin, id_, roles=["TEACHER"])
+    unanswered = assign(admin, id_, roles=["TEACHER"], due_at=END)
+    later = {"status": "ACTIVE", "due_at": "2091-01-01T00:00:00Z"}
+    moved = admin.put(f"{ADMIN}/{unanswered['id']}", json=later).json()
+    assert moved["due_at"] == "2091-01-01T00:00:00Z"
     assert assign(admin, id_, roles=["TEACHER"])["recipients"] == 0
     admin.put(f"{ADMIN}/{unanswered['id']}", json={"status": "CLOSED", "due_at": None})
     given = assign(admin, id_, roles=["TEACHER"])

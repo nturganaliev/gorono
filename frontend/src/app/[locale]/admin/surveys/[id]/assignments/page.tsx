@@ -135,15 +135,13 @@ export default function AssignmentsPage() {
                       >
                         {item.status === "ACTIVE" ? t("Assign.pause") : t("Assign.resume")}
                       </button>
-                      {survey.data?.kind === "PERIODIC" && (
-                        <button
-                          type="button"
-                          className="secondary small"
-                          onClick={() => setOpen({ assignment: item, action: "due" })}
-                        >
-                          {t("Assign.changeDue")}
-                        </button>
-                      )}
+                      <button
+                        type="button"
+                        className="secondary small"
+                        onClick={() => setOpen({ assignment: item, action: "due" })}
+                      >
+                        {t("Assign.changeDue")}
+                      </button>
                       <button
                         type="button"
                         className="secondary small"
@@ -198,6 +196,7 @@ export default function AssignmentsPage() {
                 label={t("Assign.due")}
                 hint={t("Assign.dueHint")}
                 defaultValue={dateValue(open.assignment.due_at)}
+                required
               />
             )}
           </Form>

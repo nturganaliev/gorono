@@ -357,7 +357,7 @@ def test_overview_lists_surveys_and_schools(world: World) -> None:
     later = publish(admin, content(question()), code="later")
     body = admin.get(f"{API}/admin/overview").json()
     assert [survey["survey_id"] for survey in body["ready"]] == [later]
-    future = assign(admin, later, roles=["TEACHER"], opens_at="2099-01-01T00:00:00Z")
+    future = assign(admin, later, roles=["TEACHER"], opens_at="2094-01-01T00:00:00Z")
     body = admin.get(f"{API}/admin/overview").json()
     assert [survey["id"] for survey in body["planned"]] == [future["id"]]
     assert (len(body["surveys"]), body["ready"]) == (2, [])

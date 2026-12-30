@@ -4,7 +4,7 @@ import { useLocale, useTranslations } from "next-intl";
 import { useState, type ReactNode } from "react";
 import { apiFetch } from "@/lib/api";
 import { isWithin, placeLine } from "@/lib/places";
-import { endOfDay, startOfDay } from "@/lib/format";
+import { dateValue, endOfDay, startOfDay } from "@/lib/format";
 import type { Survey } from "@/lib/survey";
 import {
   fullName,
@@ -39,6 +39,8 @@ export function AssignForm({ survey, schools, onCreated }: Props) {
   const [people, setPeople] = useState<User[]>([]);
   const places = usePlaces();
   const [place, setPlace] = useState("");
+  const [today] = useState(() => dateValue(new Date().toISOString()));
+  const [opens, setOpens] = useState(today);
   const [unlimited, setUnlimited] = useState(false);
   const [confirm, setConfirm] = useState<{ body: object; count: number } | null>(null);
   // School 2 comes before school 10.
@@ -108,12 +110,29 @@ export function AssignForm({ survey, schools, onCreated }: Props) {
         }}
         disabled={!chosen}
       >
-        <Field name="opens" type="date" label={t("opens")} hint={t("opensHint")} />
+        <div className="translations">
+          <Field
+            name="opens"
+            type="date"
+            label={t("opens")}
+            hint={t("opensHint")}
+            value={opens}
+            onChange={(event) => setOpens(event.currentTarget.value)}
+            required
+          />
+          <Field
+            name="due"
+            type="date"
+            label={t("due")}
+            hint={t("dueHint")}
+            min={opens > today ? opens : today}
+            required
+          />
+        </div>
         {permanent ? (
           <p>{t("permanent")}</p>
         ) : (
           <>
-            <Field name="due" type="date" label={t("due")} hint={t("dueHint")} />
             {!unlimited && (
               <Field
                 name="attempts"

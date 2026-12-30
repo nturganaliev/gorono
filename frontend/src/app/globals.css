@@ -1066,6 +1066,7 @@ fieldset .checkbox {
 }
 
 .translations {
+  align-items: start;
   display: grid;
   flex: 1;
   grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr));

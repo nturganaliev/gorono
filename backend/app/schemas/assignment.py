@@ -30,14 +30,14 @@ class AudienceSize(BaseModel):
 
 
 class AssignmentInput(AudienceInput):
-    opens_at: AwareDatetime | None = None
-    due_at: AwareDatetime | None = None
+    opens_at: AwareDatetime | None = None  # now
+    due_at: AwareDatetime
     max_attempts: Annotated[int, Field(ge=1, le=1000)] | None = 1
 
 
 class AssignmentUpdate(Input):
     status: AssignmentStatus
-    due_at: AwareDatetime | None
+    due_at: AwareDatetime | None = None  # stays as it is
 
 
 class TargetOut(Output):
