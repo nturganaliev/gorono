@@ -14,7 +14,7 @@
 - `survey_assignments`: id, survey_version_id, status (ACTIVE/PAUSED/CLOSED), opens_at, due_at, max_attempts (NULL — без ограничений), created_by.
 - `assignment_targets`: assignment_id и ровно одно из school_id, role, user_id.
 - `assignment_recipients`: PK(assignment_id, user_id), school_id и role на момент назначения, attempts_used.
-- `responses`: именные ответы. assignment_id + user_id (FK на получателя), attempt_number, answers (JSON), submitted_at (NULL — черновик).
+- `responses`: именные ответы. assignment_id + user_id (FK на получателя), attempt_number, answers (JSON), option_order (JSON: порядок вариантов, который видел человек, ADR 0018), submitted_at (NULL — черновик).
 - `anonymous_responses`: только id, assignment_id, answers (ADR 0005).
 - `notifications`: id, user_id, type, assignment_id, read_at, created_at. Текст строится из опроса (ADR 0006).
 - `email_deliveries`: user_id, template, assignment_id (только для писем об опросах), status, attempts, sent_at. Адрес и токен не копируются.

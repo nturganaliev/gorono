@@ -51,6 +51,12 @@ export default function AssignmentResultsPage() {
               <ScoreText score={person.score} />
             </>
           )}
+          {person.content.shuffle_options && (
+            <>
+              <br />
+              {t("Results.asSeen")}
+            </>
+          )}
         </p>
         <SurveyForm
           content={person.content}

@@ -56,6 +56,7 @@ from app.schemas.survey import (
 )
 from app.services import audit
 from app.services.dashboards import districts
+from app.services.option_order import arranged
 from app.services.scoring import Scoring
 
 MIN_RESPONDENTS = 5
@@ -526,7 +527,9 @@ def one_answer(
     scoring = _scoring(assignment)
     found = PersonAnswers.model_validate(
         {
-            "content": assignment.version.content,
+            "content": arranged(
+                SurveyContent.model_validate(assignment.version.content), response.option_order
+            ),
             "answers": response.answers,
             "score": scoring.of(response.answers) if scoring else None,
         }

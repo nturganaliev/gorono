@@ -12,7 +12,7 @@ import { Link } from "@/i18n/navigation";
 import { apiFetch } from "@/lib/api";
 import { stateOf, type MyAssignmentDetail } from "@/lib/assignment";
 import { formatDateTime } from "@/lib/format";
-import { anyText, languageFor, type Answers } from "@/lib/survey";
+import { anyText, languageFor, type Answers, type Content } from "@/lib/survey";
 import { useApi } from "@/lib/use-api";
 import { Message } from "@/components/message";
 
@@ -37,7 +37,7 @@ function MyAssignment({ id }: { id: string }) {
   const { data, error, reload } = useApi<MyAssignmentDetail>(`/assignments/${id}`);
   // The attempt the person chose to start after an earlier one.
   const [again, setAgain] = useState(0);
-  const [shown, setShown] = useState<Answers | null>(null);
+  const [shown, setShown] = useState<{ content: Content; answers: Answers } | null>(null);
   const { busy, error: showError, run } = useAction();
   if (!data) return <LoadState error={error} reload={reload} />;
 
@@ -48,9 +48,9 @@ function MyAssignment({ id }: { id: string }) {
           {t("My.backToList")}
         </button>
         <SurveyForm
-          content={data.content}
-          language={languageFor(data.content, locale)}
-          answers={shown}
+          content={shown.content}
+          language={languageFor(shown.content, locale)}
+          answers={shown.answers}
         />
       </>
     );
@@ -96,7 +96,7 @@ function MyAssignment({ id }: { id: string }) {
                   onClick={() =>
                     run(async () => {
                       const path = `/assignments/${id}/responses/${number}`;
-                      setShown((await apiFetch<{ answers: Answers }>(path)).answers);
+                      setShown(await apiFetch<{ content: Content; answers: Answers }>(path));
                     })
                   }
                 >

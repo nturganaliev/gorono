@@ -28,13 +28,15 @@ type Props = {
   open: boolean;
   invalid: boolean;
   canScore: boolean;
+  shuffled: boolean;
   onChange: (question: Question) => void;
   onAction: (questionId: string, action: QuestionAction) => void;
 };
 
 /** Memoised: a long survey has thousands of nodes and re-renders on every key press. */
 export const QuestionEditor = memo(function QuestionEditor(props: Props) {
-  const { question, number, languages, open, invalid, canScore, onChange, onAction } = props;
+  const { question, number, languages, open, invalid, canScore, shuffled, onChange, onAction } =
+    props;
   const t = useTranslations();
   const locale = useLocale();
   const name = t("Editor.question", { number });
@@ -104,6 +106,21 @@ export const QuestionEditor = memo(function QuestionEditor(props: Props) {
               canScore={canScore && canHaveScale(question.type)}
               onChange={onChange}
             />
+          )}
+          {shuffled && isChoice(question.type) && (
+            <label className="checkbox">
+              <input
+                type="checkbox"
+                checked={!!question.keep_order}
+                onChange={(event) =>
+                  onChange({ ...question, keep_order: event.currentTarget.checked })
+                }
+              />
+              <span>
+                {t("Editor.keepOrder")}
+                <small>{t("Editor.keepOrderHint")}</small>
+              </span>
+            </label>
           )}
           {canHaveScale(question.type) && (
             <Select

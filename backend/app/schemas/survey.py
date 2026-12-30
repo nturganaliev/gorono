@@ -62,6 +62,7 @@ class Question(Input):
     options: list[Option] = Field(default_factory=list, max_length=100)
     # Only for showing results, so the draft's value also serves versions published before it.
     scale: Scale | None = None
+    keep_order: bool = False  # even if the survey shuffles the options
 
     @model_validator(mode="after")
     def options_match_type(self) -> "Question":
@@ -83,6 +84,7 @@ class SurveyContent(Input):
     languages: Annotated[list[Locale], Field(min_length=1)]
     title: Line
     description: Paragraph = Paragraph()
+    shuffle_options: bool = False  # another order for every person
     sections: list[Section] = Field(default_factory=list, max_length=MAX_SECTIONS)
 
     @model_validator(mode="after")

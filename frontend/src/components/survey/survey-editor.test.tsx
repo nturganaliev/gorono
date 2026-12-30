@@ -213,3 +213,18 @@ test("points stay with their options and are sent apart from the questions", asy
   expect(options.map(({ id }) => marking.points[id])).toEqual([0, 7, 1]);
   expect(JSON.stringify(content)).not.toContain("points");
 });
+
+test("a question can keep its order only when the survey shuffles the options", async () => {
+  backend(() => [200, survey]);
+  click(/^Изменить: Вопрос 1/);
+  fireEvent.change(screen.getByLabelText(T.type), { target: { value: "MULTIPLE_CHOICE" } });
+  const keep = () => screen.queryByRole("checkbox", { name: new RegExp(`^${T.keepOrder}`) });
+  expect(keep()).toBeNull();
+  fireEvent.click(screen.getByRole("checkbox", { name: new RegExp(`^${T.shuffle}`) }));
+  fireEvent.click(keep()!);
+  click(T.save);
+  await screen.findByText(new RegExp(T.saved));
+  const { content } = requests[0]!.body as { content: Survey["content"] };
+  expect(content.shuffle_options).toBe(true);
+  expect(content.sections[0]!.questions[0]!.keep_order).toBe(true);
+});

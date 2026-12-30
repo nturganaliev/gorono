@@ -80,7 +80,8 @@ class SubmittedResponse(Output):
     submitted_at: datetime
 
 
-class ResponseOut(SubmittedResponse):
+class ResponseOut(BaseModel):
+    content: SurveyContent  # with the options in the order of that attempt
     answers: Answers
 
 

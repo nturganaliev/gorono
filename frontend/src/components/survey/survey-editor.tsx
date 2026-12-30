@@ -343,6 +343,20 @@ export function SurveyEditor({ initial, reload }: Props) {
                 </label>
               ))}
             </fieldset>
+            <label className="checkbox">
+              <input
+                type="checkbox"
+                checked={!!content.shuffle_options}
+                onChange={(event) => {
+                  const shuffle_options = event.currentTarget.checked;
+                  edit((c) => ({ ...c, shuffle_options }));
+                }}
+              />
+              <span>
+                {t("Editor.shuffle")}
+                <small>{t("Editor.shuffleHint")}</small>
+              </span>
+            </label>
           </section>
           {content.sections.map((section, index) => (
             <section className="panel" key={section.id} id={section.id}>
@@ -395,6 +409,7 @@ export function SurveyEditor({ initial, reload }: Props) {
                     languages={content.languages}
                     open={openId === question.id}
                     invalid={invalid.has(question.id)}
+                    shuffled={!!content.shuffle_options}
                     canScore={saved.assessment_type !== "TEST"}
                     onChange={changeQuestion}
                     onAction={act}
@@ -520,7 +535,9 @@ function Preview({ content, onClose }: { content: Content; onClose: () => void }
   return (
     <>
       <div className="toolbar">
-        <p role="status">{t("previewNote")}</p>
+        <p role="status">
+          {t("previewNote")} {content.shuffle_options && t("previewShuffled")}
+        </p>
         <div className="actions">
           <button type="button" onClick={onClose}>
             {t("backToEdit")}

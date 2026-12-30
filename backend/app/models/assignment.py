@@ -92,6 +92,8 @@ class SurveyResponse(Entity):
     user_id: Mapped[UUID]
     attempt_number: Mapped[int]
     answers: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    # Option ids by question id, as the person saw them. Empty: in the order of the survey.
+    option_order: Mapped[dict[str, Any]] = mapped_column(JSONB, server_default=text("'{}'::jsonb"))
     submitted_at: Mapped[datetime | None]
 
 

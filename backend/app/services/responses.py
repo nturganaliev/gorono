@@ -29,6 +29,7 @@ from app.schemas.assignment import (
     SubmittedResponse,
 )
 from app.schemas.survey import Line, Question, QuestionType, SurveyContent
+from app.services.option_order import Order, arranged, order_for
 
 MAX_LENGTH = {QuestionType.SHORT_TEXT: 1000, QuestionType.LONG_TEXT: 5000}
 
@@ -96,13 +97,27 @@ def _own(session: Session, recipient: AssignmentRecipient) -> list[SurveyRespons
     return list(session.scalars(query.order_by(SurveyResponse.attempt_number)))
 
 
+def _content(recipient: AssignmentRecipient) -> SurveyContent:
+    return SurveyContent.model_validate(recipient.assignment.version.content)
+
+
+def _order(recipient: AssignmentRecipient) -> Order:
+    """For the attempt that comes next, or that has been started."""
+    return order_for(
+        _content(recipient),
+        recipient.assignment_id,
+        recipient.user_id,
+        recipient.attempts_used + 1,
+    )
+
+
 def detail(session: Session, user: User, assignment_id: UUID) -> MyAssignmentDetail:
     recipient = _recipient(session, user, assignment_id)
     own = _own(session, recipient)
     draft = next((r for r in own if not r.submitted_at), None)
     return MyAssignmentDetail(
         **_summary(recipient, has_draft=bool(draft)).__dict__,
-        content=SurveyContent.model_validate(recipient.assignment.version.content),
+        content=arranged(_content(recipient), draft.option_order if draft else _order(recipient)),
         draft=draft.answers if draft else {},
         responses=[SubmittedResponse.model_validate(r) for r in own if r.submitted_at],
     )
@@ -112,7 +127,8 @@ def submitted(session: Session, user: User, assignment_id: UUID, attempt: int) -
     recipient = _recipient(session, user, assignment_id)
     for response in _own(session, recipient):
         if response.attempt_number == attempt and response.submitted_at:
-            return ResponseOut.model_validate(response)
+            content = arranged(_content(recipient), response.option_order)
+            return ResponseOut.model_validate({"content": content, "answers": response.answers})
     raise AppError(404, "not_found", "Answer not found")
 
 
@@ -164,7 +180,7 @@ def _start(
         raise refusal
     if data.attempt != recipient.attempts_used + 1:
         raise AppError(409, "attempt_conflict", "This attempt has already been submitted")
-    content = SurveyContent.model_validate(recipient.assignment.version.content)
+    content = _content(recipient)
     answers, found = check(content, data.answers, complete=complete)
     if found:
         details = [problem.model_dump(mode="json") for problem in found]
@@ -186,6 +202,7 @@ def _store(
             assignment_id=recipient.assignment_id,
             user_id=recipient.user_id,
             attempt_number=attempt,
+            option_order=_order(recipient),
         )
         session.add(response)
     response.answers = answers

@@ -19,6 +19,8 @@ export type Question = {
   options: Option[];
   /** For answers that go in order: where the good ones are. */
   scale?: Scale | null;
+  /** Even if the survey shuffles the options. */
+  keep_order?: boolean;
 };
 export type Scale = keyof typeof messages.Scale;
 export type Section = { id: string; title: Text; description: Text; questions: Question[] };
@@ -26,6 +28,8 @@ export type Content = {
   languages: Language[];
   title: Text;
   description: Text;
+  /** The server gives every person another order. */
+  shuffle_options?: boolean;
   sections: Section[];
 };
 
