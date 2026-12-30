@@ -17,6 +17,7 @@ import { fits, flatten, places, type Texts } from "@/lib/texts";
 import { useApi } from "@/lib/use-api";
 import ky from "../../../../../../messages/ky.json";
 import ru from "../../../../../../messages/ru.json";
+import { toast } from "@/components/toasts";
 
 type Both = Record<Language, Texts>;
 type Answer = { changed: Both; letters: Both };
@@ -121,7 +122,9 @@ export default function TextsPage() {
         <h2>{wanted ? t("Texts.found", { count: rows.length }) : t(`Texts.groups.${tab}`)}</h2>
       )}
       {data && rows.length === 0 && (
-        <p role="status">{t(wanted ? "Texts.nothing" : "Texts.noneChanged")}</p>
+        <p role="status" className="empty">
+          {t(wanted ? "Texts.nothing" : "Texts.noneChanged")}
+        </p>
       )}
       {rows.length > 0 && (
         <table className="site-texts">
@@ -189,6 +192,7 @@ export default function TextsPage() {
               }),
             );
             setEditing(null);
+            toast("textSaved");
             // Shows the new words on this very page, in the menu too.
             router.refresh();
           }}

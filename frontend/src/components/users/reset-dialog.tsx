@@ -6,6 +6,7 @@ import { Dialog } from "@/components/dialog";
 import { Form } from "@/components/form";
 import { apiFetch } from "@/lib/api";
 import { fullName, type User } from "@/lib/types";
+import { Message } from "@/components/message";
 
 export type Way = "password" | "link";
 
@@ -123,7 +124,7 @@ export function ChangeField({ change, setChange }: ChangeProps) {
         />
         {t("changeAtLogin")}
       </label>
-      {!change && <p role="alert">{t("keptWarning")}</p>}
+      {!change && <Message tone="warn">{t("keptWarning")}</Message>}
     </>
   );
 }
@@ -141,7 +142,7 @@ export function PasswordShown({ name, email, password, change, onClose }: ShownP
   return (
     <Dialog title={t("Users.temporaryTitle")} onClose={onClose}>
       <p>{t(change ? "Users.temporaryReady" : "Users.temporaryReadyKept", { name })}</p>
-      <Message
+      <MessageToSend
         text={t("Users.temporaryMessage", { site: window.location.origin, email, password })}
       />
       <p>{t("Users.temporaryOnce")}</p>
@@ -152,7 +153,7 @@ export function PasswordShown({ name, email, password, change, onClose }: ShownP
   );
 }
 
-function Message({ text }: { text: string }) {
+function MessageToSend({ text }: { text: string }) {
   const t = useTranslations("Users");
   const ref = useRef<HTMLTextAreaElement>(null);
   const [copied, setCopied] = useState(false);
@@ -174,7 +175,7 @@ function Message({ text }: { text: string }) {
       <button type="button" onClick={copy}>
         {t("copyMessage")}
       </button>
-      {copied && <p role="status">{t("copied")}</p>}
+      {copied && <Message tone="ok">{t("copied")}</Message>}
     </div>
   );
 }

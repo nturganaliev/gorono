@@ -33,7 +33,12 @@ function Surveys() {
   const locale = useLocale();
   const { data, error, reload } = useApi<AssignmentProgress[]>("/school/assignments");
   if (!data) return <LoadState error={error} reload={reload} />;
-  if (data.length === 0) return <p role="status">{t("School.noSurveys")}</p>;
+  if (data.length === 0)
+    return (
+      <p role="status" className="empty">
+        {t("School.noSurveys")}
+      </p>
+    );
   return (
     <Shares
       rows={data.map((item) => ({
@@ -56,7 +61,12 @@ function Staff() {
   const { data, error, reload } = useApi<StaffMember[]>("/school/staff");
   const paged = usePaged(data ?? []);
   if (!data) return <LoadState error={error} reload={reload} />;
-  if (data.length === 0) return <p role="status">{t("School.noStaff")}</p>;
+  if (data.length === 0)
+    return (
+      <p role="status" className="empty">
+        {t("School.noStaff")}
+      </p>
+    );
   return (
     <>
       <table>

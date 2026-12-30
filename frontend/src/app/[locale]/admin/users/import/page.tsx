@@ -8,6 +8,7 @@ import { Link } from "@/i18n/navigation";
 import { apiFetch, download } from "@/lib/api";
 import { usePaged } from "@/lib/paging";
 import type { ImportRow } from "@/lib/types";
+import { Message } from "@/components/message";
 
 export default function ImportPage() {
   const t = useTranslations();
@@ -83,14 +84,14 @@ export default function ImportPage() {
       </ol>
       {busy && <p role="status">{t("App.loading")}</p>}
       <ErrorMessage error={error} />
-      {invited !== null && <p role="status">{t("Import.done", { count: invited })}</p>}
+      {invited !== null && <Message tone="ok">{t("Import.done", { count: invited })}</Message>}
       {rows && (
         <section className="status">
           <h2>{t("Import.checkTitle")}</h2>
-          <p role="status">
-            {t("Import.ready", { count: people.length })}{" "}
-            {skipped > 0 && t("Import.skipped", { count: skipped })}
-          </p>
+          {people.length > 0 && (
+            <Message tone="ok">{t("Import.ready", { count: people.length })}</Message>
+          )}
+          {skipped > 0 && <Message tone="warn">{t("Import.skipped", { count: skipped })}</Message>}
           {people.length > 0 && (
             <button type="button" disabled={busy} onClick={() => void invite()}>
               {t("Import.send", { count: people.length })}

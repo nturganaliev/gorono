@@ -11,6 +11,7 @@ import { CodeField } from "@/components/second-step";
 import { Link, useRouter } from "@/i18n/navigation";
 import { ApiError, apiFetch } from "@/lib/api";
 import type { Session } from "@/lib/types";
+import { Message } from "@/components/message";
 
 const NOTICES = { register: "Login.registered", reset: "Reset.done" } as const;
 
@@ -46,7 +47,9 @@ function Login() {
   return (
     <div className="narrow">
       <h1>{t("Login.title")}</h1>
-      {(after === "register" || after === "reset") && <p role="status">{t(NOTICES[after])}</p>}
+      {(after === "register" || after === "reset") && (
+        <Message tone="ok">{t(NOTICES[after])}</Message>
+      )}
       <Form
         submit={t("Login.submit")}
         onSubmit={async (values) => {

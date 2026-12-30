@@ -1,3 +1,4 @@
+from collections.abc import Sequence
 from uuid import UUID
 
 from sqlalchemy import select, update
@@ -10,7 +11,7 @@ from app.models import School, SchoolMembership, User, UserToken
 from app.models.enums import EmailTemplate, Locale, MembershipStatus, TokenPurpose, UserStatus
 from app.repositories import users
 from app.schemas.auth import RegisterInput
-from app.schemas.organization import NameInput
+from app.schemas.organization import DetailsInput, OwnDetailsInput
 from app.services import audit, mail, second_step, sessions
 from app.services.sessions import IssuedSession
 from app.workers.queue import enqueue_email
@@ -132,6 +133,19 @@ def reset_password(session: Session, raw_token: str, password: str) -> None:
     session.commit()
 
 
+def set_password(session: Session, email: str, password: str) -> None:
+    """From the server's command line. Nobody on the site can help the first administrator."""
+    user = users.by_email(session, email, lock=True)
+    if not user or user.status != UserStatus.ACTIVE:
+        raise AppError(404, "not_found", "No active user with this email")
+    user.password_hash = hash_password(password)
+    user.must_change_password = False
+    spend_tokens(session, user, TokenPurpose.RESET_PASSWORD, TokenPurpose.INVITATION)
+    sessions.revoke_all(session, user.id)
+    audit.record(session, "user.password_reset", "user", user.id, actor=None)
+    session.commit()
+
+
 def _send(session: Session, user: User, template: EmailTemplate) -> None:
     delivery = mail.queue(session, user.id, template)
     session.commit()
@@ -159,17 +173,48 @@ def set_language(session: Session, user: User, locale: Locale) -> User:
     return user
 
 
-def correct_name(session: Session, user: User, data: NameInput) -> User:
-    """An administrator's own. Everybody else's was checked by Gorono, so only Gorono changes it."""
-    changed = [name for name, value in data.model_dump().items() if getattr(user, name) != value]
-    if changed:
-        for name in changed:
-            setattr(user, name, getattr(data, name))
-        audit.record(
-            session, "user.details_changed", "user", user.id, actor=user.id, fields=changed
-        )
-        session.commit()
+def correct_own_details(session: Session, user_id: UUID, data: OwnDetailsInput) -> User:
+    """The name and email. The school and position stay with Gorono.
+
+    A new email takes the password, or an unlocked computer would be enough to take the
+    account away.
+    """
+    user = users.by_id_locked(session, user_id)
+    if not user:
+        raise AppError(404, "not_found", "User not found")
+    changed = changed_details(user, data)
+    if "email" in changed and not verify_password(user.password_hash, data.current_password or ""):
+        raise AppError(400, "current_password_wrong", "Wrong current password")
+    if not changed:
+        return user
+    rewrite_details(session, user, data, changed)
+    delivery = (
+        mail.queue(session, user.id, EmailTemplate.EMAIL_CHANGED) if "email" in changed else None
+    )
+    audit.record(session, "user.details_changed", "user", user.id, actor=user.id, fields=changed)
+    session.commit()
+    if delivery:
+        enqueue_email(delivery)
     return user
+
+
+def changed_details(user: User, data: DetailsInput) -> list[str]:
+    return [
+        name for name in DetailsInput.model_fields if getattr(user, name) != getattr(data, name)
+    ]
+
+
+def rewrite_details(
+    session: Session, user: User, data: DetailsInput, changed: Sequence[str]
+) -> None:
+    if "email" in changed:
+        spend_tokens(session, user, *TokenPurpose)  # they went to the old address
+    for name in changed:
+        setattr(user, name, getattr(data, name))
+    try:
+        session.flush()
+    except IntegrityError as exc:
+        raise AppError(409, "email_taken", "This email is already registered") from exc
 
 
 def _user_for_token(session: Session, raw_token: str, *purposes: TokenPurpose) -> User:

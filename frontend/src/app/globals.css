@@ -808,6 +808,112 @@ select {
   color: var(--error);
 }
 
+.message {
+  display: flex;
+  gap: 0.75rem;
+  margin: 0 0 1.25rem;
+  padding: 0.875rem 1rem;
+  border: 1px solid currentcolor;
+  border-left-width: 5px;
+  border-radius: 0.5rem;
+  color: var(--accent);
+  background: #eef4fe;
+  overflow-wrap: anywhere;
+}
+
+h1 + .message,
+h1 + .empty {
+  margin-top: 1.25rem;
+}
+
+.message > .icon {
+  flex: none;
+  width: 1.5rem;
+  height: 1.5rem;
+}
+
+.message > div {
+  flex: 1;
+  min-width: 0;
+  color: var(--ink);
+}
+
+.message[data-tone="ok"] {
+  color: var(--ok);
+  background: #e8f6ed;
+}
+
+.message[data-tone="warn"] {
+  color: #9a6200;
+  background: #fef4dc;
+}
+
+.message[data-tone="bad"] {
+  color: var(--error);
+  background: #fdecea;
+}
+
+.message[data-tone="bad"] > div {
+  font-weight: 600;
+}
+
+/* What the person has just done, in the corner of the window. */
+.toasts {
+  position: fixed;
+  z-index: 60;
+  bottom: 1rem;
+  right: 1rem;
+  width: min(26rem, calc(100vw - 2rem));
+}
+
+.toasts .message {
+  box-shadow: 0 8px 30px rgb(20 48 92 / 28%);
+}
+
+.toasts .message > div {
+  display: flex;
+  align-items: start;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.toasts button {
+  flex: none;
+  padding: 0;
+  border: 0;
+  color: var(--muted);
+  background: none;
+}
+
+.toasts .icon {
+  display: block;
+  width: 1.5rem;
+  height: 1.5rem;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .toasts .message {
+    animation: toast 0.25s ease-out;
+  }
+
+  @keyframes toast {
+    from {
+      transform: translateY(1rem);
+      opacity: 0;
+    }
+  }
+}
+
+/* A list with nothing in it. */
+.empty {
+  padding: 1.5rem;
+  border: 2px dashed #b9c9e2;
+  border-radius: var(--radius);
+  color: var(--muted);
+  background: #fff;
+  text-align: center;
+}
+
 dl {
   display: grid;
   grid-template-columns: max-content 1fr;
@@ -923,10 +1029,30 @@ fieldset .checkbox {
   margin: 0 0 0.5rem;
 }
 
-.toolbar ul {
-  max-height: 7rem;
-  margin: 0.25rem 0 0;
+.toolbar .message {
+  margin: 0.75rem 0 0;
+}
+
+.problems {
+  max-height: 55vh;
+  /* Room for the outline of a button, which scrolling would cut off. */
+  margin: 0 -0.5rem 1.25rem;
+  padding: 0 0.5rem;
   overflow-y: auto;
+  list-style: none;
+}
+
+.problems li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.75rem 0;
+  border-top: 1px solid var(--line);
+}
+
+.problems button {
+  flex: none;
 }
 
 .panel {

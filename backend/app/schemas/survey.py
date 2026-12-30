@@ -199,3 +199,9 @@ class SurveyListItem(SurveySummary):
 
 class SurveyOut(SurveySummary):
     content: Annotated[SurveyContent, Field(validation_alias="draft")]
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def problems(self) -> list[Problem]:
+        """What still keeps this draft from being published."""
+        return problems(self.content)

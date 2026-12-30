@@ -8,6 +8,7 @@ import { languageFor, type Answers } from "@/lib/survey";
 import { useLeaveWarning } from "@/lib/use-leave-warning";
 import { ErrorMessage, useAction } from "../form";
 import { LanguageChoice, SurveyForm } from "../survey/survey-form";
+import { Message } from "@/components/message";
 
 const AUTOSAVE_MS = 1500;
 
@@ -98,7 +99,11 @@ export function AnswerForm({ assignment, onSubmitted }: Props) {
           );
         }}
       />
-      <ErrorMessage error={error ?? draftError} />
+      {error || draftError instanceof ApiError ? (
+        <ErrorMessage error={error ?? draftError} />
+      ) : (
+        !!draftError && <Message tone="bad">{t("draftFailed")}</Message>
+      )}
       <div className="actions">
         <button type="submit" disabled={busy}>
           {t("submit")}

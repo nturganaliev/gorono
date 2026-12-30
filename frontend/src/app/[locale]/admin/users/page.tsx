@@ -9,6 +9,7 @@ import { ErrorMessage, Field, Select, useAction } from "@/components/form";
 import { LoadState } from "@/components/load-state";
 import { Pager } from "@/components/pager";
 import { EditDialog, InviteDialog } from "@/components/users/dialogs";
+import { OwnDetailsDialog } from "@/components/users/own-details";
 import { getsInvitation, ResetDialog } from "@/components/users/reset-dialog";
 import { Pill } from "@/components/pill";
 import { SchoolFilter } from "@/components/place-select";
@@ -27,6 +28,7 @@ import {
 } from "@/lib/types";
 import { usePage } from "@/lib/paging";
 import { useApi } from "@/lib/use-api";
+import { toast } from "@/components/toasts";
 
 type Action =
   "resetPassword" | "approve" | "reject" | "suspend" | "unsuspend" | "change" | "delete";
@@ -59,11 +61,11 @@ function Users({ status }: { status: string }) {
   const t = useTranslations();
   const locale = useLocale();
   const { user: me } = useAuth();
+  const [own, setOwn] = useState(false);
   const [filter, setFilter] = useState({ ...FILTERS, status });
   const pages = usePage();
   const [open, setOpen] = useState<Open | null>(null);
   const [adding, setAdding] = useState(false);
-  const [notice, setNotice] = useState<string | null>(null);
   const { busy, error, run } = useAction();
 
   const users = useApi<Page<User>>(
@@ -81,7 +83,7 @@ function Users({ status }: { status: string }) {
     const path = `/admin/users/${user.id}`;
     if (action === "delete") await apiFetch(path, { method: "DELETE" });
     else await apiFetch(`${path}/${action}`, { method: "POST" });
-    setNotice(null);
+    toast(action, { name: fullName(user) });
     setOpen(null);
     users.reload();
   }
@@ -89,6 +91,7 @@ function Users({ status }: { status: string }) {
   async function setAnswersAccess(user: User, allowed: boolean) {
     const path = `/admin/users/${user.id}/answers-access`;
     await apiFetch(path, { method: "PUT", body: { allowed } });
+    toast(allowed ? "grant" : "revoke", { name: fullName(user) });
     setOpen(null);
     users.reload();
   }
@@ -119,7 +122,6 @@ function Users({ status }: { status: string }) {
           {t("Users.import")}
         </Link>
       </div>
-      {notice && <p role="status">{notice}</p>}
       <form
         className="filters"
         role="search"
@@ -165,7 +167,11 @@ function Users({ status }: { status: string }) {
       <ErrorMessage error={error} />
 
       {!list && <LoadState error={users.error} reload={users.reload} />}
-      {list?.items.length === 0 && <p role="status">{t("Users.empty")}</p>}
+      {list?.items.length === 0 && (
+        <p role="status" className="empty">
+          {t("Users.empty")}
+        </p>
+      )}
       {!!list?.items.length && (
         <table>
           <thead>
@@ -207,11 +213,17 @@ function Users({ status }: { status: string }) {
                 <td>
                   {user.id === me?.id ? (
                     <div className="actions">
-                      <Link href="/account" className="button secondary small">
+                      <button
+                        type="button"
+                        className="secondary small"
+                        onClick={() => setOwn(true)}
+                      >
                         {t("Users.change")}
-                      </Link>
+                      </button>
                       {t("Users.you")}
                     </div>
+                  ) : user.is_first_admin ? (
+                    t("Users.firstAdmin")
                   ) : (
                     <div className="actions">
                       {actionsFor(user).map((action, index) => (
@@ -248,8 +260,20 @@ function Users({ status }: { status: string }) {
           onClose={() => setAdding(false)}
           onSaved={(email) => {
             setAdding(false);
-            setNotice(email ? t("Users.invitationSent", { email }) : null);
+            if (email) toast("invited", { email });
             change(FILTERS);
+            users.reload();
+          }}
+        />
+      )}
+      {own && me && (
+        <OwnDetailsDialog
+          user={me}
+          onClose={() => setOwn(false)}
+          onSaved={(saved) => {
+            const moved = saved.email !== me.email;
+            toast(moved ? "ownEmail" : "ownSaved", { email: saved.email });
+            setOwn(false);
             users.reload();
           }}
         />
@@ -261,8 +285,8 @@ function Users({ status }: { status: string }) {
           onSaved={(saved) => {
             const moved = saved.email !== open.user.email;
             // A blocked person is not written to.
-            const text = saved.status === "SUSPENDED" ? "emailChangedQuietly" : "emailChanged";
-            setNotice(moved ? t(`Users.${text}`, { email: saved.email }) : null);
+            const text = saved.status === "SUSPENDED" ? "userMovedQuietly" : "userMoved";
+            toast(moved ? text : "userSaved", { name: fullName(saved), email: saved.email });
             setOpen(null);
             users.reload();
           }}
@@ -276,8 +300,8 @@ function Users({ status }: { status: string }) {
             users.reload(); // the password may have let the person in
           }}
           onLinkSent={() => {
-            const sent = getsInvitation(open.user) ? "invitationSent" : "resetSent";
-            setNotice(t(`Users.${sent}`, { email: open.user.email }));
+            const sent = getsInvitation(open.user) ? "invited" : "resetSent";
+            toast(sent, { email: open.user.email });
             setOpen(null);
             users.reload();
           }}

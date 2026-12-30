@@ -16,6 +16,8 @@ import { counts } from "@/lib/progress";
 import { anyText, type Survey } from "@/lib/survey";
 import { schoolName, type School } from "@/lib/types";
 import { useApi } from "@/lib/use-api";
+import { Message } from "@/components/message";
+import { toast } from "@/components/toasts";
 
 type Open = { assignment: Assignment; action: "close" | "due" };
 
@@ -32,6 +34,8 @@ export default function AssignmentsPage() {
   async function update(assignment: Assignment, status: AssignmentStatus, due_at: string | null) {
     const path = `/admin/assignments/${assignment.id}`;
     await apiFetch(path, { method: "PUT", body: { status, due_at } });
+    if (status === assignment.status) toast("dueChanged");
+    else toast(({ ACTIVE: "resumed", PAUSED: "paused", CLOSED: "closed" } as const)[status]);
     setOpen(null);
     list.reload();
   }
@@ -74,7 +78,11 @@ export default function AssignmentsPage() {
         {t("Assign.title")}: {anyText(survey.data.content.title, locale)}
       </h1>
       <ErrorMessage error={error} />
-      {list.data.length === 0 && <p role="status">{t("Assign.empty")}</p>}
+      {list.data.length === 0 && (
+        <p role="status" className="empty">
+          {t("Assign.empty")}
+        </p>
+      )}
       {list.data.length > 0 && (
         <table>
           <thead>
@@ -160,7 +168,7 @@ export default function AssignmentsPage() {
           onCreated={list.reload}
         />
       ) : (
-        <p>{t("Assign.notPublished")}</p>
+        <Message tone="info">{t("Assign.notPublished")}</Message>
       )}
 
       {open && (

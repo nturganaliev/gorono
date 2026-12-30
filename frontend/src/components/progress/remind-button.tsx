@@ -4,6 +4,7 @@ import { useTranslations } from "next-intl";
 import { useState } from "react";
 import { apiFetch } from "@/lib/api";
 import { ErrorMessage, useAction } from "../form";
+import { Message } from "@/components/message";
 
 /** `path` is the assignment's address in the API. The server decides whom to remind. */
 export function RemindButton({ path }: { path: string }) {
@@ -29,7 +30,9 @@ export function RemindButton({ path }: { path: string }) {
         </button>
       </div>
       <ErrorMessage error={error} />
-      {count !== null && !error && <p role="status">{t("reminded", { count })}</p>}
+      {count !== null && !error && (
+        <Message tone={count ? "ok" : "info"}>{t("reminded", { count })}</Message>
+      )}
     </>
   );
 }

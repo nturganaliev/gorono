@@ -201,6 +201,8 @@ def _target(session: Session, actor: User, user_id: UUID) -> tuple[User, SchoolM
     user = users.by_id_locked(session, user_id)
     if not user or not user.membership:
         raise AppError(404, "not_found", "User not found")
+    if user.is_first_admin:
+        raise AppError(409, "first_admin", "Only they can change their account")
     return user, user.membership
 
 
@@ -358,25 +360,21 @@ def correct_details(session: Session, actor: User, user_id: UUID, data: DetailsI
     """The name and email. Whoever reads the new mailbox can take the account over."""
     user, membership = _target(session, actor, user_id)
     _require(user, *CORRECTABLE)
-    changed = [name for name, value in data.model_dump().items() if getattr(user, name) != value]
+    changed = accounts.changed_details(user, data)
     if not changed:
         return user
+    mine = actor.membership and actor.membership.can_view_answers
+    if "email" in changed and membership.can_view_answers and not mine:
+        # Or this would be a way to answers that the actor may not see.
+        raise AppError(403, "answers_email", "Only someone with this access can change it")
+    accounts.rewrite_details(session, user, data, changed)
     delivery = None
     if "email" in changed:
-        if membership.role == Role.GORONO_ADMIN:
-            raise AppError(409, "administrator_email", "An administrator's email stays")
-        accounts.spend_tokens(session, user, *TokenPurpose)  # they went to the old address
         letter = EmailTemplate.INVITATION if user.is_invited else EmailTemplate.EMAIL_CHANGED
         if user.status == UserStatus.EMAIL_UNVERIFIED:
             letter = EmailTemplate.VERIFY_EMAIL
         if user.status != UserStatus.SUSPENDED:
             delivery = mail.queue(session, user.id, letter)
-    for name in changed:
-        setattr(user, name, getattr(data, name))
-    try:
-        session.flush()
-    except IntegrityError as exc:
-        raise AppError(409, "email_taken", "This email is already registered") from exc
     _finish(session, actor, user, membership, "user.details_changed", fields=changed)
     if delivery:
         enqueue_email(delivery)
@@ -595,6 +593,7 @@ def bootstrap_admin(
         preferred_locale=Locale.ru,
         status=UserStatus.ACTIVE,
         email_verified_at=now(),
+        is_first_admin=True,
     )
     session.add(user)
     session.flush()

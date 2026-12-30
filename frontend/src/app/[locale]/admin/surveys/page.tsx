@@ -14,6 +14,7 @@ import { apiFetch } from "@/lib/api";
 import { usePaged } from "@/lib/paging";
 import { anyText, type Survey, type SurveySummary } from "@/lib/survey";
 import { useApi } from "@/lib/use-api";
+import { toast } from "@/components/toasts";
 
 export default function SurveysPage() {
   const t = useTranslations();
@@ -34,7 +35,11 @@ export default function SurveysPage() {
         </button>
       </div>
       {!surveys.data && <LoadState error={surveys.error} reload={surveys.reload} />}
-      {surveys.data?.length === 0 && <p role="status">{t("Surveys.empty")}</p>}
+      {surveys.data?.length === 0 && (
+        <p role="status" className="empty">
+          {t("Surveys.empty")}
+        </p>
+      )}
       {!!surveys.data?.length && (
         <table>
           <thead>
@@ -125,6 +130,7 @@ export default function SurveysPage() {
           onClose={() => setDeleting(null)}
           onConfirm={async () => {
             await apiFetch(`/admin/surveys/${deleting.id}`, { method: "DELETE" });
+            toast("surveyDeleted");
             setDeleting(null);
             surveys.reload();
           }}
@@ -140,6 +146,7 @@ export default function SurveysPage() {
           onClose={() => setReturning(null)}
           onConfirm={async () => {
             await apiFetch(`/admin/surveys/${returning.id}/unpublish`, { method: "POST" });
+            toast("surveyReturned");
             setReturning(null);
             surveys.reload();
           }}
@@ -167,6 +174,7 @@ function CopyDialog({ survey, onClose }: CopyProps) {
         onSubmit={async (body) => {
           const path = `/admin/surveys/${survey.id}/copy`;
           const copy = await apiFetch<Survey>(path, { method: "POST", body });
+          toast("surveyCopied");
           router.push(`/admin/surveys/${copy.id}`);
         }}
         actions={

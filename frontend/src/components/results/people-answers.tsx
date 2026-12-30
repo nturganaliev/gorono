@@ -28,7 +28,12 @@ export function PeopleAnswers({ path, filter, busy, onOpen }: Props) {
     `${path}/answers${query({ ...filter, page: String(pages.page), limit: String(pages.size) })}`,
   );
   if (!data) return <LoadState error={error} reload={reload} />;
-  if (data.items.length === 0) return <p role="status">{t("Results.noPeople")}</p>;
+  if (data.items.length === 0)
+    return (
+      <p role="status" className="empty">
+        {t("Results.noPeople")}
+      </p>
+    );
   return (
     <>
       <table>

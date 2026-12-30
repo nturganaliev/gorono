@@ -34,6 +34,7 @@ const admin = (mfa_enabled: boolean): User => ({
   second_step_on: false,
   is_invited: false,
   can_be_deleted: false,
+  is_first_admin: false,
   must_change_password: false,
   membership: { role: "GORONO_ADMIN", school: null, can_view_answers: true },
 });

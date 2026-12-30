@@ -48,7 +48,12 @@ function List({ filter }: { filter: Record<string, string | null> }) {
   const { place_id = "", school_id = "", role = "" } = filter;
   const audience = { place_id: place_id ?? "", school_id: school_id ?? "", role: role ?? "" };
   if (!data) return <LoadState error={error} reload={reload} />;
-  if (data.length === 0) return <p role="status">{t("Results.empty")}</p>;
+  if (data.length === 0)
+    return (
+      <p role="status" className="empty">
+        {t("Results.empty")}
+      </p>
+    );
   return (
     <>
       <table>

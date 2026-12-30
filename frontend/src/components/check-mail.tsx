@@ -6,6 +6,7 @@ import { Link } from "@/i18n/navigation";
 import { apiFetch } from "@/lib/api";
 import { HomeLink } from "./auth-links";
 import { ErrorMessage, useAction } from "./form";
+import { Message } from "@/components/message";
 
 type Props = {
   email: string;
@@ -25,7 +26,7 @@ export function CheckMail({ email, path, onLogin }: Props) {
       <p className="lead">{t("text")}</p>
       <p>{email}</p>
       <ErrorMessage error={error} />
-      {resent && <p role="status">{t("resent")}</p>}
+      {resent && <Message tone="ok">{t("resent")}</Message>}
       <button
         type="button"
         className="secondary"

@@ -58,6 +58,8 @@ export type User = {
   is_invited: boolean;
   must_change_password: boolean;
   can_be_deleted: boolean;
+  /** Made on the server: nobody else changes this account. */
+  is_first_admin: boolean;
   membership: { role: Role; school: PublicSchool | null; can_view_answers: boolean } | null;
 };
 

@@ -4,6 +4,7 @@ from uuid import uuid4
 
 import pytest
 from httpx2 import Response
+from sqlalchemy import select
 
 from app import cli
 from app.main import create_app
@@ -296,6 +297,29 @@ def test_cli_creates_only_the_first_admin(
     with pytest.raises(SystemExit):
         run("second@example.org", PASSWORD)
 
+    # Nobody else changes this account, in any way.
+    first = world.session.scalars(select(User).where(User.is_first_admin)).one()
+    path = f"{API}/admin/users/{first.id}"
+    admin = world.admin(answers=True)
+    assert admin.get(path).json()["is_first_admin"] is True
+    details = {"last_name": "Новая", "first_name": "Айгуль", "email": "first@example.org"}
+    for answer in (
+        admin.put(f"{path}/details", json=details),
+        admin.put(f"{path}/membership", json={"role": "TEACHER", "school_id": str(uuid4())}),
+        admin.put(f"{path}/second-step", json={"on": True}),
+        admin.put(f"{path}/answers-access", json={"allowed": False}),
+        admin.post(f"{path}/password-reset"),
+        admin.post(f"{path}/temporary-password", json={}),
+        admin.post(f"{path}/suspend"),
+        admin.delete(path),
+    ):
+        assert (answer.status_code, answer.json()["code"]) == (409, "first_admin")
+
+    monkeypatch.setattr(sys, "argv", ["cli", "set-password", "--email", "First@example.org"])
+    monkeypatch.setattr(sys, "stdin", io.StringIO("another long password\n"))
+    cli.main()
+    world.login("first@example.org", "another long password")
+
 
 def test_an_administrator_sends_a_password_reset(world: World) -> None:
     user = world.user("a@example.org", school=world.school())
@@ -375,26 +399,63 @@ def test_which_details_cannot_be_corrected(world: World) -> None:
         return answer.status_code, answer.json().get("code")
 
     assert correct(user.id, "other@example.org") == (409, "email_taken")
-    # Otherwise one administrator could take over the account of another.
-    assert correct(other.id, "mine@example.org") == (409, "administrator_email")
-    assert correct(other.id, "other@example.org") == (200, None)
+    assert correct(other.id, "moved@example.org") == (200, None)
     own = admin.get(f"{API}/auth/me").json()["id"]
     assert correct(own, "mine@example.org") == (409, "own_account")
 
 
-def test_only_an_administrator_corrects_their_own_name(world: World) -> None:
-    admin = world.admin()
-    path = f"{API}/auth/me/name"
-    data = {"last_name": "Асанова", "first_name": "Айгүл", "middle_name": ""}
-    saved = admin.put(path, json=data | {"role": "TEACHER"})
-    assert saved.status_code == 422  # nothing but the name
-    saved = admin.put(path, json=data)
+def test_the_email_of_someone_who_sees_answers_needs_the_same_access(world: World) -> None:
+    keeper = world.admin("keeper@example.org", answers=True)
+    keeper_id = keeper.get(f"{API}/auth/me").json()["id"]
+    path = f"{API}/admin/users/{keeper_id}/details"
+    data = {"last_name": "Иванова", "first_name": "Айгуль", "email": "mine@example.org"}
+    plain = world.admin("plain@example.org")
+    # Otherwise the way to the answers would be: change the email, reset the password.
+    answer = plain.put(path, json=data)
+    assert (answer.status_code, answer.json()["code"]) == (403, "answers_email")
+    assert plain.put(path, json=data | {"email": "keeper@example.org"}).status_code == 200
+    second = world.admin("second@example.org", answers=True)
+    assert second.put(path, json=data).json()["email"] == "mine@example.org"
+
+
+@pytest.mark.parametrize("role", [Role.GORONO_ADMIN, Role.SCHOOL_DIRECTOR, Role.TEACHER])
+def test_everyone_corrects_their_own_name_and_email(world: World, role: Role) -> None:
+    school = None if role == Role.GORONO_ADMIN else world.school()
+    world.user("me@example.org", role, school)
+    client = world.login("me@example.org")
+    path = f"{API}/auth/me/details"
+    name = {"last_name": "Асанова", "first_name": "Айгүл", "middle_name": ""}
+    data = name | {"email": "me@example.org"}
+    for extra in ({"role": "GORONO_ADMIN"}, {"school_id": str(uuid4())}):
+        assert client.put(path, json=data | extra).status_code == 422
+    saved = client.put(path, json=data)  # the name alone takes no password
     assert (saved.status_code, saved.json()["last_name"]) == (200, "Асанова")
+    assert world.queued == []
+
+    moved = name | {"email": "New@Example.org"}
+    for wrong in ({}, {"current_password": "not my password"}):
+        answer = client.put(path, json=moved | wrong)
+        assert (answer.status_code, answer.json()["code"]) == (400, "current_password_wrong")
+    world.user("taken@example.org", Role.GORONO_ADMIN)
+    password = {"current_password": PASSWORD}
+    taken = client.put(path, json=name | {"email": "taken@example.org"} | password)
+    assert (taken.status_code, taken.json()["code"]) == (409, "email_taken")
+    saved = client.put(path, json=moved | password)
+    assert saved.json()["email"] == "new@example.org"
+    assert saved.json()["membership"]["role"] == role
+    assert world.deliver()["To"] == "new@example.org"
+    world.login("new@example.org")
     event = world.audit()[-1]
-    assert event.action == "user.details_changed"
-    assert "Асанова" not in str(event.details)
-    world.user("t@example.org", Role.TEACHER, world.school())
-    assert world.login("t@example.org").put(path, json=data).status_code == 403
+    assert (event.action, event.details) == ("user.details_changed", {"fields": ["email"]})
+
+
+def test_who_cannot_correct_their_own_details(world: World) -> None:
+    data = {"last_name": "Асанова", "first_name": "Айгүл", "email": "p@example.org"}
+    path = f"{API}/auth/me/details"
+    assert world.client().put(path, json=data).status_code == 401
+    world.user("p@example.org", school=world.school(), status=UserStatus.PENDING_APPROVAL)
+    answer = world.login("p@example.org").put(path, json=data)
+    assert answer.json()["code"] == "account_not_active"
 
 
 def test_deleting_a_school_takes_its_people_and_answers(world: World) -> None:

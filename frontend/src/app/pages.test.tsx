@@ -3,6 +3,7 @@ import { NextIntlClientProvider } from "next-intl";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { SiteHeader } from "@/components/site-header";
+import { clearToast, Toasts } from "@/components/toasts";
 import { InviteDialog } from "@/components/users/dialogs";
 import ru from "../../messages/ru.json";
 import LoginPage from "./[locale]/login/page";
@@ -51,6 +52,7 @@ function person(id: string, status: UserStatus): User {
     mfa_enabled: false,
     is_invited: false,
     can_be_deleted: false,
+    is_first_admin: false,
     second_step_on: false,
     must_change_password: false,
     membership: { role: "TEACHER", school: SCHOOL, can_view_answers: false },
@@ -82,7 +84,10 @@ function backend(routes: Record<string, Answer>) {
 function show(page: ReactNode) {
   render(
     <NextIntlClientProvider locale="ru" messages={ru} timeZone="Asia/Bishkek">
-      <AuthProvider>{page}</AuthProvider>
+      <AuthProvider>
+        {page}
+        <Toasts />
+      </AuthProvider>
     </NextIntlClientProvider>,
   );
 }
@@ -95,8 +100,20 @@ beforeEach(() => {
   push.mockClear();
 });
 afterEach(() => {
+  clearToast();
   cleanup();
   vi.unstubAllGlobals();
+});
+
+test("an error names the fields to correct, or gives a number to report", async () => {
+  const details = [{ loc: ["body", "email"], msg: "bad", type: "value_error" }];
+  backend({ "POST /auth/login": [422, { code: "validation_error", details }] });
+  show(<LoginPage />);
+  type(ru.Fields.email, "a@example.org");
+  type(ru.Fields.password, "secret");
+  fireEvent.click(screen.getByRole("button", { name: ru.Login.submit }));
+  const text = ru.Errors.check_fields.replace("{fields}", `«${ru.Fields.email}»`);
+  expect((await screen.findByRole("alert")).textContent).toBe(text);
 });
 
 test("login shows a translated error, then signs in", async () => {
@@ -270,7 +287,7 @@ test("a new password is made to pass on, or a link is sent", async () => {
   fireEvent.click(reset);
   fireEvent.click(screen.getByLabelText(ru.Users.way_link));
   fireEvent.click(screen.getByText(ru.Users.sendLink));
-  await screen.findByText(/active@example.org/, { selector: "[role=status]" });
+  await screen.findByText(/active@example.org/, { selector: ".toasts div" });
   expect(requests.some((r) => r.path === `${path}/password-reset`)).toBe(true);
 });
 
@@ -314,7 +331,7 @@ test("name, email, role and school are changed in one place", async () => {
   fireEvent.change(role, { target: { value: "SCHOOL_DEPUTY" } });
   type(ru.Fields.email, "right@example.org");
   fireEvent.click(screen.getByText(ru.Common.save));
-  await screen.findByText(/right@example.org/, { selector: "[role=status]" });
+  await screen.findByText(/right@example.org/, { selector: ".toasts div" });
   expect(sent("/admin/users/active/details")).toEqual({
     last_name: "active",
     first_name: "Имя",
@@ -411,7 +428,7 @@ test("a person changes their own password", async () => {
   type(ru.Account.current, "old password");
   type(ru.Fields.newPassword, "a brand new password");
   fireEvent.click(screen.getByRole("button", { name: ru.Account.changePassword }));
-  await screen.findByText(ru.Account.passwordChanged);
+  await screen.findByText(ru.Toast.password);
   expect(sent("/auth/password/change")).toEqual({
     current_password: "old password",
     password: "a brand new password",
@@ -581,6 +598,7 @@ test("anyone can be deleted, after a question that says what is lost", async () 
   await vi.waitFor(() =>
     expect(requests.find((r) => r.method === "DELETE")?.path).toBe("/admin/users/active"),
   );
+  await screen.findByText(/аккаунт удалён/); // said in the corner of the window
 });
 
 test("the header shows whose account it is", async () => {
@@ -594,24 +612,42 @@ test("the header shows whose account it is", async () => {
   expect(own.getAttribute("href")).toBe("/account");
 });
 
-test("an administrator corrects their own name", async () => {
-  const user = person("me", "ACTIVE");
-  const me = {
-    ...user,
-    membership: { role: "GORONO_ADMIN" as const, school: null, can_view_answers: false },
-  };
+test("a teacher corrects their own name and email, a new email takes the password", async () => {
+  const me = person("me", "ACTIVE");
   backend({
     "POST /auth/refresh": session(me),
-    "PUT /auth/me/name": [200, { ...me, last_name: "Асанова" }],
+    "PUT /auth/me/details": [200, { ...me, last_name: "Асанова", email: "new@example.org" }],
   });
   HTMLDialogElement.prototype.showModal ??= () => {};
   HTMLDialogElement.prototype.close ??= () => {};
   show(<AccountPage />);
-  fireEvent.click(await screen.findByRole("button", { name: ru.Account.editName }));
-  type(ru.Fields.lastName, "Асанова");
+  fireEvent.click(await screen.findByRole("button", { name: ru.Account.edit }));
+  const dialog = within(document.querySelector("dialog")!);
+  expect(dialog.queryByLabelText(ru.Account.current)).toBeNull();
+  const fill = (label: string, value: string) =>
+    fireEvent.change(dialog.getByLabelText(label), { target: { value } });
+  fill(ru.Fields.lastName, "Асанова");
+  fill(ru.Fields.email, "new@example.org");
+  fill(ru.Account.current, "my password");
   fireEvent.click(screen.getByText(ru.Common.save, { selector: "dialog [type=submit]" }));
   await screen.findByText(/^Асанова/, { selector: "dd" });
-  expect(sent("/auth/me/name")).toMatchObject({ last_name: "Асанова" });
+  expect(sent("/auth/me/details")).toMatchObject({
+    last_name: "Асанова",
+    email: "new@example.org",
+    current_password: "my password",
+  });
+  screen.getByText(ru.Toast.ownEmail.replace("{email}", "new@example.org"));
+});
+
+test("the first administrator has no buttons for the others", async () => {
+  const first = { ...person("first", "ACTIVE"), is_first_admin: true };
+  backend({
+    "GET /admin/users": [200, { items: [first], total: 1, page: 1 }],
+    "GET /admin/schools": [200, []],
+  });
+  show(<UsersPage />);
+  const row = (await screen.findByText(ru.Users.firstAdmin)).closest("tr")!;
+  expect(within(row).queryAllByRole("button")).toEqual([]);
 });
 
 test("the tick to change the password is there for every position", async () => {

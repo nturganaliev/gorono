@@ -28,11 +28,14 @@ import { Dialog } from "../dialog";
 import { ErrorMessage, Form, useAction } from "../form";
 import { QuestionEditor, type QuestionAction } from "./question-editor";
 import { SettingsFields } from "./settings-fields";
+import { ProblemsDialog } from "./problems-dialog";
 import { LanguageChoice, SurveyForm } from "./survey-form";
 import { TextFields } from "./text-fields";
+import { Message } from "@/components/message";
+import { clearToast, toast } from "@/components/toasts";
 
 type Props = { initial: Survey; reload: () => void };
-type Confirm = { kind: "publish" } | { kind: "section"; section: Section };
+type Confirm = { kind: "publish" } | { kind: "problems" } | { kind: "section"; section: Section };
 
 export function SurveyEditor({ initial, reload }: Props) {
   const t = useTranslations();
@@ -49,7 +52,14 @@ export function SurveyEditor({ initial, reload }: Props) {
   const { busy, error, run } = useAction();
   const archived = saved.status === "ARCHIVED";
 
+  // Where the editor goes once the pop-up has closed and a new question is on the page.
+  const [target, setTarget] = useState<{ id: string } | null>(null);
+
   useLeaveWarning(dirty);
+
+  useEffect(() => {
+    if (target) showPlace(target.id);
+  }, [target]);
 
   useEffect(() => {
     if (!preview && place.current) window.scrollTo(0, place.current);
@@ -107,6 +117,25 @@ export function SurveyEditor({ initial, reload }: Props) {
     const question = newQuestion();
     changeSection({ ...section, questions: [...section.questions, question] });
     setOpenId(question.id);
+    return question.id;
+  }
+
+  /** Goes to where a problem is put right. A survey without questions gets its first one. */
+  function fix(problem: Problem) {
+    setConfirm(null);
+    if (problem.code === "no_questions") {
+      let [section] = content.sections;
+      if (!section) {
+        section = newSection();
+        const added = section;
+        edit((c) => ({ ...c, sections: [added] }));
+      }
+      setProblems((old) => old.filter((p) => p !== problem));
+      setTarget({ id: addQuestion(section) });
+      return;
+    }
+    if (problem.question_id) setOpenId(problem.question_id);
+    setTarget({ id: problem.question_id ?? problem.section_id ?? SETTINGS });
   }
 
   function toggleLanguage(language: Language) {
@@ -127,7 +156,16 @@ export function SurveyEditor({ initial, reload }: Props) {
     });
     setSaved(next);
     setDirty(false);
+    setProblems((old) => (old.length ? next.problems : old)); // some may have been put right
     return next;
+  }
+
+  /** Asks only when the survey is ready, and otherwise says what is missing. */
+  async function askToPublish() {
+    clearToast();
+    const { problems: found } = await save();
+    setProblems(found);
+    setConfirm({ kind: found.length ? "problems" : "publish" });
   }
 
   async function publish() {
@@ -136,16 +174,19 @@ export function SurveyEditor({ initial, reload }: Props) {
       const path = `/admin/surveys/${saved.id}/publish`;
       setSaved(await apiFetch<Survey>(path, { method: "POST", body: { revision } }));
       setProblems([]);
+      toast("surveyPublished");
     } catch (caught) {
       if (!(caught instanceof ApiError) || caught.code !== "survey_incomplete") throw caught;
       setProblems(caught.details as Problem[]);
+      setConfirm({ kind: "problems" });
     }
   }
 
   const setArchived = (action: "archive" | "restore") =>
-    run(async () =>
-      setSaved(await apiFetch<Survey>(`/admin/surveys/${saved.id}/${action}`, { method: "POST" })),
-    );
+    run(async () => {
+      setSaved(await apiFetch<Survey>(`/admin/surveys/${saved.id}/${action}`, { method: "POST" }));
+      toast(action === "archive" ? "surveyArchived" : "surveyRestored");
+    });
 
   if (preview) {
     return <Preview content={preview} onClose={() => setPreview(null)} />;
@@ -168,14 +209,23 @@ export function SurveyEditor({ initial, reload }: Props) {
         <div className="actions">
           {!archived && (
             <>
-              <button type="button" disabled={busy || !dirty} onClick={() => run(async () => void (await save()))}>
+              <button
+                type="button"
+                disabled={busy || !dirty}
+                onClick={() =>
+                  run(async () => {
+                    await save();
+                    toast("surveySaved");
+                  })
+                }
+              >
                 {t("Editor.save")}
               </button>
               <button
                 type="button"
                 className="secondary"
                 disabled={busy || (!dirty && !saved.has_unpublished_changes)}
-                onClick={() => setConfirm({ kind: "publish" })}
+                onClick={() => run(askToPublish)}
               >
                 {t("Editor.publish")}
               </button>
@@ -205,23 +255,23 @@ export function SurveyEditor({ initial, reload }: Props) {
           </button>
         )}
         {problems.length > 0 && (
-          <div role="alert">
-            <strong>{t("Editor.problems")}</strong>
-            <ul>
-              {problems.map((problem, index) => (
-                <li key={index}>
-                  <ProblemLink problem={problem} content={content} starts={starts} open={setOpenId} />
-                </li>
-              ))}
-            </ul>
-          </div>
+          <Message tone="warn">
+            {t("Editor.unready")}{" "}
+            <button
+              type="button"
+              className="secondary small"
+              onClick={() => setConfirm({ kind: "problems" })}
+            >
+              {t("Editor.showProblems")}
+            </button>
+          </Message>
         )}
       </div>
 
-      {archived && <p>{t("Editor.archivedNote")}</p>}
+      {archived && <Message tone="info">{t("Editor.archivedNote")}</Message>}
       {!archived && (
         <>
-          <section className="panel">
+          <section className="panel" id={SETTINGS}>
             <h2>{t("Editor.settings")}</h2>
             <TextFields
               label={t("Surveys.name")}
@@ -356,7 +406,15 @@ export function SurveyEditor({ initial, reload }: Props) {
         </section>
       )}
 
-      {confirm && (
+      {confirm?.kind === "problems" && (
+        <ProblemsDialog
+          problems={problems}
+          content={content}
+          onFix={fix}
+          onClose={() => setConfirm(null)}
+        />
+      )}
+      {confirm && confirm.kind !== "problems" && (
         <Dialog
           title={
             confirm.kind === "publish"
@@ -387,35 +445,20 @@ export function SurveyEditor({ initial, reload }: Props) {
   );
 }
 
-type ProblemProps = {
-  problem: Problem;
-  content: Content;
-  starts: number[];
-  open: (questionId: string) => void;
-};
+const SETTINGS = "survey-settings";
 
-function ProblemLink({ problem, content, starts, open }: ProblemProps) {
-  const t = useTranslations();
-  const text = t(`Problems.${problem.code}`);
-  const index = content.sections.findIndex((s) => s.id === problem.section_id);
-  const section = content.sections[index];
-  if (!section) return text;
-  const position = section.questions.findIndex((q) => q.id === problem.question_id);
-  const isQuestion = position >= 0;
-  return (
-    <>
-      <a
-        href={`#${isQuestion ? problem.question_id : section.id}`}
-        onClick={() => isQuestion && problem.question_id && open(problem.question_id)}
-      >
-        {isQuestion
-          ? t("Editor.question", { number: (starts[index] ?? 0) + position + 1 })
-          : t("Editor.section", { number: index + 1 })}
-      </a>
-      {": "}
-      {text}
-    </>
-  );
+/** Scrolls to a part of the editor, puts the cursor into its first empty field and lights it up. */
+function showPlace(id: string) {
+  const place = document.getElementById(id);
+  if (!place) return;
+  const fields = [
+    ...place.querySelectorAll<HTMLInputElement>("input:not([type=checkbox]), textarea"),
+  ];
+  const field = fields.find((item) => !item.value.trim()) ?? fields[0];
+  (field ?? place).scrollIntoView?.({ block: "center" });
+  field?.focus({ preventScroll: true });
+  const light = { outline: "4px solid var(--accent)", outlineOffset: "6px" };
+  place.animate?.([light, light, { ...light, outlineColor: "transparent" }], 2500);
 }
 
 function Preview({ content, onClose }: { content: Content; onClose: () => void }) {

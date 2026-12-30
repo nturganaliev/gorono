@@ -39,7 +39,11 @@ export default function AuditPage() {
     <>
       <h1>{t("Audit.title")}</h1>
       {!list && <LoadState error={events.error} reload={events.reload} />}
-      {list?.items.length === 0 && <p role="status">{t("Audit.empty")}</p>}
+      {list?.items.length === 0 && (
+        <p role="status" className="empty">
+          {t("Audit.empty")}
+        </p>
+      )}
       {!!list?.items.length && (
         <table>
           <thead>

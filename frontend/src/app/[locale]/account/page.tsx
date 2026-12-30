@@ -5,12 +5,14 @@ import { useState } from "react";
 import { useAuth, useSignedInUser } from "@/components/auth-provider";
 import { ChangePassword } from "@/components/change-password";
 import { Dialog } from "@/components/dialog";
-import { Field, Form, Select } from "@/components/form";
+import { Form, Select } from "@/components/form";
 import { CodeField } from "@/components/second-step";
+import { OwnDetailsDialog } from "@/components/users/own-details";
 import { Link, useRouter } from "@/i18n/navigation";
 import { LANGUAGE_NAMES, routing } from "@/i18n/routing";
 import { apiFetch } from "@/lib/api";
 import { fullName, schoolName, type User } from "@/lib/types";
+import { toast } from "@/components/toasts";
 
 export default function AccountPage() {
   const t = useTranslations();
@@ -39,11 +41,7 @@ export default function AccountPage() {
           </>
         )}
       </dl>
-      {membership?.role === "GORONO_ADMIN" && user.status === "ACTIVE" ? (
-        <Name user={user} />
-      ) : (
-        <p>{t("Account.changeNote")}</p>
-      )}
+      {user.status === "ACTIVE" ? <Details user={user} /> : <p>{t("Account.waitingNote")}</p>}
       {user.status === "ACTIVE" && <PhoneCode user={user} />}
       <Language user={user} />
       <Password />
@@ -51,52 +49,24 @@ export default function AccountPage() {
   );
 }
 
-function Name({ user }: { user: User }) {
+function Details({ user }: { user: User }) {
   const t = useTranslations();
-  const { update } = useAuth();
   const [editing, setEditing] = useState(false);
   return (
     <>
       <button type="button" onClick={() => setEditing(true)}>
-        {t("Account.editName")}
+        {t("Account.edit")}
       </button>
       {editing && (
-        <Dialog title={t("Account.editName")} onClose={() => setEditing(false)}>
-          <Form
-            submit={t("Common.save")}
-            onSubmit={async (body) => {
-              update(await apiFetch<User>("/auth/me/name", { method: "PUT", body }));
-              setEditing(false);
-            }}
-            actions={
-              <button type="button" className="secondary" onClick={() => setEditing(false)}>
-                {t("Common.cancel")}
-              </button>
-            }
-          >
-            <Field
-              name="last_name"
-              label={t("Fields.lastName")}
-              defaultValue={user.last_name}
-              maxLength={100}
-              required
-            />
-            <Field
-              name="first_name"
-              label={t("Fields.firstName")}
-              defaultValue={user.first_name}
-              maxLength={100}
-              required
-            />
-            <Field
-              name="middle_name"
-              label={t("Fields.middleName")}
-              defaultValue={user.middle_name}
-              maxLength={100}
-            />
-            <p>{t("Account.nameNote")}</p>
-          </Form>
-        </Dialog>
+        <OwnDetailsDialog
+          user={user}
+          onClose={() => setEditing(false)}
+          onSaved={(saved) => {
+            const moved = saved.email !== user.email;
+            toast(moved ? "ownEmail" : "ownSaved", { email: saved.email });
+            setEditing(false);
+          }}
+        />
       )}
     </>
   );
@@ -118,6 +88,7 @@ function Language({ user }: { user: User }) {
             body: { locale },
           });
           update(saved);
+          toast("language");
           router.replace("/account", { locale: saved.preferred_locale });
         }}
       >
@@ -168,6 +139,7 @@ function PhoneCode({ user }: { user: User }) {
             onSubmit={async ({ code }) => {
               const path = "/auth/second-step/off";
               update(await apiFetch<User>(path, { method: "POST", body: { code } }));
+              toast("codeOff");
               setAsking(false);
             }}
             actions={
@@ -192,9 +164,14 @@ function Password() {
     <section className="status narrow">
       <h2>{t("Account.password")}</h2>
       <p>{t("Account.passwordText")}</p>
-      {changes > 0 && <p role="status">{t("Account.passwordChanged")}</p>}
       {/* The key empties the fields after a change. */}
-      <ChangePassword key={changes} onDone={() => setChanges(changes + 1)} />
+      <ChangePassword
+        key={changes}
+        onDone={() => {
+          setChanges(changes + 1);
+          toast("password");
+        }}
+      />
     </section>
   );
 }

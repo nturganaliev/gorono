@@ -3,22 +3,51 @@
 import { useTranslations } from "next-intl";
 import { useId, useState, type FormEvent, type ReactNode } from "react";
 import { ApiError } from "@/lib/api";
+import { Message } from "./message";
 
 export function ErrorMessage({ error }: { error: unknown }) {
   const t = useTranslations("Errors");
+  const all = useTranslations();
   if (!error) return null;
-  let text = t("network");
-  if (error instanceof ApiError) {
+
+  function explain(): string {
+    if (!(error instanceof ApiError)) return t("network");
     const code = error.code as Parameters<typeof t.has>[0];
+    if (error.code === "validation_error") {
+      const fields = wrongFields(error.details).map((name) => `«${all(LABELS[name])}»`);
+      return fields.length ? t("check_fields", { fields: fields.join(", ") }) : t(code);
+    }
     // Such as {name}: who stands in the way.
     const details = error.details as Record<string, string> | null;
-    text = t.has(code) ? t(code as "director_taken", { name: details?.name ?? "" }) : t("unknown");
+    if (t.has(code)) return t(code as "director_taken", { name: details?.name ?? "" });
+    // The number leads whoever looks after the server to the right line of the log.
+    return error.requestId ? t("unknown_number", { number: error.requestId }) : t("unknown");
   }
-  return (
-    <p role="alert" className="error">
-      {text}
-    </p>
-  );
+
+  return <Message tone="bad">{explain()}</Message>;
+}
+
+const LABELS = {
+  last_name: "Fields.lastName",
+  first_name: "Fields.firstName",
+  middle_name: "Fields.middleName",
+  email: "Fields.email",
+  password: "Fields.password",
+  current_password: "Account.current",
+  role: "Fields.role",
+  school_id: "Fields.school",
+  name_ru: "Schools.nameRu",
+  name_ky: "Schools.nameKy",
+  address: "Schools.address",
+  due_at: "Assign.due",
+  opens_at: "Assign.opens",
+} as const;
+
+/** The backend says where each problem is, for example ["body", "email"]. */
+function wrongFields(details: unknown): (keyof typeof LABELS)[] {
+  if (!Array.isArray(details)) return [];
+  const names = (details as { loc?: unknown[] }[]).map((problem) => problem.loc?.at(-1));
+  return (Object.keys(LABELS) as (keyof typeof LABELS)[]).filter((name) => names.includes(name));
 }
 
 /** Runs one action at a time and keeps its error. */

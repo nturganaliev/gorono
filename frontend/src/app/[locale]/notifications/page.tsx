@@ -35,7 +35,12 @@ function Notifications() {
   }, [hasNew]);
 
   if (!data) return <LoadState error={error} reload={reload} />;
-  if (data.length === 0) return <p role="status">{t("empty")}</p>;
+  if (data.length === 0)
+    return (
+      <p role="status" className="empty">
+        {t("empty")}
+      </p>
+    );
   return (
     <ul className="cards">
       {data.map((item) => (
